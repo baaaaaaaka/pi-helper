@@ -3,3 +3,4 @@
 # Each line is a path prefix. New files in these directories still follow AGENTS.md.
 internal/channel/teams/
 internal/skills/
+internal/core/delegate/
