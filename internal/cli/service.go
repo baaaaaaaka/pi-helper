@@ -30,6 +30,7 @@ func (o *rootOptions) serviceManager(state string) (*service.Manager, error) {
 	return service.New(service.Config{
 		GOOS: runtime.GOOS, Home: home, ConfigDir: base, StateDir: state, UID: fmt.Sprint(os.Getuid()),
 		WSLDistro: os.Getenv("WSL_DISTRO_NAME"), WSLUser: os.Getenv("USER"), WindowsUser: os.Getenv("USERNAME"),
+		ResolveRuntime: resolveServiceRuntime,
 	})
 }
 
@@ -78,6 +79,11 @@ func (o *rootOptions) serviceDoctor(cmd *cobra.Command, _ []string) error {
 func (o *rootOptions) serviceAction(action service.Action) *cobra.Command {
 	return &cobra.Command{Use: string(action), Short: serviceActionHelp(action), Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if action == service.Start || action == service.Stop || action == service.Restart {
+				if err := rejectTeamsChildManagement(string(action)+" the Teams service", "helper restart now"); err != nil {
+					return err
+				}
+			}
 			if action == service.Start || action == service.Restart {
 				if err := errTeamsStoppedEverywhere(string(action) + "ed"); err != nil {
 					return err
