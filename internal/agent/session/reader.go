@@ -1,0 +1,365 @@
+// Package session reads Pi JSONL sessions and discovers new session paths.
+package session
+
+import (
+	"bufio"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+const (
+	MaxLine          = 64 << 20
+	readChunk        = 64 << 10
+	defaultReadBytes = 256 << 10
+	maxReadBytes     = 4 << 20
+	maxReadEntries   = 1024
+	proofWindow      = 256
+)
+
+// Identity identifies the physical file and its Pi session header.
+type Identity struct {
+	Device, Inode int64
+	HeaderID      string
+}
+
+// SessionID identifies a logical session, including when Pi IDs are reused.
+type SessionID struct {
+	Path, HeaderID string
+}
+
+// Checkpoint contains only complete lines. Its fields map to typed storage
+// columns. Header, EntryHead and Boundary are verification digests.
+type Checkpoint struct {
+	Offset, Line                int64
+	Identity                    Identity
+	Path, EntryID               string
+	HeaderBytes, EntryHeadBytes int
+	EntryStart                  int64
+	Header, EntryHead           [sha256.Size]byte
+	Boundary                    [sha256.Size]byte
+}
+
+// Entry is a tree entry. Raw excludes the newline and is nil for oversize
+// entries. An empty ParentID represents the root. End includes the newline.
+type Entry struct {
+	Type     string `json:"type"`
+	ID       string `json:"id"`
+	ParentID string `json:"parentId"`
+	Raw      []byte `json:"-"`
+	End      int64  `json:"-"`
+	Oversize bool   `json:"-"`
+}
+
+// Reader tracks a single session. Use it from one goroutine at a time.
+type Reader struct {
+	path       string
+	checkpoint Checkpoint
+	progress   readProgress
+	last       fileState
+	recent     entryIDs
+	replay     entryIDs
+	replayEnd  int64
+}
+
+// Open starts a reader at the beginning of path.
+func Open(path string) (*Reader, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	canonical, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return nil, err
+	}
+	info, err := os.Stat(canonical)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("session: %s is not a regular file", canonical)
+	}
+	return &Reader{path: canonical}, nil
+}
+
+// Resume opens path with a checkpoint previously returned by Next.
+func Resume(path string, checkpoint Checkpoint) (*Reader, error) {
+	r, err := Open(path)
+	if err != nil || checkpoint == (Checkpoint{}) {
+		return r, err
+	}
+	if checkpoint.Path != r.path || checkpoint.Offset <= 0 || checkpoint.Line <= 0 ||
+		checkpoint.Identity.HeaderID == "" || checkpoint.HeaderBytes <= 0 ||
+		checkpoint.HeaderBytes > proofWindow || int64(checkpoint.HeaderBytes) >= checkpoint.Offset ||
+		!validEntryProof(checkpoint) {
+		return nil, errors.New("session: invalid checkpoint for path")
+	}
+	r.checkpoint = checkpoint
+	r.progress = readProgress{cursor: checkpoint, scan: lineScan{end: checkpoint.Offset}, tail: checkpoint.Boundary}
+	r.recent.add(checkpoint.EntryID)
+	return r, nil
+}
+
+func validEntryProof(cp Checkpoint) bool {
+	if cp.Line == 1 {
+		return cp.EntryStart == 0 && cp.EntryHeadBytes == 0
+	}
+	return cp.EntryID != "" && cp.EntryStart > 0 && cp.EntryStart < cp.Offset &&
+		cp.EntryHeadBytes > 0 && cp.EntryHeadBytes <= proofWindow &&
+		int64(cp.EntryHeadBytes) < cp.Offset-cp.EntryStart
+}
+
+// SessionID returns the canonical path and the last complete header ID.
+func (r *Reader) SessionID() SessionID {
+	return SessionID{Path: r.path, HeaderID: r.checkpoint.Identity.HeaderID}
+}
+
+// Next scans up to budget new bytes and returns completed tree entries.
+// A non-positive budget selects the default. An empty result may have more
+// bytes to scan, including when the budget ended in an incomplete line.
+func (r *Reader) Next(ctx context.Context, budget int64) (entries []Entry, checkpoint Checkpoint, err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, r.checkpoint, err
+	}
+	f, err := os.Open(r.path)
+	if err != nil {
+		return nil, r.checkpoint, err
+	}
+	defer func() { err = errors.Join(err, f.Close()) }()
+	before, err := statOpen(f)
+	if err != nil {
+		return nil, r.checkpoint, err
+	}
+	return r.next(ctx, f, before, budget, func() (fileState, error) { return statOpen(f) })
+}
+
+type fileState struct {
+	physical Identity
+	size     int64
+	mtime    time.Time
+}
+
+func statOpen(f *os.File) (fileState, error) {
+	st, err := f.Stat()
+	if err != nil {
+		return fileState{}, err
+	}
+	if !st.Mode().IsRegular() {
+		return fileState{}, fmt.Errorf("session: %s is not a regular file", f.Name())
+	}
+	device, inode, err := fileIdentity(f, st)
+	return fileState{physical: Identity{Device: device, Inode: inode}, size: st.Size(), mtime: st.ModTime()}, err
+}
+
+func (s fileState) invalidates(previous fileState) bool {
+	return s.physical != previous.physical || s.size < previous.size ||
+		(s.size == previous.size && !s.mtime.Equal(previous.mtime))
+}
+
+func (r *Reader) next(ctx context.Context, f io.ReaderAt, before fileState, budget int64, stat func() (fileState, error)) ([]Entry, Checkpoint, error) {
+	if budget <= 0 {
+		budget = defaultReadBytes
+	}
+	p := r.progress
+	reset, err := r.needsReset(f, before)
+	if err != nil {
+		return nil, r.checkpoint, err
+	}
+	if reset {
+		p = readProgress{}
+	}
+	scanBytes := min(budget, maxReadBytes, before.size-p.scan.end)
+	if scanBytes == 0 && !reset {
+		r.last = before
+		return nil, r.checkpoint, nil
+	}
+	entries, err := p.read(ctx, f, r.path, before.physical, scanBytes)
+	if err != nil {
+		return nil, r.checkpoint, err
+	}
+	after, err := stat()
+	if err != nil {
+		return nil, r.checkpoint, err
+	}
+	if after.invalidates(before) {
+		return nil, r.checkpoint, errors.New("session: file changed during read")
+	}
+	if reset {
+		r.startReplay(before.size)
+	} else if r.replay.set != nil && r.replayEnd == 0 {
+		r.replayEnd = before.size
+	}
+	r.progress, r.last = p, before
+	return r.publish(entries), r.checkpoint, nil
+}
+
+func (r *Reader) needsReset(f io.ReaderAt, before fileState) (bool, error) {
+	if before == r.last {
+		return false, nil
+	}
+	if r.last != (fileState{}) && before.invalidates(r.last) {
+		return true, nil
+	}
+	return r.progress.changed(f, before)
+}
+
+type readProgress struct {
+	cursor Checkpoint
+	scan   lineScan
+	tail   [sha256.Size]byte
+}
+
+func (p *readProgress) changed(f io.ReaderAt, before fileState) (bool, error) {
+	cp := p.cursor
+	if before.size < p.scan.end || (cp.Offset != 0 &&
+		(cp.Identity.Device != before.physical.Device || cp.Identity.Inode != before.physical.Inode)) {
+		return true, nil
+	}
+	if changed, err := p.prefixChanged(f); changed || err != nil {
+		return changed, err
+	}
+	if cp.Offset > 0 && cp.Offset != p.scan.end {
+		sum, err := digestBefore(f, cp.Offset)
+		if err != nil || sum != cp.Boundary {
+			return sum != cp.Boundary, err
+		}
+	}
+	if p.scan.end == 0 {
+		return false, nil
+	}
+	sum, err := digestBefore(f, p.scan.end)
+	return sum != p.tail, err
+}
+
+func (p *readProgress) prefixChanged(f io.ReaderAt) (bool, error) {
+	cp := p.cursor
+	pending := proofPrefix(p.scan.data)
+	for _, proof := range [...]struct {
+		off  int64
+		n    int
+		want [sha256.Size]byte
+	}{
+		{0, cp.HeaderBytes, cp.Header},
+		{cp.EntryStart, cp.EntryHeadBytes, cp.EntryHead},
+		{cp.Offset, len(pending), sha256.Sum256(pending)},
+	} {
+		if proof.n == 0 {
+			continue
+		}
+		got, err := digestAt(f, proof.off, proof.n)
+		if err != nil || got != proof.want {
+			return got != proof.want, err
+		}
+	}
+	return false, nil
+}
+
+func (p *readProgress) read(ctx context.Context, f io.ReaderAt, path string, physical Identity, budget int64) ([]Entry, error) {
+	if budget <= 0 {
+		return nil, nil
+	}
+	input := bufio.NewReaderSize(io.NewSectionReader(f, p.scan.end, budget), int(min(budget, readChunk)))
+	var entries []Entry
+	startOffset := p.cursor.Offset
+	// Each step consumes a full buffer or a complete record, except at EOF.
+	const maxReadSteps = maxReadBytes/readChunk + maxReadEntries + 2
+	for step, startLine := 0, p.cursor.Line; step < maxReadSteps && p.cursor.Line-startLine < maxReadEntries; step++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		chunk, err := input.ReadSlice('\n')
+		p.scan.append(chunk)
+		switch {
+		case err == nil:
+			entry, err := p.finishLine(path, physical)
+			if err != nil {
+				return nil, fmt.Errorf("session: line %d: %w", p.cursor.Line+1, err)
+			}
+			if entry.ID != "" {
+				entries = append(entries, entry)
+			}
+		case errors.Is(err, bufio.ErrBufferFull):
+			continue
+		default:
+			if err := ignoreEOF(err); err != nil {
+				return nil, err
+			}
+			return entries, p.prove(f, startOffset)
+		}
+	}
+	return entries, p.prove(f, startOffset)
+}
+
+func ignoreEOF(err error) error {
+	if errors.Is(err, io.EOF) {
+		return nil
+	}
+	return err
+}
+
+func (p *readProgress) finishLine(path string, identity Identity) (Entry, error) {
+	record, err := p.scan.entry()
+	if err != nil {
+		return Entry{}, err
+	}
+	if p.cursor.Line == 0 {
+		if record.Type != "session" || record.Oversize {
+			return Entry{}, errors.New("missing complete Pi session header")
+		}
+		identity.HeaderID = record.ID
+		header := proofPrefix(record.Raw)
+		p.cursor = Checkpoint{Identity: identity, Path: path, HeaderBytes: len(header), Header: sha256.Sum256(header)}
+		record = Entry{}
+	} else if record.Type == "session" {
+		return Entry{}, errors.New("unexpected session header")
+	} else {
+		head := proofPrefix(p.scan.data)
+		p.cursor.EntryID = record.ID
+		p.cursor.EntryStart, p.cursor.EntryHeadBytes = p.cursor.Offset, len(head)
+		p.cursor.EntryHead = sha256.Sum256(head)
+	}
+	p.cursor.Offset = p.scan.end
+	p.cursor.Line++
+	p.scan = lineScan{end: p.scan.end}
+	return record, nil
+}
+
+func (p *readProgress) prove(f io.ReaderAt, startOffset int64) error {
+	sum, err := digestBefore(f, p.scan.end)
+	if err != nil {
+		return err
+	}
+	p.tail = sum
+	if p.cursor.Offset == startOffset {
+		return nil
+	}
+	if p.scan.end != p.cursor.Offset {
+		sum, err = digestBefore(f, p.cursor.Offset)
+	}
+	p.cursor.Boundary = sum
+	return err
+}
+
+func proofPrefix(data []byte) []byte {
+	return data[:min(len(data), proofWindow)]
+}
+
+func digestBefore(f io.ReaderAt, off int64) ([sha256.Size]byte, error) {
+	n := min(off, proofWindow)
+	return digestAt(f, off-n, int(n))
+}
+
+func digestAt(f io.ReaderAt, off int64, n int) ([sha256.Size]byte, error) {
+	var proof [proofWindow]byte
+	if n != 0 {
+		if _, err := f.ReadAt(proof[:n], off); err != nil {
+			return [sha256.Size]byte{}, err
+		}
+	}
+	return sha256.Sum256(proof[:n]), nil
+}
