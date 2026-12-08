@@ -108,9 +108,16 @@ func (r installRun) install(t *testing.T, shell string, overrides ...string) {
 	if err != nil {
 		t.Fatalf("install.sh: %v\n%s", err, output)
 	}
-	if !strings.Contains(string(output), "Installed "+filepath.Join(r.bin, "pih")) {
+	if !strings.Contains(string(output), "Installed "+filepath.Join(r.physicalBin(t), "pih")) {
 		t.Fatalf("missing installed path: %s", output)
 	}
+}
+
+func (r installRun) physicalBin(t *testing.T) string {
+	t.Helper()
+	bin, err := filepath.EvalSymlinks(r.bin)
+	must(t, err)
+	return bin
 }
 
 func TestInstallShLatestUsesRedirectBeforeAPI(t *testing.T) {
@@ -156,7 +163,8 @@ func TestInstallShPathSnippetActivatesWhenHomeContainsSpaces(t *testing.T) {
 	cmd := exec.Command("sh", "-c", `. "$HOME/.profile"; command -v pih; command -v pi`)
 	cmd.Env = []string{"HOME=" + r.home, "PATH=" + os.Getenv("PATH")}
 	out, err := cmd.CombinedOutput()
-	want := filepath.Join(r.bin, "pih") + "\n" + filepath.Join(r.bin, "pi") + "\n"
+	bin := r.physicalBin(t)
+	want := filepath.Join(bin, "pih") + "\n" + filepath.Join(bin, "pi") + "\n"
 	if err != nil || string(out) != want {
 		t.Fatalf("activate PATH: %v\n%s", err, out)
 	}
@@ -220,10 +228,7 @@ func TestInstallShPreservesDirectoryAndMultiHopFileSymlinks(t *testing.T) {
 	must(t, os.Symlink(real, r.bin))
 	must(t, os.Symlink("current pih", filepath.Join(real, "pih")))
 	must(t, os.Symlink("release/physical", filepath.Join(real, "current pih")))
-	output, err := r.command("").CombinedOutput()
-	if err != nil {
-		t.Fatalf("install.sh: %v\n%s", err, output)
-	}
+	r.install(t, "")
 	for path, want := range map[string]string{r.bin: real, filepath.Join(real, "pih"): "current pih",
 		filepath.Join(real, "current pih"): "release/physical"} {
 		got, err := os.Readlink(path)
