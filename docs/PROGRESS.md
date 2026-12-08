@@ -22,3 +22,4 @@
 - 2026-12-07：第一次派发因沙箱只读失败；dispatch.sh 改为 cxp run --aaa + --add-dir 主仓库 .git，8 个模块全部重派
 - [x] M04 验收通过并合并（check.sh、race 测试通过）
 - [x] M12 验收通过并合并
+- [x] M01 M06 M08 M21 验收通过并合并（check.sh 与改动包的 race 测试通过）
