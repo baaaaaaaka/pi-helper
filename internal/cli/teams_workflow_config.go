@@ -83,6 +83,10 @@ func changeTeamsWorkflow(cmd *cobra.Command, req exchange.WorkflowRequest) error
 }
 
 func readTeamsWorkflow(cfg *app.TeamsConfig) (current exchange.WorkflowRequest, pending *exchange.WorkflowRequest, err error) {
+	info, err := lease.Read(cfg.Anchor)
+	if err != nil {
+		return current, nil, err
+	}
 	mail, err := exchange.OpenReadOnly(cfg.Anchor)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return current, nil, err
@@ -94,15 +98,20 @@ func readTeamsWorkflow(cfg *app.TeamsConfig) (current exchange.WorkflowRequest, 
 			return current, nil, err
 		}
 		if ok {
-			info, err := lease.Read(cfg.Anchor)
-			if err != nil {
-				return current, nil, err
-			}
 			if info.Disabled || !info.Live(time.Now(), lease.ProductionStale) {
 				return req, nil, nil
 			}
 			pending = &req
 		}
+	}
+	st, err := openTeamsStatusStore(info)
+	if err != nil {
+		return current, pending, err
+	}
+	if st != nil {
+		defer func() { err = errors.Join(err, st.Close()) }()
+		current, err = app.ReadWorkflow(st)
+		return current, pending, err
 	}
 	snap, err := app.ReadSnapshot(cfg.SnapshotPath())
 	if errors.Is(err, os.ErrNotExist) {

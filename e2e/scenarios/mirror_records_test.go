@@ -28,24 +28,24 @@ func TestMirrorSurvivesBadRecords(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "restart", "MIR-BAD-RECORDS", harness.Options{
 		Guarantees: []string{"F-MIR-9", "R-1", "R-44"},
-		Title:      "a Pi session with large image and tool records and a split JSON line keeps mirroring",
+		Title:      "a live TUI session with a 10.8 MB screenshot, 3 MB and 17 MiB tool outputs, a malformed line and a half-written record keeps mirroring",
 		Budget:     120 * time.Second,
 		Invariants: harness.Invariants{CPUBudget: 8 * time.Second},
 	})
+	readyMirror(s)
 	control := readyControlChat(s)
-	start := dashboardFixtureTime()
 	p1, a1 := s.Token("firstprompt"), s.Token("firstanswer")
-	local := seedLocalSession(s, 1, s.Env.WorkDir(t, "bad-records"), start, "Earlier question "+p1, "Earlier answer "+a1)
+	local := seedLivePiSession(s, 2, "bad-records", "", "Earlier question "+p1, "Earlier answer "+a1)
 	work := waitMirrorAnswer(s, a1)
 	waitOutboxSettled(s, entryStore(s))
 
 	p2, c2, a2 := s.Token("shotprompt"), s.Token("shotcommentary"), s.Token("shotanswer")
 	prompt := "What is wrong in this screenshot? " + p2
-	appendBulkPiTurn(s, local.path, start, prompt, "Reading the logs "+c2, "The screenshot shows a crash "+a2)
+	appendBulkPiTurn(s, local.path, prompt, "Reading the logs "+c2, "The screenshot shows a crash "+a2)
 	awaitMessage(s, work.ID, a2)
 	p3, a3 := s.Token("splitprompt"), s.Token("splitanswer")
 	final := "First half of the answer, " + strings.Repeat("then more text, ", 40) + "and the end " + a3
-	appendSplitPiTurn(s, work.ID, local.path, start, "And now? "+p3, final)
+	appendSplitPiTurn(s, work.ID, local.path, "And now? "+p3, final)
 	pollAfter(s, control.ID)
 	for _, text := range [...]string{a1, prompt, c2, a2, p3, final} {
 		n := countIn(s, work.ID, text)
@@ -62,8 +62,8 @@ const (
 	futureMark = "E2E-UNKNOWN-RECORD"
 )
 
-func appendBulkPiTurn(s *scenario, path string, start time.Time, prompt, progress, answer string) {
-	at := start.Add(2 * time.Second)
+func appendBulkPiTurn(s *scenario, path, prompt, progress, answer string) {
+	at := s.Opts.Now().UTC()
 	user := piEntry(at, 3, prompt)
 	user["message"].(map[string]any)["content"] = []map[string]string{
 		{"type": "text", "text": prompt},
@@ -82,6 +82,11 @@ func appendBulkPiTurn(s *scenario, path string, start time.Time, prompt, progres
 	last := piEntry(at, 8, answer)
 	last["parentId"] = "00000006"
 	appendPiBytes(s, path, encodePiEntry(s, last))
+	s.TrackHistory(path,
+		harness.HistoryRecord{At: at, Kind: "user", Text: prompt},
+		harness.HistoryRecord{At: at, Kind: "commentary", Text: progress},
+		harness.HistoryRecord{At: at, Kind: "assistant", Text: answer},
+	)
 }
 
 func piEntry(at time.Time, id int, text string) map[string]any {
@@ -110,10 +115,14 @@ func appendPiBytes(s *scenario, path string, data []byte) {
 	testOK(s.T, errors.Join(err, f.Close()))
 }
 
-func appendSplitPiTurn(s *scenario, chat, path string, start time.Time, prompt, final string) {
-	at := start.Add(10 * time.Second)
-	appendPiBytes(s, path, encodePiEntry(s, piEntry(at, 9, prompt)))
-	data := encodePiEntry(s, piEntry(at, 10, final))
+func appendSplitPiTurn(s *scenario, chat, path, prompt, final string) {
+	at := s.Opts.Now().UTC()
+	user, assistant := piEntry(at, 9, prompt), piEntry(at, 10, final)
+	user["parentId"], assistant["parentId"] = "00000008", "split-input"
+	appendPiBytes(s, path, encodePiEntry(s, user))
+	appendPiBytes(s, path, encodePiEntry(s, map[string]any{"type": "custom", "customType": "pih.input", "id": "split-input",
+		"parentId": "00000009", "data": map[string]string{"inputId": "split-run", "source": "tui", "entryId": "00000009"}}))
+	data := encodePiEntry(s, assistant)
 	cut := bytes.Index(data, []byte("then more text"))
 	if cut < 0 {
 		s.T.Fatal("split point absent from Pi record")
@@ -129,6 +138,12 @@ func appendSplitPiTurn(s *scenario, chat, path string, start time.Time, prompt, 
 	n := countIn(s, chat, "First half of the answer")
 	s.Check("a partial JSON record is never posted", n == 0, "0 posts", fmt.Sprint(n))
 	appendPiBytes(s, path, data[cut:])
+	appendPiBytes(s, path, encodePiEntry(s, map[string]any{"type": "custom", "customType": "pih.run", "id": "split-end",
+		"parentId": "0000000a", "data": map[string]string{"runId": "split-run", "outcome": "completed", "entryId": "0000000a"}}))
+	s.TrackHistory(path,
+		harness.HistoryRecord{At: at, Kind: "user", Text: prompt},
+		harness.HistoryRecord{At: s.Opts.Now().UTC(), Kind: "assistant", Text: final},
+	)
 	awaitMessage(s, chat, final)
 }
 

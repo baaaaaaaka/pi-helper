@@ -19,7 +19,7 @@ func TestMovedHomeResumesOnTheNewMachine(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "sharedhome", "MOVED-HOME", harness.Options{
 		Guarantees: []string{"F-XM-1", "R-1", "R-10"}, Budget: leaseScenarioLimit, Seam: sharedLeaseSeam("host-a"),
-		Title: "a clean home move preserves the Teams chat and its Pi history and processes the gap once",
+		Title: "machine move: stop, copy the home without ~/.ssh, start on a new host; it resumes at once, announces the move once, answers the gap prompt once and mirrors the TUI once",
 	})
 	modelCount(s, 2)
 	control := readyControlChat(s)
@@ -28,16 +28,20 @@ func TestMovedHomeResumesOnTheNewMachine(t *testing.T) {
 	answerPrompt(s, work.ID, "Before the move "+first, first)
 	awaitMessage(s, control.ID, first)
 	waitMirrorReady(s)
-	p1, a1 := "Question before move", "Answer before move"
+	p1, a1 := "Local question "+s.Token("tuiprompt1"), "Local answer "+s.Token("tuianswer1")
 	local := seedLivePiSession(s, 1, "move-local", "", p1, a1)
 	mirror := waitMirrorAnswer(s, a1)
+	s.Require("the live mirror posts both owner notices before the copy", commandLimit, func() (bool, string) {
+		n := len(s.SUTMessagesContaining(control.ID, p1))
+		return n == 2, fmt.Sprintf("%d notices", n)
+	})
 	waitOutboxSettled(s, entryStore(s))
 	s.StopSUT()
 	moved := copyScenarioHome(s)
-	p2, a2 := "Question during move", "Answer during move"
+	token := s.Token("gap")
+	p2, a2 := "On the new machine "+s.Token("tuiprompt2"), "New machine answer "+s.Token("tuianswer2")
 	newPath := filepath.Join(moved.PiHome, "sessions", filepath.Base(filepath.Dir(local.path)), filepath.Base(local.path))
 	appendPiTurn(s, newPath, 2, p2, a2)
-	token := s.Token("gap")
 	enqueue(s, fakemodel.Text(answerFor(token)))
 	post(s, work.ID, "During the move "+token)
 	from := s.Graph.LastSeq()
@@ -48,8 +52,8 @@ func TestMovedHomeResumesOnTheNewMachine(t *testing.T) {
 	onceEach(s, mirror.ID, "Pi move", p1, a1, p2, a2)
 	assertSingleFinal(s, work.ID, first)
 	checkOwnerNotice(s, control.ID, "host-b")
-	notice := lastSUT(s, control.ID)
-	s.Check("the takeover names both machines", strings.Contains(notice, "host-a") && strings.Contains(notice, "host-b"), "host-a and host-b", notice)
+	notice := s.SUTMessagesContaining(control.ID, takeoverNoticeText+" host-b")
+	s.Check("the takeover names both machines", len(notice) == 1 && strings.Contains(notice[0].PlainText(), "host-a"), "host-a and host-b", fmt.Sprint(notice))
 	s.Check("moving a session does not republish recovery history", countIn(s, mirror.ID, "Recovered history") == 0, "0", lastSUT(s, mirror.ID))
 	writes := countGraphWrites(s, b.Instance(), from)
 	s.Check("the moved helper sends only bounded writes", writes <= 30, "at most 30", fmt.Sprint(writes))
@@ -60,7 +64,7 @@ func TestCopiedHomeOldMachineStoppedFirst(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "sharedhome", "MOVED-LIVE-STOPPED", harness.Options{
 		Guarantees: []string{"F-XM-1", "R-1"}, Budget: 150 * time.Second, Seam: sharedLeaseSeam("host-a"),
-		Title: "the new owner skips work already answered after the copy and the old owner stands down on restart",
+		Title: "home copied while the helper runs, old helper stopped later: the new machine does not answer again what the old one took after the copy, lists it once, answers the gap prompt once; the old machine started again stands down",
 	})
 	modelCount(s, 3)
 	control := readyControlChat(s)
@@ -85,7 +89,7 @@ func TestCopiedHomeBothMachinesRun(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "sharedhome", "MOVED-LIVE-BOTH", harness.Options{
 		Guarantees: []string{"F-XM-1", "R-1"}, Budget: 150 * time.Second, Seam: sharedLeaseSeam("host-a"),
-		Title: "the original copy stops serving after the successor's takeover notice",
+		Title: "home copied while the helper runs, both machines keep running: the new machine does not answer again what the old one took after the copy and lists it once; the old one stands down at the new one's notice, posting nothing",
 	})
 	modelCount(s, 3)
 	control := readyControlChat(s)
@@ -116,6 +120,7 @@ func copyWhileOwnerRuns(s *scenario, control, chat string) (*harness.Env, string
 	answerPrompt(s, chat, "Before the copy "+before, before)
 	awaitMessage(s, control, before)
 	path := entryStore(s)
+	waitCopiedTitle(s, chat, before)
 	waitOutboxSettled(s, path)
 	testOK(s.T, harness.FreezeOutsideStoreWrite(s.SUT, path))
 	moved := func() *harness.Env {
@@ -126,6 +131,18 @@ func copyWhileOwnerRuns(s *scenario, control, chat string) (*harness.Env, string
 	awaitMessage(s, control, taken)
 	waitOutboxSettled(s, path)
 	return moved, before, taken
+}
+
+func waitCopiedTitle(s *scenario, chat, token string) {
+	s.T.Helper()
+	db, err := openMirrorStore(s)
+	testOK(s.T, err)
+	defer func() { testOK(s.T, db.Close()) }()
+	s.Require("work title is saved before copying the store", commandLimit, func() (bool, string) {
+		var title string
+		err := db.QueryRowContext(s.T.Context(), "SELECT title FROM conversations WHERE ext_chat_id=?", chat).Scan(&title)
+		return err == nil && strings.Contains(title, token), fmt.Sprint(title, err)
+	})
 }
 
 func copyScenarioHome(s *scenario) *harness.Env {
@@ -156,8 +173,8 @@ func checkMovedStandDown(s *scenario, from int64) {
 	})
 	s.Check("the old copy reports why it stood down", strings.Contains(s.SUT.Output(), reason), reason, clipTail(s.SUT.Output(), 500))
 	s.Check("the original copy writes nothing after the takeover", countGraphWrites(s, s.SUT.Instance(), from) == 0, "0", fmt.Sprint(s.RequestTail(10)))
-	out, code := s.RunCLI(commandLimit, "teams", "status")
-	s.Check("status explains the stand-down and how to start again", code == 0 && strings.Contains(out, reason) && strings.Contains(out, "pih teams start"), reason, out)
+	status := s.RunCLIAs(commandLimit, harness.CLIAs{Poll: true}, "teams", "status")
+	s.Check("status explains the stand-down and how to start again", status.Code == 0 && strings.Contains(status.Combined, reason) && strings.Contains(status.Combined, "pih teams start"), reason, status.Combined)
 }
 
 func checkCopiedWork(s *scenario, chat, taken, before, after string) {

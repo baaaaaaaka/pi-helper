@@ -56,6 +56,8 @@ H5	internal/e2e/scenarios/edits/testdata/EDIT-LABEL.golden	116	"   | <p><strong>
 H5	internal/e2e/scenarios/edits/testdata/EDIT-LABEL.golden	135	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
 H5	internal/e2e/scenarios/edits/testdata/EDIT-RENAME.golden	150	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
 H5	internal/e2e/scenarios/edits/testdata/EDIT-RENAME.golden	181	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+A2	internal/e2e/scenarios/edits/testdata/EDIT-UNREAD.golden	53	"   | <p><strong>🆕 New local Codex chats (1)</strong></p>\n"	"   | <p><strong>🆕 New local Pi chats (1)</strong></p>\n"
+A2	internal/e2e/scenarios/edits/testdata/EDIT-UNREAD.golden	54	"   | <p>These local Codex sessions got Teams work chats while the helper was catching up. Teams lists a new chat only after it is opened: open one here to watch it and continue from its full local context.</p>\n"	"   | <p>These local Pi sessions got Teams work chats while the helper was catching up. Teams lists a new chat only after it is opened: open one here to watch it and continue from its full local context.</p>\n"
 H5	internal/e2e/scenarios/edits/testdata/EDIT-UNREAD.golden	104	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
 H5	internal/e2e/scenarios/edits/testdata/EDIT-UNREAD.golden	120	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
 H5	internal/e2e/scenarios/edits/testdata/EDIT-UNREAD.golden	135	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
@@ -453,7 +455,50 @@ R9	internal/e2e/scenarios/turns/testdata/R-20-33.golden	87	"-- <msg:9> helper (h
 A2	internal/e2e/scenarios/commands/testdata/STATS-RESETS.golden	37	"   | <p><strong>STATS: Codex tokens</strong></p>\n"	"   | <p><strong>STATS: Pi tokens</strong></p>\n"
 H5	internal/e2e/scenarios/commands/testdata/STATS-RESETS.golden	98	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
 A2	internal/e2e/scenarios/commands/testdata/STATS-RESETS.golden	108	"   | <p><strong>STATS: Codex tokens</strong></p>\n"	"   | <p><strong>STATS: Pi tokens</strong></p>\n"
+A2	internal/e2e/scenarios/turns/testdata/CAP-WINDOW.golden	60	"   | <p>Codex is at capacity right now; the request will be retried automatically for up to 5 minutes.</p>\n"	"   | <p>Pi is at capacity right now; the request will be retried automatically for up to 5 minutes.</p>\n"
+A2	internal/e2e/scenarios/turns/testdata/RETRY-CMDS.golden	68	"   | <p>Codex reported an error and the request did not finish: scripted model failure</p>\n"	"   | <p>Pi reported an error and the request did not finish: scripted model failure</p>\n"
+A2	internal/e2e/scenarios/turns/testdata/RETRY-CMDS.golden	144	"   | <p>Codex request interrupted before the helper could confirm a final answer.</p>\n"	"   | <p>Pi request interrupted before the helper could confirm a final answer.</p>\n"
+H5	internal/e2e/scenarios/turns/testdata/CAP-WINDOW.golden	68	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/turns/testdata/RETRY-CMDS.golden	85	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/turns/testdata/RETRY-CMDS.golden	161	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+R9	internal/e2e/scenarios/turns/testdata/CANCEL-CMDS.golden	179	"-- <msg:22> helper (html)\n"	"-- <msg:21> helper (html)\n"
+R9	internal/e2e/scenarios/turns/testdata/CANCEL-CMDS.golden	182	"-- <msg:23> owner (html)\n"	"-- <msg:22> owner (html)\n"
+R9	internal/e2e/scenarios/turns/testdata/CANCEL-CMDS.golden	188	"-- <msg:24> helper (html)\n"	"-- <msg:23> helper (html)\n"
+R9	internal/e2e/scenarios/turns/testdata/CANCEL-CMDS.golden	197	"-- <msg:26> owner (html)\n"	"-- <msg:24> owner (html)\n"
+R9	internal/e2e/scenarios/turns/testdata/CANCEL-CMDS.golden	203	"   | <p>Received at <a href=\"https://teams.microsoft.com/l/message/<chat:2>/<msg:26>?context=%7B%22contextType%22%3A%22chat%22%7D\"><event-time></a></p>\n"	"   | <p>Received at <a href=\"https://teams.microsoft.com/l/message/<chat:2>/<msg:24>?context=%7B%22contextType%22%3A%22chat%22%7D\"><event-time></a></p>\n"
+R9	internal/e2e/scenarios/turns/testdata/CANCEL-CMDS.golden	207	"-- <msg:27> helper (html)\n"	"-- <msg:25> helper (html)\n"
+H5	internal/e2e/scenarios/edits/testdata/EDIT-VOICE.golden	70	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/restart/testdata/MIR-BAD-RECORDS.golden	64	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/restart/testdata/MIR-BAD-RECORDS.golden	76	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/restart/testdata/MIR-BAD-RECORDS.golden	85	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/restart/testdata/MIR-BAD-RECORDS.golden	100	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/commands/testdata/WEBHOOK-CTL.golden	198	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/sharedhome/testdata/MOVED-HOME.golden	87	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/sharedhome/testdata/MOVED-HOME.golden	103	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/sharedhome/testdata/MOVED-HOME.golden	118	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/sharedhome/testdata/MOVED-LIVE-BOTH.golden	81	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/sharedhome/testdata/MOVED-LIVE-BOTH.golden	97	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/sharedhome/testdata/MOVED-LIVE-BOTH.golden	118	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/sharedhome/testdata/MOVED-LIVE-STOPPED.golden	93	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/sharedhome/testdata/MOVED-LIVE-STOPPED.golden	109	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/sharedhome/testdata/MOVED-LIVE-STOPPED.golden	130	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+A2	internal/e2e/scenarios/commands/testdata/WEBHOOK-CTL.golden	36	"   | <p>Use this to send notification cards when Codex finishes, restarts, or needs your attention.</p>\n"	"   | <p>Use this to send notification cards when Pi finishes, restarts, or needs your attention.</p>\n"
+A2	internal/e2e/scenarios/commands/testdata/WEBHOOK-CTL.golden	203	"   text: ✅ Codex helper notification test\n"	"   text: ✅ Pi helper notification test\n"
+A2	internal/e2e/scenarios/commands/testdata/WEBHOOK-CTL.golden	221	"   text: ✅ Codex helper notification test\n"	"   text: ✅ Pi helper notification test\n"
+A3	internal/e2e/scenarios/commands/testdata/WEBHOOK-CTL.golden	43	"   | 🏠 Codex Control - e2ehost<br>\n"	"   | 🏠 Pi Control - e2ehost<br>\n"
+K1	internal/e2e/scenarios/commands/testdata/WEBHOOK-CTL.golden	255	"   stdout| Store: <root>/home/.local/state/codex-helper/teams/core.sqlite\n"	"   stdout| Store: <root>/home/.local/state/pih/teams/<hex:2>/core.sqlite\n"
+A2	internal/e2e/scenarios/edits/testdata/EDIT-VOICE.golden	64	"   | <p>⏳ Codex is working. Request accepted.</p>\n"	"   | <p>⏳ Pi is working. Request accepted.</p>\n"
+A2	internal/e2e/scenarios/edits/testdata/EDIT-VOICE.golden	75	"   | <p>⏳ Codex is working. Request accepted.</p>\n"	"   | <p>⏳ Pi is working. Request accepted.</p>\n"
+K1	internal/e2e/scenarios/edits/testdata/EDIT-VOICE.golden	50	"   | <p><em><a href=\"https://teams.microsoft.com/l/message/<chat:2>/<msg:3>?context=%7B%22contextType%22%3A%22chat%22%7D#cxp-transcript%<b64:1>\">Clip: voice.ogg</a></em></p>\n"	"   | <p><em><a href=\"https://teams.microsoft.com/l/message/<chat:2>/<msg:3>?context=%7B%22contextType%22%3A%22chat%22%7D#pih-transcript%<b64:1>\">Clip: voice.ogg</a></em></p>\n"
 ```
+
+H2 的逐行登记依据如下。
+
+- A2：`只换指代 agent 的词，其余一字不改。` 容量、重试、追平、Workflow 和语音消息只替换 agent 名。
+- A3：`🏠 Pi Control - <机器名>`。用于 Workflow 设置中显示的控制聊天标题。
+- H5：`只有当前模型一行（没有目标，见 H1）。模型写成 provider/model。`
+- K1：`两者完全独立`。Workflow 状态显示 pih 的 Teams 存储路径，语音剪辑链接使用 pih 的转录标识。
+- R9：`v1 不实现。` 删除两个 goal 确认后，后续五条消息和一处回执链接的占位编号随之移动。回执仍指向原请求。
 
 ## G5 核对依据
 
