@@ -1,0 +1,46 @@
+import { spawnSync } from "node:child_process";
+import { closeSync, openSync, readSync } from "node:fs";
+import { constants } from "node:os";
+import { resolve } from "node:path";
+import { processIdentity } from "../../pih-control/src/identity.ts";
+import type { Owner } from "../../pih-control/src/session-lease.ts";
+
+const MAX_COMMAND_LINE = 64 * 1024;
+
+export function isHostOwner(owner: Owner, local: Owner, hostEntry: string) {
+    if (owner.host.toLowerCase() !== local.host.toLowerCase() || !local.boot || !owner.start ||
+        owner.boot !== local.boot || owner.pidNamespace !== local.pidNamespace) return false;
+    try {
+        const fd = openSync("/proc/" + owner.pid + "/cmdline", "r");
+        const data = Buffer.alloc(MAX_COMMAND_LINE);
+        const script = readCommandLine(fd, data).split("\0", 3)[1];
+        return script !== undefined && resolve(script) === hostEntry &&
+            processIdentity(local.host, owner.pid).owner.start === owner.start;
+    } catch (error) {
+        if (["ENOENT", "ESRCH", "EACCES", "EPERM"].includes((error as NodeJS.ErrnoException).code ?? "")) return false;
+        throw error;
+    }
+}
+
+function readCommandLine(fd: number, data: Buffer) {
+    try {
+        return data.toString("utf8", 0, readSync(fd, data));
+    } finally {
+        closeSync(fd);
+    }
+}
+
+export function runChild(path: string, args: string[]) {
+    const child = spawnSync(path, args, { stdio: "inherit" });
+    if (child.error) throw child.error;
+    if (child.signal) return 128 + constants.signals[child.signal];
+    return child.status ?? 1;
+}
+
+export function restartLauncher(args: string[]) {
+    const argv = [...process.execArgv, process.argv[1], ...args];
+    if (process.execve && process.platform !== "win32" && process.platform !== "ibmi") {
+        process.execve(process.execPath, [process.execPath, ...argv], process.env);
+    }
+    return runChild(process.execPath, argv);
+}
