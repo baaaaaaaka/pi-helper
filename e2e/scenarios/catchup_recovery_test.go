@@ -1,0 +1,274 @@
+package scenarios
+
+import (
+	"database/sql"
+	"fmt"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/baaaaaaaka/pi-helper/e2e/fakegraph"
+	"github.com/baaaaaaaka/pi-helper/e2e/fakemodel"
+	"github.com/baaaaaaaka/pi-helper/e2e/harness"
+)
+
+// cxp crash/catchup_crash_test.go
+func TestCatchUpSurvivesCrashes(t *testing.T) {
+	harness.Parallel(t)
+	s := newScenario(t, "crash", "CATCHUP-CRASH", harness.Options{
+		Guarantees: []string{"R-2", "R-10", "F-MIR-4"}, Budget: 200 * time.Second,
+		Title: "two SIGKILLs during the catch-up of 40 local turns: each record once, in order, silent",
+	})
+	modelCount(s, 0)
+	control := readyControlChat(s)
+	waitMirrorReady(s)
+	local := seedLivePiSession(s, 1, "catchup-live", "", "First live question", "First live answer")
+	work := waitMirrorAnswer(s, "First live answer")
+	path := entryStore(s)
+	waitOutboxSettled(s, path)
+	s.StopSUT()
+
+	const turns = 20
+	live := appendCrashTurns(s, local, "Live", turns, 2)
+	down := seedLivePiSession(s, 2, "catchup-down", "", "Down first question", "Down first answer")
+	offline := append([]string{"Down first question", "Down first answer"}, appendCrashTurns(s, down, "Down", turns-1, 2)...)
+	from := s.Graph.LastSeq()
+	for _, reached := range [...]int{turns / 3, (2 * turns) / 3} {
+		crashAfterCatchupPost(s, work.ID, live[2*reached-1])
+	}
+	s.StartSUT()
+	downChat := waitMirrorAnswer(s, offline[len(offline)-1])
+	awaitMessage(s, control.ID, "New local Pi chats")
+	waitOutboxSettled(s, path)
+	pollAfter(s, work.ID)
+	checkCrashHistory(s, work.ID, append([]string{"First live question", "First live answer"}, live...))
+	checkCrashHistory(s, downChat.ID, offline)
+	onceEach(s, control.ID, "one summary", "New local Pi chats")
+	checkSilentCatchup(s, control.ID, from)
+}
+
+func appendCrashTurns(s *scenario, session localSession, name string, n, start int) []string {
+	s.T.Helper()
+	records := make([]string, 0, n*2)
+	for i := range n {
+		prompt := fmt.Sprintf("%s question %d %s", name, i+2, s.Token(name+"p"))
+		answer := fmt.Sprintf("%s answer %d %s", name, i+2, s.Token(name+"a"))
+		appendPiTurn(s, session.path, start+i*2, prompt, answer)
+		records = append(records, prompt, answer)
+	}
+	return records
+}
+
+func checkCrashHistory(s *scenario, chat string, records []string) {
+	s.T.Helper()
+	onceEach(s, chat, "caught up exactly once", records...)
+	s.Check("catch-up keeps source order", inOrder(scenarioChatText(s, chat), records...), "source order", fmt.Sprint(s.Transcript(chat, 18)))
+}
+
+func crashAfterCatchupPost(s *scenario, chat, record string) {
+	s.T.Helper()
+	hold := s.Graph.AddFault(fakegraph.Fault{Name: "catchup-accepted", Kind: fakegraph.FaultAcceptedHold, Method: "POST",
+		ChatID: chat, Times: 1, Match: func(r fakegraph.Request) bool { return strings.Contains(r.Body, record) }})
+	s.StartSUT()
+	s.Require("catch-up record is accepted before the crash", commandLimit, func() (bool, string) {
+		return hold.Fired() == 1 && countIn(s, chat, record) == 1, record
+	})
+	s.CrashSUT()
+}
+
+func checkSilentCatchup(s *scenario, control string, from int64) {
+	s.T.Helper()
+	var loud int
+	var invalid []string
+	refs := make(map[string]bool)
+	pattern := catchupNoticePattern()
+	for _, m := range s.Graph.AllMessages() {
+		if m.RequestSeq <= from || m.Origin != fakegraph.OriginSUT {
+			continue
+		}
+		text := m.PlainText()
+		mentioned := len(m.Mentions) > 0 || strings.Contains(m.Content, "<at ")
+		if mentioned && !strings.Contains(text, "New local Pi chats") {
+			loud++
+		}
+		if strings.Contains(text, "Delivery unconfirmed") {
+			match := pattern.FindStringSubmatch(harness.NormalizeSpace(text))
+			if len(match) != 2 || m.ChatID != control || mentioned || refs[match[1]] {
+				invalid = append(invalid, clip(text, 220))
+				continue
+			}
+			refs[match[1]] = true
+		}
+	}
+	s.Check("catch-up is silent", loud == 0 && len(s.Graph.WorkflowCards()) == 0,
+		"0 per-record alerts", fmt.Sprintf("mentions=%d cards=%d", loud, len(s.Graph.WorkflowCards())))
+	s.Check("ambiguous-send notices are bounded, unique and accurate", len(refs) <= 4 && len(invalid) == 0,
+		"at most four valid notices", fmt.Sprintf("%d, invalid: %v", len(refs), invalid))
+}
+
+func catchupNoticePattern() *regexp.Regexp {
+	return regexp.MustCompile(`^🔧 Helper: Delivery unconfirmed in s00[12] \(message reference ([0-9]+)\)\. The complete message is retained\. Later messages can continue; this message will not be resent automatically\.$`)
+}
+
+func TestCatchupUnknownNoticePattern(t *testing.T) {
+	valid := "🔧 Helper: Delivery unconfirmed in s002 (message reference 39). The complete message is retained. Later messages can continue; this message will not be resent automatically."
+	pattern := catchupNoticePattern()
+	if got := pattern.FindStringSubmatch(valid); len(got) != 2 || got[1] != "39" {
+		t.Fatalf("valid notice: %q", got)
+	}
+	for _, invalid := range []string{
+		strings.Replace(valid, "s002", "s004", 1),
+		strings.Replace(valid, "will not be resent", "will be resent", 1),
+		valid + " extra",
+	} {
+		if pattern.MatchString(invalid) {
+			t.Fatalf("accepted unexpected notice: %q", invalid)
+		}
+	}
+}
+
+// cxp entry/catchup_live_test.go
+func TestCatchUpOwnerStaysLive(t *testing.T) {
+	harness.Parallel(t)
+	s := newScenario(t, "entry", "CATCHUP-LIVE", harness.Options{
+		Guarantees: []string{"N-2", "N-3", "F-MIR-4"}, Budget: 6 * time.Minute,
+		Seam: harness.Seam{ProductionTiming: true}, Invariants: harness.Invariants{CPUBudget: 30 * time.Second},
+		Title: "one control command and four live turns take priority over startup reads and catching up Pi history",
+	})
+	modelCount(s, 4)
+	control := readyControlChat(s)
+	waitMirrorReady(s)
+	path := entryStore(s)
+	waitOutboxSettled(s, path)
+	s.StopSUT()
+	ids := seedStartupChats(s, path)
+	backlog := seedCatchupSessions(s)
+	from := s.Graph.LastSeq()
+	s.StartSUT()
+	pollAfter(s, control.ID)
+	s.Require("at least one catch-up record is being posted", commandLimit, func() (bool, string) {
+		return countIn(s, "", backlog[0][1]) > 0, "local records pending"
+	})
+	n := startupChatReads(s, ids, from)
+	s.Check("the first live command is sent with startup reads queued", n <= len(ids)/2, "at least half still pending", fmt.Sprint(len(ids)-n))
+	checkCatchupLiveWork(s, control)
+	s.Require("every synthetic chat reads its startup cursor", 5*time.Minute, func() (bool, string) {
+		got := startupChatReads(s, ids, from)
+		return got == len(ids), fmt.Sprint(got)
+	})
+	checkCatchupSessions(s, control.ID, backlog)
+}
+
+func seedStartupChats(s *scenario, path string) map[string]bool {
+	s.T.Helper()
+	const chats = 300
+	db := openEntryFixture(s, path)
+	ctx := s.Ctx()
+	tx, err := db.BeginTx(ctx, nil)
+	testOK(s.T, err)
+	defer func() {
+		if err := tx.Rollback(); err != nil && err != sql.ErrTxDone {
+			s.T.Error(err)
+		}
+	}()
+	at := s.Opts.Now().Add(-time.Hour)
+	known := make(map[string]bool, chats)
+	for i := range chats {
+		label, chat := fmt.Sprintf("s%03d", 100+i), fmt.Sprintf("19:chat-l%03d@thread.v2", i)
+		s.Graph.SeedChat(chat, "💬 "+harness.MachineLabel+" - "+label)
+		known[chat] = true
+		row, err := tx.ExecContext(ctx, "INSERT INTO conversations(label,kind,channel,ext_chat_id,state,created_at,updated_at) VALUES(?,'work','teams',?,'active',?,?)", label, chat, at.UnixMilli(), at.UnixMilli())
+		testOK(s.T, err)
+		id, err := row.LastInsertId()
+		testOK(s.T, err)
+		_, err = tx.ExecContext(ctx, "INSERT INTO threads(conv_id,cwd,updated_at) VALUES(?,?,?)", id, s.Env.WorkRoot, at.UnixMilli())
+		testOK(s.T, err)
+		_, err = tx.ExecContext(ctx, "INSERT INTO streams(key,conv_id,cursor,seeded,updated_at) VALUES(?,?,?,1,?)", "teams:"+chat, id, at.Format(time.RFC3339Nano), at.UnixMilli())
+		testOK(s.T, err)
+	}
+	testOK(s.T, tx.Commit())
+	return known
+}
+
+func startupChatReads(s *scenario, ids map[string]bool, from int64) int {
+	read := make(map[string]bool, len(ids))
+	for _, r := range s.Graph.Requests(fakegraph.RequestFilter{Since: from, Method: "GET", OnlyOK: true}) {
+		if r.Route == "GET /chats/{chat}/messages" && ids[r.ChatID] {
+			read[r.ChatID] = true
+		}
+	}
+	return len(read)
+}
+
+func seedCatchupSessions(s *scenario) [][]string {
+	s.T.Helper()
+	const sessions, turns = 16, 3
+	backlog := make([][]string, sessions)
+	for i := range backlog {
+		for j := range turns {
+			backlog[i] = append(backlog[i], fmt.Sprintf("Backlog prompt backlog-p-%02d-%d", i, j), fmt.Sprintf("Backlog answer backlog-a-%02d-%d", i, j))
+		}
+		at := s.Opts.Now().Add(-time.Duration(i+1) * time.Minute)
+		seedLocalSession(s, i+1, s.Env.WorkDir(s.T, fmt.Sprintf("backlog%02d", i%4)), at, backlog[i]...)
+	}
+	return backlog
+}
+
+func checkCatchupLiveWork(s *scenario, control fakegraph.ChatInfo) {
+	s.T.Helper()
+	before := knownChats(s)
+	dir := s.Env.WorkDir(s.T, "catchup-live")
+	command := post(s, control.ID, "new "+dir)
+	checkCatchupRead(s, control.ID, command.Created, 7*time.Second)
+	work := waitNewWorkChat(s, before, "live work during catch-up")
+	const turns = 4
+	for i := range turns {
+		token := s.Token(fmt.Sprintf("live%d", i))
+		enqueue(s, fakemodel.Text(answerFor(token)))
+		msg := post(s, work.ID, "Live prompt "+token)
+		limit := 3 * time.Second
+		if i == 0 {
+			limit = 7 * time.Second
+		}
+		checkCatchupRead(s, work.ID, msg.Created, limit)
+		awaitMessage(s, work.ID, answerFor(token))
+		awaitMessage(s, control.ID, token)
+	}
+}
+
+func checkCatchupRead(s *scenario, chat string, sent time.Time, budget time.Duration) {
+	s.T.Helper()
+	var delay time.Duration
+	s.Require("owner message is read during catch-up", commandLimit, func() (bool, string) {
+		for _, r := range s.Graph.Requests(fakegraph.RequestFilter{ChatID: chat, Method: "GET", OnlyOK: true, Route: "GET /chats/{chat}/messages"}) {
+			if !r.At.Before(sent) {
+				delay = r.At.Sub(sent)
+				return true, delay.String()
+			}
+		}
+		return false, "read pending"
+	})
+	s.Check("live read meets its tier budget", delay <= budget, budget.String(), delay.String())
+}
+
+func checkCatchupSessions(s *scenario, control string, backlog [][]string) {
+	s.T.Helper()
+	seen := map[string]bool{}
+	for _, texts := range backlog {
+		chat := waitMirrorAnswer(s, texts[len(texts)-1])
+		s.Check("each catch-up session has a unique chat", !seen[chat.ID], "unique chat", chat.ID)
+		seen[chat.ID] = true
+		onceEach(s, chat.ID, "catch-up", texts...)
+	}
+	awaitMessage(s, control, "New local Pi chats")
+}
+
+func scenarioChatText(s *scenario, chat string) string {
+	var all strings.Builder
+	for _, m := range s.SUTMessages(chat) {
+		all.WriteString(m.PlainText())
+		all.WriteByte('\n')
+	}
+	return all.String()
+}

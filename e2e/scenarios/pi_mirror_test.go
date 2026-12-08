@@ -54,6 +54,7 @@ func TestMirrorOfflineProgressAndCompaction(t *testing.T) {
 		Budget:     90 * time.Second,
 	})
 	store := readyMirror(s)
+	control := readyControlChat(s)
 	before := knownChats(s)
 	first := "live answer " + s.Token("liveanswer")
 	local := seedLivePiSession(s, 2, "progress-catchup", "live commentary", "A local prompt", first)
@@ -66,13 +67,14 @@ func TestMirrorOfflineProgressAndCompaction(t *testing.T) {
 	progress := "history progress " + s.Token("oldprogress")
 	answer := "history answer " + s.Token("oldanswer")
 	appendPiRecords(s, local.path, 3, prompt, progress, answer)
-	appendPiBytes(s, local.path, []byte("{\"type\":\"compaction\",\"id\":\"00000007\",\"parentId\":\"00000006\",\"firstKeptEntryId\":\"00000004\",\"summary\":\"test\",\"tokensBefore\":10}\n"))
+	appendPiBytes(s, local.path, []byte("{\"type\":\"compaction\",\"id\":\"00000007\",\"parentId\":\"00000006\",\"firstKeptEntryId\":\"00000004\",\"summary\":\"Private compacted context\",\"tokensBefore\":10}\n"))
 	s.StartSUT()
 	awaitMessage(s, work.ID, answer)
 	awaitMessage(s, work.ID, "Context compacted")
 	waitOutboxSettled(s, store)
 	s.StopSUT()
 	s.StartSUT()
+	pollAfter(s, control.ID)
 	pollAfter(s, work.ID)
 
 	var all strings.Builder
@@ -82,6 +84,7 @@ func TestMirrorOfflineProgressAndCompaction(t *testing.T) {
 	}
 	text := all.String()
 	checkImportedOnce(s, work.ID, prompt, progress, answer, "Context compacted")
+	s.Check("compaction notice omits its private summary", !strings.Contains(text, "Private compacted context"), "no private summary", text)
 	inOrder := orderedPair(text, prompt, progress) && orderedPair(text, progress, answer)
 	s.Check("history preserves complete source order across two restarts", inOrder, "prompt, progress, answer", fmt.Sprint(inOrder))
 	modelCount(s, 0)
@@ -121,7 +124,7 @@ func (r *mirrorRewrite) replace(lines func([][]byte) [][]byte) {
 func (r *mirrorRewrite) appendTurn(previous int, prompt, answer string) {
 	r.s.T.Helper()
 	r.checkFile()
-	body, _ := piTurnRecords(r.s.T, previous, prompt, "", answer)
+	body, _ := piTurnRecords(r.s, previous, prompt, "", answer)
 	appendPiBytes(r.s, r.path, body)
 	r.expected += string(body)
 }
@@ -142,6 +145,7 @@ func TestMirrorFollowsReplacedPiSession(t *testing.T) {
 		Budget:     120 * time.Second,
 	})
 	store := readyMirror(s)
+	control := readyControlChat(s)
 	var turns []string
 	for _, label := range []string{"one", "two", "three", "four"} {
 		turns = append(turns, "Question "+label+" "+s.Token(label+"prompt"), "Answer "+label+" "+s.Token(label+"answer"))
@@ -177,7 +181,12 @@ func TestMirrorFollowsReplacedPiSession(t *testing.T) {
 	r.appendTurn(6, turns[6], turns[7])
 	awaitMessage(s, work.ID, turns[7])
 	r.checkFile()
-
+	pollAfter(s, control.ID)
+	assertLocalTurns(s, work.ID, turns)
+	for _, answer := range [...]string{turns[1], turns[3], turns[5], turns[7]} {
+		chats := chatsWithSUTText(s, answer)
+		s.Check("the replaced file keeps its work chat", len(chats) == 1 && chats[0].ID == work.ID, "one unchanged work chat", fmt.Sprint(chats))
+	}
 	checkImportedOnce(s, work.ID, turns...)
 	s.Check("turns appended after recovery stay live", len(s.SUTMessagesContaining(work.ID, "Recovered history")) == 0, "0 recovery posts", "replacement catch-up")
 	s.Check("the replaced session stays in its one chat", len(knownChats(s)) == len(before)+1, "one new chat", fmt.Sprint(len(knownChats(s))-len(before)))

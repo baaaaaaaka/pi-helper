@@ -149,8 +149,12 @@ func daemonFactory(root, binary string) harness.SUTFactory {
 		if cfg.Peer != "" {
 			name += "-" + cfg.Peer
 		}
+		entry := []string{"daemon", "run"}
+		if len(cfg.Args) != 0 {
+			entry = []string{"teams", "run"}
+		}
 		return harness.NewProcessSUT(cfg, harness.ProcessSpec{
-			Name: name, Binary: binary, Args: append([]string{"daemon", "run"}, cfg.Args...), Env: env, Now: cfg.Now,
+			Name: name, Binary: binary, Args: append(entry, cfg.Args...), Env: env, Now: cfg.Now,
 		}), nil
 	}
 }

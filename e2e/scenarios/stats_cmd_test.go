@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -41,7 +42,7 @@ func TestStats(t *testing.T) {
 	s.Check("control stats hide native file paths", !strings.Contains(all, s.Env.PiHome), "no local session path", clip(all, 600))
 }
 
-func addStatsUsage(s *scenario, first, second string) {
+func addStatsUsage(s *scenario, answers ...string) {
 	s.T.Helper()
 	paths, err := filepath.Glob(filepath.Join(s.Env.PiHome, "sessions", "*", "*.jsonl"))
 	testOK(s.T, err)
@@ -53,22 +54,23 @@ func addStatsUsage(s *scenario, first, second string) {
 	var out strings.Builder
 	n := 0
 	for _, line := range strings.Split(strings.TrimSuffix(raw, "\n"), "\n") {
-		updated, used := statsUsageLine(s.T, line, first, second)
+		updated, used := statsUsageLine(s.T, line, answers...)
 		if used {
 			n++
 		}
 		out.WriteString(updated)
 		out.WriteByte('\n')
 	}
-	if n != 2 {
-		s.T.Fatalf("expected two fixture assistant messages, got %d", n)
+	if n != len(answers) {
+		s.T.Fatalf("expected %d fixture assistant messages, got %d", len(answers), n)
 	}
 	testOK(s.T, os.WriteFile(paths[0], []byte(out.String()), 0o600))
 }
 
-func statsUsageLine(t *testing.T, line, first, second string) (string, bool) {
+func statsUsageLine(t *testing.T, line string, answers ...string) (string, bool) {
 	t.Helper()
-	if !strings.Contains(line, answerFor(first)) && !strings.Contains(line, answerFor(second)) {
+	matched := slices.ContainsFunc(answers, func(token string) bool { return strings.Contains(line, answerFor(token)) })
+	if !matched {
 		return line, false
 	}
 	var record map[string]json.RawMessage

@@ -1,4 +1,4 @@
-# M25b 端到端场景
+# M25c 端到端场景
 
 本模块用生产 CLI 启动 pihd，连接真实 Pi、fake model 和 fake Graph。
 每个场景使用独立的 HOME、SQLite、Pi 设置和运行时目录。测试等待
@@ -36,7 +36,11 @@ export PIH_SCENARIO_BINARY=/scratch/bin/pih
 export PIH_CXP_BASELINE_REPO=/cxp
 export PIH_HOST_ENTRY=/repo/node/pih-host/src/main.ts
 export PIH_PI_ENTRY=/absolute/path/to/pi-coding-agent/dist/index.js
-go test -race -count=1 -parallel=4 -v ./e2e/scenarios/...
+go test -race -count=1 -timeout=30m -parallel=4 -v ./e2e/scenarios/...
 ```
 
-场景、失败原因和缺项见 [PORT-STATUS.md](PORT-STATUS.md)。
+每个场景有独立预算。接管夹具使用共享 SQLite 和 Teams lease，并按
+Graph 调用来源判断接管。入口恢复夹具在 daemon 停止时写入原生 SQLite，
+重启后核对历史消息 ID、检查点和监督器版本。
+
+场景结果和失败定位见 [PORT-STATUS.md](PORT-STATUS.md)。
