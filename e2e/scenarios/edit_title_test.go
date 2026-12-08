@@ -16,7 +16,7 @@ func TestWorkChatTitle(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "edits", "EDIT-TITLE", harness.Options{
 		Guarantees: []string{"F-WRK-2"},
-		Title:      "a work chat title follows its first prompt and Pi session name until helper rename",
+		Title:      "a work chat's title follows its first prompt, then the Codex thread name; `helper rename` fixes it",
 		Budget:     120 * time.Second,
 	})
 	modelCount(s, 3)

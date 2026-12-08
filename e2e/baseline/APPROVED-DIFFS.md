@@ -379,11 +379,42 @@ H5	internal/e2e/scenarios/sharedhome/testdata/TAKEOVER-CRASH-MID.golden	73	"   |
 H5	internal/e2e/scenarios/sharedhome/testdata/TAKEOVER-CRASH-MID.golden	89	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
 H5	internal/e2e/scenarios/sharedhome/testdata/TAKEOVER-THAW-EARLY.golden	70	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
 H5	internal/e2e/scenarios/sharedhome/testdata/TAKEOVER-THAW-EARLY.golden	86	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+A6	internal/e2e/scenarios/turns/testdata/TURN-PROGRESS-INTEGRITY.golden	30	"== chat <chat:2> \"💬 e2ehost - @codex exercise progress E2E-TURNPROGRESSINTEGRITY-integrity-1\"\n"	"== chat <chat:2> \"💬 e2ehost - @pi exercise progress E2E-TURNPROGRESSINTEGRITY-integrity-1\"\n"
+H5	internal/e2e/scenarios/turns/testdata/TURN-PROGRESS-INTEGRITY.golden	423	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/turns/testdata/TURN-PROGRESS-BATCH-CRASH.golden	365	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/turns/testdata/TURN-UNPHASED.golden	68	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/entry/testdata/STATUS-VERSIONS.golden	62	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/entry/testdata/RUN-INTERVAL.golden	62	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/faults/testdata/SETUP-ERR.golden	79	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/chats/testdata/F-MIR-8.golden	73	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/chats/testdata/F-MIR-8.golden	82	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+K1	internal/e2e/scenarios/sharedhome/testdata/STOP-START.golden	141	"   stdout| Stopping the Teams helper on all machines (created <root>/home/.local/state/codex-helper/teams/DISABLED).\n"	"   stdout| Stopping the Teams helper on all machines (created <root>/home/.local/state/pih/teams/<hex:1>/DISABLED).\n"
+A4	internal/e2e/scenarios/sharedhome/testdata/STOP-START.golden	145	"   stdout| To start it again: cxp teams start\n"	"   stdout| To start it again: pih teams start\n"
+A4	internal/e2e/scenarios/sharedhome/testdata/STOP-START.golden	149	"   stdout| Stopped on all machines by `cxp teams stop` (host-a, <time:1>). Start again with `cxp teams start`.\n"	"   stdout| Stopped on all machines by `pih teams stop` (host-a, <time:1>). Start again with `pih teams start`.\n"
+K1	internal/e2e/scenarios/sharedhome/testdata/STOP-START.golden	152	"   stdout| Started the Teams helper again on all machines (it was: Stopped on all machines by `cxp teams stop` (host-a, <time:1>); removed <root>/home/.local/state/codex-helper/teams/DISABLED).\n"	"   stdout| Started the Teams helper again on all machines (it was: Stopped on all machines by `pih teams stop` (host-a, <time:1>); removed <root>/home/.local/state/pih/teams/<hex:1>/DISABLED).\n"
+A4	internal/e2e/scenarios/sharedhome/testdata/STOP-START.golden	153	"   stdout| No Teams service is installed on this machine. A helper standing by on any machine (the last one ran on host-a) resumes within a minute; if none is, run `cxp teams run`, or install the service with `cxp teams service install`.\n"	"   stdout| No Teams service is installed on this machine. A helper standing by on any machine (the last one ran on host-a) resumes within a minute; if none is, run `pih teams run`, or install the service with `pih teams service install`.\n"
+A4	internal/e2e/scenarios/sharedhome/testdata/STOP-START.golden	157	"   stdout| No Teams service is installed on this machine. A helper standing by on any machine (the last one ran on host-a) resumes within a minute; if none is, run `cxp teams run`, or install the service with `cxp teams service install`.\n"	"   stdout| No Teams service is installed on this machine. A helper standing by on any machine (the last one ran on host-a) resumes within a minute; if none is, run `pih teams run`, or install the service with `pih teams service install`.\n"
+K1	internal/e2e/scenarios/sharedhome/testdata/SHUTDOWN-FORMS.golden	18	"   stdout| Started the Teams helper again on all machines (it was: Stopped on all machines by `shutdown` in the Teams control chat (host-a, <time:1>); removed <root>/home/.local/state/codex-helper/teams/DISABLED).\n"	"   stdout| Started the Teams helper again on all machines (it was: Stopped on all machines by `shutdown` in the Teams control chat (host-a, <time:1>); removed <root>/home/.local/state/pih/teams/<hex:1>/DISABLED).\n"
+A4	internal/e2e/scenarios/sharedhome/testdata/SHUTDOWN-FORMS.golden	19	"   stdout| No Teams service is installed on this machine. A helper standing by on any machine (the last one ran on host-a) resumes within a minute; if none is, run `cxp teams run`, or install the service with `cxp teams service install`.\n"	"   stdout| No Teams service is installed on this machine. A helper standing by on any machine (the last one ran on host-a) resumes within a minute; if none is, run `pih teams run`, or install the service with `pih teams service install`.\n"
+R9	internal/e2e/scenarios/turns/testdata/R-20-33.golden	83	"   | <p>Received at <a href=\"https://teams.microsoft.com/l/message/<chat:2>/<msg:8>?context=%7B%22contextType%22%3A%22chat%22%7D\"><event-time></a></p>\n"	"   | <p>Received at <a href=\"https://teams.microsoft.com/l/message/<chat:2>/<msg:7>?context=%7B%22contextType%22%3A%22chat%22%7D\"><event-time></a></p>\n"
+K1	internal/e2e/scenarios/commands/testdata/CTL-QA-VOICE.golden	12	"   | <p><em><a href=\"https://teams.microsoft.com/l/message/<chat:1>/<msg:2>?context=%7B%22contextType%22%3A%22chat%22%7D#cxp-transcript%<b64:1>\">Clip: question.ogg</a></em></p>\n"	"   | <p><em><a href=\"https://teams.microsoft.com/l/message/<chat:1>/<msg:2>?context=%7B%22contextType%22%3A%22chat%22%7D#pih-transcript%<b64:1>\">Clip: question.ogg</a></em></p>\n"
+K1	internal/e2e/scenarios/commands/testdata/CTL-QA-VOICE.golden	28	"   | <p><em><a href=\"https://teams.microsoft.com/l/message/<chat:1>/<msg:2>?context=%7B%22contextType%22%3A%22chat%22%7D#cxp-transcript%<b64:1>\">Clip: question.ogg</a></em></p>\n"	"   | <p><em><a href=\"https://teams.microsoft.com/l/message/<chat:1>/<msg:2>?context=%7B%22contextType%22%3A%22chat%22%7D#pih-transcript%<b64:1>\">Clip: question.ogg</a></em></p>\n"
+A2	internal/e2e/scenarios/faults/testdata/SETUP-ERR.golden	60	"   | <p>⚠️ Codex did not start because the helper process could not find its Node.js runtime.</p>\n"	"   | <p>⚠️ Pi did not start because the helper process could not find its Node.js runtime.</p>\n"
+A2	internal/e2e/scenarios/crash/testdata/CATCHUP-CRASH.golden	39	"   | <p><strong>🆕 New local Codex chats (1)</strong></p>\n"	"   | <p><strong>🆕 New local Pi chats (1)</strong></p>\n"
+A2	internal/e2e/scenarios/crash/testdata/CATCHUP-CRASH.golden	40	"   | <p>These local Codex sessions got Teams work chats while the helper was catching up. Teams lists a new chat only after it is opened: open one here to watch it and continue from its full local context.</p>\n"	"   | <p>These local Pi sessions got Teams work chats while the helper was catching up. Teams lists a new chat only after it is opened: open one here to watch it and continue from its full local context.</p>\n"
+H5	internal/e2e/scenarios/crash/testdata/CATCHUP-CRASH.golden	203	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/crash/testdata/CATCHUP-CRASH.golden	358	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+R9	internal/e2e/scenarios/turns/testdata/R-20-33.golden	74	"-- <msg:7> helper (html)\n"	"-- <msg:6> helper (html)\n"
+R9	internal/e2e/scenarios/turns/testdata/R-20-33.golden	77	"-- <msg:8> owner (html)\n"	"-- <msg:7> owner (html)\n"
+R9	internal/e2e/scenarios/turns/testdata/R-20-33.golden	87	"-- <msg:9> helper (html)\n"	"-- <msg:8> helper (html)\n"
+A2	internal/e2e/scenarios/commands/testdata/STATS-RESETS.golden	37	"   | <p><strong>STATS: Codex tokens</strong></p>\n"	"   | <p><strong>STATS: Pi tokens</strong></p>\n"
+H5	internal/e2e/scenarios/commands/testdata/STATS-RESETS.golden	98	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+A2	internal/e2e/scenarios/commands/testdata/STATS-RESETS.golden	108	"   | <p><strong>STATS: Codex tokens</strong></p>\n"	"   | <p><strong>STATS: Pi tokens</strong></p>\n"
 ```
 
 ## G5 核对依据
 
-G5 逐行核对了 M25c 的 46 个场景。TSV 表末尾的 232 行为本次登记，从第一条 BREAKER 登记开始。
+G5 逐行核对了 M25c 的 46 个场景。G5 登记了 232 行，从第一条 BREAKER 登记开始。
 每条 TSV 记录使用下列对应编号的 [UX-DIFF 原文](../../docs/UX-DIFF.md)。行号均从冻结文件计算。
 
 - **A2**（48 行）“只换指代 agent 的词，其余一字不改。” 用于 helper 生成的文案和 CLI 的 agent 名称。
@@ -400,6 +431,15 @@ G5 逐行核对了 M25c 的 46 个场景。TSV 表末尾的 232 行为本次登�
 - **K2**（29 行）“pih 第一次启动时新建自己的 control chat，不接管 cxp 的 chat，也不导入 cxp 的会话。” 用于删除导入 cxp 数据才会产生的 rc.59 迁移报告及其消息外壳。
 - **R2**（11 行）“pih 对用户统一使用 pi 的级别名：off / minimal / low / medium / high / xhigh / max。” “`effort list` 只列当前模型实际可用的级别。” “`effort set <级别>` 遇到当前模型不支持的级别：明确拒绝，并列出可用的级别。” 用于模型的可用级别及拒绝提示。模型名依据 C1。
 - **R9**（15 行）“v1 不实现。” “`helper goal ...` 会回复"这个 helper 版本还没有 goal 功能"（沿用 cxp 对未开放命令的统一回复格式）。” 用于取消路径里检查和停止原生 goal 的专用提示及独立确认消息。
+
+## H5 场景核对依据
+
+- **H5** “只有当前模型一行（没有目标，见 H1）。模型写成 `provider/model`。” 用于回答附行。
+- **A2** “只换指代 agent 的词，其余一字不改。” 用于启动警告、追平汇总与 stats 标题。
+- **A6** “`@codex` 换成 `@pi`，@你本人的规则不变。” 用于从首条请求生成的聊天标题。
+- **A4** “全部换成对应的 `pih ...` 命令。” 用于 stop/start 输出中引用的命令。
+- **K1** “两者完全独立。” 用于 stop/start 输出中各自的状态路径，以及区分两套转录标记的链接片段。同行的命令名依据 A4。
+- **R9** “v1 不实现。” 已登记删除 goal 确认消息。随后 ACK 仍须链接到自己的用户消息，取消结果、随后请求及其答复在占位符序列中各提前一位。
 
 ## Owner 裁定的 strict 清单撤销
 

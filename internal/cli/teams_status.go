@@ -82,7 +82,7 @@ func (o *rootOptions) writeTeamsVersions(cmd *cobra.Command, info lease.Info, no
 		return err
 	}
 	if running != "unknown" && running != installed {
-		return writeLine(cmd, "Pending version: %s (takes effect when the helper restarts)", installed)
+		return writeLine(cmd, "Pending version: %s installed, not running yet (the running helper switches to it when it restarts)", installed)
 	}
 	return nil
 }
