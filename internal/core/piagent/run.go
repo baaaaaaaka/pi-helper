@@ -167,6 +167,7 @@ func (a *Adapter) settled(ctx context.Context, r *attempt, ev event, hooks engin
 	out, found, err := a.Lookup(ctx, 0, ThreadID(r.target.session()), r.key)
 	if err == nil && found && out.CodexTurnID == ev.RunID && out.Status != engine.StatusUnknown && out.Status != engine.StatusInProgress {
 		r.started(hooks, out.CodexTurnID)
+		out.JoinedNativeRun = out.CodexTurnID != r.key
 		return out, nil
 	}
 	if err == nil {

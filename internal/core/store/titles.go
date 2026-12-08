@@ -24,10 +24,10 @@ func (t *Tx) SourcePath(convID int64) (string, error) {
 }
 
 // FirstPrompt is the body of the conversation's first prompt from the
-// owner ("" when none).
+// owner, or the first admitted coworker prompt if the owner has not asked one.
 func (t *Tx) FirstPrompt(convID int64) (string, error) {
 	var body string
-	err := t.row(`SELECT COALESCE((SELECT body FROM inbound WHERE conv_id = ? AND kind = 'prompt' AND sender = 'owner'
-ORDER BY ext_time, id LIMIT 1), '')`, convID).Scan(&body)
+	err := t.row(`SELECT COALESCE((SELECT body FROM inbound WHERE conv_id = ? AND kind = 'prompt' AND sender IN ('owner','other')
+ORDER BY sender = 'owner' DESC, ext_time, id LIMIT 1), '')`, convID).Scan(&body)
 	return body, err
 }

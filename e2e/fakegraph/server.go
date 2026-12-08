@@ -51,6 +51,8 @@ type Options struct {
 	Owner           User
 	Coworker        User
 	DefaultPageSize int
+	// MessagePageLimit caps pages in a modified-since message query.
+	MessagePageLimit int
 	// StripHTMLComments makes the fake drop <!-- … --> from stored HTML,
 	// modelling a Teams service that sanitises comments. Off by default
 	// because real Teams behaviour is not yet confirmed (CLEANUP-PLAN §8.3b).

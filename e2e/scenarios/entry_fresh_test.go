@@ -20,7 +20,7 @@ func TestEntryFreshInstall(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "entry", "ENTRY-FRESH", harness.Options{
 		Guarantees: []string{"entry-point", "UX:附录A/服务与运维"},
-		Title:      "The production daemon creates a new store and uses it after restart",
+		Title:      "`cxp teams run` on a fresh machine: new store, work served, same store after a restart",
 		Budget:     120 * time.Second,
 	})
 	modelCount(s, 2)

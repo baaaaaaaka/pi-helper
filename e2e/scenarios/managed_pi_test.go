@@ -36,7 +36,7 @@ func TestTeamsRunsManagedPi(t *testing.T) {
 	work, _ := newWorkChat(s, control, "managed")
 	for i, prefix := range [...]string{"First request ", "Second request "} {
 		token := s.Token(fmt.Sprintf("managed%d", i+1))
-		answer := "Answered by the managed Pi " + token
+		answer := "Answered by the managed Codex " + token
 		enqueue(s, fakemodel.Text(answer))
 		post(s, work.ID, prefix+token)
 		checkModelPrompt(s, i+1, token)
@@ -86,10 +86,11 @@ func TestPiUpdateCommandAndManualRetry(t *testing.T) {
 	work, _ := newWorkChat(s, control, "tooold")
 	token := s.Token("tooold")
 	answer := "Answered after the update " + token
-	testOK(t, s.Model.Enqueue(fakemodel.Reply{Status: 400, Error: "The model requires a newer version of Pi. Please upgrade the CLI and try again."}))
+	const diagnostic = "The 'gpt-9' model requires a newer version of Pi. Please upgrade to the latest app or CLI and try again."
+	testOK(t, s.Model.Enqueue(fakemodel.Reply{Status: 400, Error: diagnostic}))
 	post(s, work.ID, "Use the newest model "+token)
 	checkModelPrompt(s, 1, token)
-	notice := awaitReply(s, work.ID, "the request did not finish")
+	notice := awaitReply(s, work.ID, "Pi CLI needs an update")
 	s.Check("too-old diagnostic gives the reason and manual retry", strings.Contains(notice, "requires a newer version of Pi") &&
 		strings.Contains(notice, "helper retry last") && countPrompts(s, token) == 1, "one call, reason and retry command", notice)
 	enqueue(s, fakemodel.Text(answer))

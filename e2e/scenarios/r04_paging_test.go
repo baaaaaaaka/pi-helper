@@ -18,6 +18,9 @@ func TestR04_PagedBacklogAfterRestart(t *testing.T) {
 		Guarantees: []string{"R-4", "R-3", "R-6"},
 		Title:      "a prompt reachable only via @odata.nextLink after downtime is answered once",
 		Budget:     90 * time.Second,
+		// Several pages can be read per poll until the cursor reaches the live edge.
+		Interval: 500 * time.Millisecond,
+		Graph:    fakegraph.Options{MessagePageLimit: 30},
 	})
 	modelCount(s, 2)
 	control := readyControlChat(s)
@@ -26,8 +29,8 @@ func TestR04_PagedBacklogAfterRestart(t *testing.T) {
 	s.StopSUT()
 	older, newer := s.Token("pageone"), s.Token("pagetwo")
 	post(s, work.ID, "Older request "+older)
-	const graphPageSize = 50
-	for range graphPageSize {
+	const interveningEvents = 30
+	for range interveningEvents {
 		_, err := s.Graph.PostSystemEvent(work.ID)
 		testOK(t, err)
 	}

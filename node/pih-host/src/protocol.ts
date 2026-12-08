@@ -15,6 +15,7 @@ export interface Delivery {
     text: string;
     images?: Image[];
     mode?: "steer" | "follow_up";
+    expectedRun?: string;
 }
 
 type Thinking = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
@@ -49,7 +50,7 @@ export interface IdleStatus {
 export type HostEvent =
     | { type: "ready"; target: SessionTarget }
     | { type: "input"; inputId: string; source: "tui" | "teams" | "unknown";
-        status: "delivered" | "handled" | "failed" | "wrong_target"; target?: SessionTarget; entryId?: string; runId?: string }
+        status: "delivered" | "handled" | "failed" | "wrong_target" | "steer_expired"; target?: SessionTarget; entryId?: string; runId?: string }
     | { type: "run_start"; target: SessionTarget; runId: string }
     | { type: "run_progress"; target: SessionTarget; runId: string; text: string }
     | { type: "run_end"; target: SessionTarget; runId: string; entryId: string | null;
@@ -132,6 +133,7 @@ function dimension(value: unknown) {
 function deliver(q: Record<string, unknown>) {
     return target(q.target) && typeof q.inputId === "string" && q.inputId.length > 0 &&
         typeof q.text === "string" && (q.mode === undefined || q.mode === "steer" || q.mode === "follow_up") &&
+        (q.expectedRun === undefined || q.mode === "steer" && typeof q.expectedRun === "string" && q.expectedRun.length > 0) &&
         (q.images === undefined || Array.isArray(q.images) && q.images.length <= MAX_IMAGES && q.images.every(image));
 }
 

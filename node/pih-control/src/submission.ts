@@ -97,6 +97,7 @@ export class Submissions {
         const run = this.run;
         if (!run || !sameTarget(run.target, target)) return;
         this.run = undefined;
+        this.expireSteering(run);
         const stop = run.last?.stop;
         const outcome = aborted || run.retryCancelled || stop === "aborted" ? "aborted" :
             stop === "stop" || stop === "length" ? "completed" : "error";
@@ -111,6 +112,15 @@ export class Submissions {
         if (!run.last?.text.trim()) return;
         this.report({ type: "run_progress", target: run.target, runId: run.runId, text: run.last.text });
         run.last.text = "";
+    }
+
+    private expireSteering(run: ActiveRun) {
+        for (let i = this.pending.length - 1; i >= 0; i--) {
+            const input = this.pending[i];
+            if (input.expectedRun !== run.runId || !sameTarget(input.target, run.target)) continue;
+            this.pending.splice(i, 1);
+            this.report({ type: "input", status: "steer_expired", source: "teams", target: run.target, inputId: input.inputId });
+        }
     }
 
     private takeBoundary(target: SessionTarget) {
@@ -276,6 +286,7 @@ export class Submissions {
     deliver(input: Delivery) {
         if (this.state === "closed") throw new Error("Host is closing");
         if (!this.current || !sameTarget(this.current.target, input.target)) return "wrong_target";
+        if (input.expectedRun !== undefined && input.expectedRun !== this.run?.runId) return "steer_expired";
         if (this.pending.length >= MAX_PENDING) throw new Error("Teams input queue is full");
         const key = JSON.stringify([input.target.path, input.target.id, input.inputId]);
         if (this.recent.has(key)) throw new Error("Input is already admitted: " + input.inputId);

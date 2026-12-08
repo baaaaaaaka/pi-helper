@@ -31,6 +31,7 @@ type Config struct {
 	Host, HostEntry, Version                       string
 	TeamsPathConfig, TeamsASRCommand               string
 	Teams                                          *TeamsConfig
+	PiUpgrader                                     engine.CodexUpgrader
 	Seam                                           *testseam.Seam
 	Now                                            func() time.Time
 	Log                                            io.Writer
@@ -113,7 +114,7 @@ func runDaemon(parent context.Context, cfg Config, network Network, self lease.I
 		teams := teamsRuntime{cfg: cfg.Teams, self: self, now: cfg.Now, http: network.HTTP, assets: network.Assets,
 			log: log, seam: cfg.Seam, sessions: cfg.SessionsDir(), cache: cfg.CacheDir, version: cfg.Version,
 			configDir: configDir, home: cfg.Home, asrCommand: cfg.TeamsASRCommand,
-			observe: local.observe, agent: func(ctx context.Context) (engine.Agent, error) {
+			observe: local.observe, piUpgrader: cfg.PiUpgrader, agent: func(ctx context.Context) (engine.Agent, error) {
 				models, err := hosts.models(ctx)
 				if err != nil {
 					return nil, err
@@ -122,7 +123,7 @@ func runDaemon(parent context.Context, cfg Config, network Network, self lease.I
 			}}
 		workers.Go(func() {
 			err := teams.run(ctx)
-			if errors.Is(err, engine.ErrRestart) {
+			if errors.Is(err, engine.ErrRestart) || cfg.Teams.Mode == TeamsOnce {
 				restart <- err
 			} else if ctx.Err() == nil {
 				local.observe(Stopped, 0)

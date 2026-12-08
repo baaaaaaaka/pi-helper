@@ -89,7 +89,7 @@ func (r *cliRuntime) openPi(ctx context.Context) (func() error, error) {
 	manager := r.piManager()
 	launch, err := manager.AcquireCurrent(ctx)
 	if errors.Is(err, os.ErrNotExist) {
-		if _, err := manager.Upgrade(ctx, piPin); err != nil {
+		if _, err := r.upgradeManagedPi(ctx, piPin); err != nil {
 			return nil, err
 		}
 		launch, err = manager.AcquireCurrent(ctx)

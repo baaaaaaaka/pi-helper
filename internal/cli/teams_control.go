@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"time"
 
+	"github.com/baaaaaaaka/pi-helper/internal/app"
 	"github.com/baaaaaaaka/pi-helper/internal/core/engine"
 	"github.com/baaaaaaaka/pi-helper/internal/core/lease"
 	"github.com/baaaaaaaka/pi-helper/internal/core/store"
@@ -57,21 +59,23 @@ func teamsStoredControlChat() (chat store.Conversation, err error) {
 	if err != nil {
 		return chat, err
 	}
+	if info.Live(time.Now(), lease.ProductionStale) {
+		snap, err := app.ReadSnapshot(cfg.SnapshotPath())
+		if errors.Is(err, os.ErrNotExist) {
+			return chat, nil
+		}
+		if err == nil && currentTeamsSnapshot(snap, info, cfg.Domain) {
+			chat.ExtChatID, chat.Title, chat.ExtURL = snap.Teams.ControlID, snap.Teams.ControlTitle, snap.Teams.ControlURL
+		}
+		return chat, err
+	}
 	st, err := openTeamsStatusStore(info)
 	if err != nil || st == nil {
 		return chat, err
 	}
 	defer func() { err = errors.Join(err, st.Close()) }()
-	conversations, err := st.Conversations()
-	if err != nil {
-		return chat, err
-	}
-	for _, c := range conversations {
-		if c.Kind == store.KindControl && c.ExtChatID != "" {
-			return c, nil
-		}
-	}
-	return chat, nil
+	chat, _, err = st.BoundControlConversation()
+	return chat, err
 }
 
 func openTeamsStatusStore(info lease.Info) (*store.Store, error) {

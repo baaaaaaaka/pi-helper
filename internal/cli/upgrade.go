@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -43,11 +44,29 @@ func (o *rootOptions) runPiUpgrade(cmd *cobra.Command, args []string) (err error
 	if o.upgradePiPath != "" {
 		return r.upgradeExternalPi(cmd, o.upgradePiPath, want)
 	}
-	next, err := r.piManager().Upgrade(cmd.Context(), want)
+	next, err := r.upgradeManagedPi(cmd.Context(), want)
 	if err != nil {
 		return err
 	}
 	return writeLine(cmd, "Pi upgraded: %s", next)
+}
+
+type managedPiUpgrade struct{ runtime *cliRuntime }
+
+func (u managedPiUpgrade) Upgrade(ctx context.Context) error {
+	_, err := u.runtime.upgradeManagedPi(ctx, "")
+	return err
+}
+
+func (r *cliRuntime) upgradeManagedPi(ctx context.Context, want string) (string, error) {
+	next, err := r.piManager().Upgrade(ctx, want)
+	if err != nil {
+		return "", err
+	}
+	if err := configureManagedPiUpdate(r.agentDir); err != nil {
+		return "", fmt.Errorf("Pi %s installed, but its self-update command could not be configured: %w", next, err)
+	}
+	return next, nil
 }
 
 func validPiVersion(s string) bool {

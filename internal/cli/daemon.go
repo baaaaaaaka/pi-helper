@@ -71,6 +71,17 @@ func (o *rootOptions) runTeams(cmd *cobra.Command, _ []string) error {
 	if cmd.Flags().Changed("interval") {
 		cfg.Teams.Interval = interval
 	}
+	once, err := cmd.Flags().GetBool("once")
+	if err != nil {
+		return err
+	}
+	if once {
+		cfg.Teams.Mode = app.TeamsOnce
+		if err := launchDaemon(cmd, cfg); err != nil || cmd.Context().Err() != nil {
+			return err
+		}
+		return writeLine(cmd, "Teams poll cycle complete (--once); exiting")
+	}
 	return launchDaemon(cmd, cfg)
 }
 
@@ -125,6 +136,9 @@ func (o *rootOptions) daemonConfig(cmd *cobra.Command) (app.Config, error) {
 	cfg.TeamsPathConfig = app.TeamsPathConfig(r.configPath)
 	cfg.TeamsASRCommand = os.Getenv("PIH_TEAMS_ASR_COMMAND")
 	cfg.Version, cfg.Log = buildVersion(), cmd.ErrOrStderr()
+	if os.Getenv("PIH_PI_ENTRY") == "" {
+		cfg.PiUpgrader = managedPiUpgrade{r}
+	}
 	cfg.OpenPi = func(ctx context.Context) (app.PiRuntime, error) {
 		closePi, err := r.openPi(ctx)
 		return app.PiRuntime{Node: r.node, Entry: r.entry, Close: closePi}, err

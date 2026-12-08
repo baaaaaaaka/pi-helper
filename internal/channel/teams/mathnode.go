@@ -65,6 +65,15 @@ const (
 	maxMathOutput   = 64 << 20
 )
 
+// Prepare begins installation without holding the answer that triggered it.
+func (n *NodeMath) Prepare(ctx context.Context) error {
+	_, err := n.runtime(ctx)
+	if errors.Is(err, errMathInstalling) {
+		return nil
+	}
+	return err
+}
+
 func (n *NodeMath) Render(ctx context.Context, sources []string) ([]MathResult, error) {
 	if !filepath.IsAbs(n.Node) {
 		return nil, errors.New("teams math: an absolute Node executable path is required")
