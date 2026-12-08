@@ -97,3 +97,4 @@
 - 07:03 CI（P7 合并后）：engine 两个测试、E2E TestWorkModelCommands 在 runner 上偶发失败 → F9（负载复现，区分缺陷与墙钟等待）
 - 07:14 CI run 48182226662：Ubuntu 又有 3 个 engine 测试偶发失败（mirror outbox 停在 queued、next=0），macOS 一个 socket 测试超时 → F10（怀疑 sender 漏唤醒）
 - 07:34 F9 合并：CI 失败发生在 engine 包 10 分钟期限将尽时（本机 race 下 engine 包 504 s）；两个测试改用虚拟时钟，E2E fork 场景恢复 cxp 的读取起点做法；负载下各 20/20
+- 07:51 F10 合并：Ubuntu 的偶发失败同样是 engine 包接近 10 分钟期限（无 sender 漏唤醒；队首按单聊天发送间隔排期）；相关测试改为测试节拍与事件等待；macOS socket 测试改为等待协议响应。CI Linux 包超时也改为 20 分钟。推送

@@ -1,5 +1,9 @@
 # pih 状态（每小时更新，最新在上）
 
+## 2026-12-09 07:51
+- 修复 CI 上偶发的测试失败（F9、F10）：根因是 engine 包在 4 核 runner 的 race 模式下接近 10 分钟包期限，不是投递缺陷；相关测试改为虚拟时钟或事件等待，负载复现下各 20–30 轮通过；Linux CI 包超时改为 20 分钟（与 macOS、Windows 一致）。
+- ASR r2 已发布并验证（见上一条）。
+
 ## 2026-12-09 07:02
 - **ASR 资产 r2 已发布**：https://github.com/baaaaaaaka/pi-helper/releases/tag/llama-asr-b9437-r2 。7 个平台在 CI 上用已构建资产转写真实音频全部通过；代码中的 pins 已改为 r2，并与 release 的 SHA256SUMS 逐项核对一致。
 - 按用户路径（从已发布 release 和模型镜像下载）在本机验证：Linux x64、Windows x64 原生各 5 种音频格式全部转写正确。
