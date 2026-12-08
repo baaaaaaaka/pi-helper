@@ -323,63 +323,96 @@ func commandParts(arg string) (string, string) {
 	return strings.ToLower(strings.TrimSpace(sub)), strings.TrimSpace(rest)
 }
 
-// cmdModelChat is `model …` in either chat.
+type modelAction uint8
+
+const (
+	modelReply modelAction = iota
+	modelStatus
+	modelList
+	modelUse
+	modelReset
+	modelFork
+	modelEffort
+)
+
 func (e *Engine) cmdModelChat(ctx context.Context, j cmdJob, cs *convState, arg string) {
+	e.mu.Lock()
+	kind := cs.kind
+	e.mu.Unlock()
+	action, value := parseModelChatCommand(kind, arg)
+	if action == modelReply {
+		e.reply(j, value, nil)
+		return
+	}
 	c, failed := e.loadModelChat(ctx, cs)
 	if failed != "" {
 		e.reply(j, failed, nil)
 		return
 	}
-	if modelNaturalLanguageListRequest(arg) {
+	switch action {
+	case modelStatus:
+		e.reply(j, c.modelStatusText(), nil)
+	case modelList:
 		e.reply(j, c.modelListText(), nil)
-		return
+	case modelUse:
+		e.modelSwitch(ctx, j, c, value, modelSrcChatOverride)
+	case modelReset:
+		e.modelSwitch(ctx, j, c, "", modelSrcGlobalDefault)
+	case modelFork:
+		e.modelFork(ctx, j, c, value)
+	case modelEffort:
+		e.effortCommand(ctx, j, c, value)
+	}
+}
+
+// Resolve syntax-only replies before paying for Pi model discovery.
+func parseModelChatCommand(kind, arg string) (modelAction, string) {
+	if modelNaturalLanguageListRequest(arg) {
+		return modelList, ""
 	}
 	sub, rest := commandParts(arg)
 	usage := modelWorkUsage
-	if c.control {
+	if kind == store.KindControl {
 		usage = modelControlUsage
 	}
 	switch sub {
 	case "", "status", "current":
-		e.reply(j, c.modelStatusText(), nil)
+		return modelStatus, ""
 	case "list", "ls", "profiles":
-		e.reply(j, c.modelListText(), nil)
+		return modelList, ""
 	case "switch", "use", "set":
-		if sub == "set" && !c.control {
-			e.reply(j, usage(), nil) // v0.1.20: `set` is a Control-chat alias only
-			return
+		if sub == "set" && kind != store.KindControl {
+			return modelReply, usage()
 		}
 		if rest == "" {
-			e.reply(j, catalogText("modelcmds.cmd-model-chat.usage-model-use-model-effort"), nil)
-			return
+			return modelReply, catalogText("modelcmds.cmd-model-chat.usage-model-use-model-effort")
 		}
-		e.modelSwitch(ctx, j, c, rest, modelSrcChatOverride)
+		return modelUse, rest
 	case "reset":
-		e.modelSwitch(ctx, j, c, "", modelSrcGlobalDefault)
+		return modelReset, ""
 	case "fork", "new":
-		if c.control {
-			e.reply(j, usage(), nil)
-			return
-		}
-		if rest == "" {
-			e.reply(j, catalogText("modelcmds.cmd-model-chat.usage-model-fork-profile"), nil)
-			return
-		}
-		e.modelFork(ctx, j, c, rest)
+		return parseModelFork(kind, rest)
 	case "effort", "reasoning-effort", "thinking-effort":
-		e.effortCommand(ctx, j, c, rest)
+		return modelEffort, rest
 	case "default", "set-default":
-		if c.control {
-			e.reply(j, catalogText("modelcmds.cmd-model-chat.global-defaults-moved-to-the-control"), nil)
-			return
+		if kind == store.KindControl {
+			return modelReply, catalogText("modelcmds.cmd-model-chat.global-defaults-moved-to-the-control")
 		}
-		e.reply(j, usage(), nil)
 	case "providers", "provider", "catalog", "catalogs", "subscription", "subscriptions", "setup", "guide", "add", "create",
 		"key", "api-key", "apikey", "doctor", "check", "delete", "remove", "rm":
-		e.reply(j, catalogText("modelcmds.cmd-model-chat.unknown-model-command", sub, textModelRemoved, usage()), nil)
-	default:
-		e.reply(j, usage(), nil)
+		return modelReply, catalogText("modelcmds.cmd-model-chat.unknown-model-command", sub, textModelRemoved, usage())
 	}
+	return modelReply, usage()
+}
+
+func parseModelFork(kind, ref string) (modelAction, string) {
+	if kind == store.KindControl {
+		return modelReply, modelControlUsage()
+	}
+	if ref == "" {
+		return modelReply, catalogText("modelcmds.cmd-model-chat.usage-model-fork-profile")
+	}
+	return modelFork, ref
 }
 
 // targetModel resolves `model switch|fork <ref>`: "default" is the

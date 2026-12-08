@@ -21,7 +21,9 @@ ID 锁键是规范绝对路径、NUL 和 Pi ID 拼接后的 SHA-256 十六进制
 只移除该项，运行项用 AgentSession 的 abort。
 Pi 缺少续跑成员时，原生队列留到下一次输入，宿主报告 `continuation unavailable`。
 新文件先在同目录暂存，取得 ID 锁后原子发布，最后释放路径锁。
-追加失败回滚到原文件长度。Linux 同机死进程可判定时才自动接管。
+追加失败回滚到原文件长度。Linux boot ID 和 PID namespace 一致时，
+即使主机标签不同，也能检查原进程是否已经退出。僵尸进程不能继续写入。
+远端 Teams owner 停止心跳不能证明它的会话写入进程已经退出。
 当前版本的写屏障拒绝会话目录内的异步写方式 open 和写入流。
 
 ## 测试
@@ -30,3 +32,5 @@ Pi 缺少续跑成员时，原生队列留到下一次输入，宿主报告 `con
 `./node/pih-host/test/run.sh`。真实 Pi 写屏障测试
 由 Go helper 验证双向锁冲突，短写注入验证 ENOSPC 回滚。
 取消用例沿用 cxp 基准，源路径与 commit 见 pih-host README。
+
+用 Node 22.19 或更高版本运行 `node --test node/pih-control/test/identity.test.ts`。

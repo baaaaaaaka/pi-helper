@@ -15,6 +15,12 @@ storage fields and replies with the catalog message for unavailable features.
 - The engine uses the cxp transcript record contract for mirror parity.
   M07b supplies the Pi transcript and host adapters.
 
+- A complete receive walks every page before admitting messages. A
+  multi-page receive sets the next eligible start for that chat from the
+  number of pages read. Activity scans keep their priority and honor
+  that start time.
+- Model commands that only return usage do not start Pi model discovery.
+
 Run `go test -race -count=1 ./internal/core/engine/...`.
 Engine tests use local fixtures and a fake channel and agent.
 

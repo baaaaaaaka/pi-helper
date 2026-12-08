@@ -40,10 +40,10 @@ func TestTakeoverAfterOwnerKilled(t *testing.T) {
 	finals := s.SUTMessagesContaining(work.ID, answerFor(held))
 	s.Check("B processes the waiting task once", len(finals) == 1 && finals[0].Instance == b.Instance(), "1 final from B", fmt.Sprint(finals))
 	awaitMessage(s, control.ID, held)
-	notices := s.SUTMessagesContaining(control.ID, "takeover")
+	notices := s.SUTMessagesContaining(control.ID, "The helper now runs on")
 	s.Check("the control chat announces the new host once", len(notices) == 1 && strings.Contains(notices[0].PlainText(), "host-b"),
 		"1 notice naming host-b", fmt.Sprint(notices))
 	st := s.RunCLIAs(commandLimit, harness.CLIAs{Hostname: "host-a", Poll: true}, "teams", "status")
-	s.Check("status on the old host names the new owner", st.Code == 0 && strings.Contains(st.Combined, "Owner: host-b"), "Owner: host-b", st.Combined)
+	s.Check("status on the old host names the new owner", st.Code == 0 && strings.HasPrefix(st.Combined, "Teams owner: host-b\n"), "Teams owner: host-b", st.Combined)
 	modelCount(s, 2)
 }
