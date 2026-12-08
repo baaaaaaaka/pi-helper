@@ -132,7 +132,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     name: macos-${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
