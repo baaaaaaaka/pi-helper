@@ -1,5 +1,11 @@
 # pih 状态（每小时更新，最新在上）
 
+## 2026-12-09 07:02
+- **ASR 资产 r2 已发布**：https://github.com/baaaaaaaka/pi-helper/releases/tag/llama-asr-b9437-r2 。7 个平台在 CI 上用已构建资产转写真实音频全部通过；代码中的 pins 已改为 r2，并与 release 的 SHA256SUMS 逐项核对一致。
+- 按用户路径（从已发布 release 和模型镜像下载）在本机验证：Linux x64、Windows x64 原生各 5 种音频格式全部转写正确。
+- Windows 修复：长路径下加载器找不到同目录 DLL（0xc0000106），改用 `\\?\` 扩展映像路径启动。
+- CI 保持全绿。
+
 ## 2026-12-09 06:01
 - ASR 资产 r2：7 个平台全部构建成功；用已构建资产转写真实音频的验证中，linux-x64、linux-arm64、macos-x64 通过，macos-arm64 排队中，win-x64 / win-arm64 在启动 llama-server 时报 0xc0000106。P7 在本机（WSL 可直接运行 Windows 程序）复现并修复。修好后发布 r2 并写回 pins。
 - CI 保持全绿。

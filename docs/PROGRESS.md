@@ -93,3 +93,4 @@
 - 06:01 ASR r2：7 平台构建成功；真实转写验证 linux-x64/arm64、macos-x64 通过，win-x64/arm64 在 check llama-server 处 0xc0000106 → P7（本机 WSL 可直接运行 Windows 程序复现）
 - 06:10 P7 合并：Windows 长路径下加载器找不到同目录 DLL（0xc0000106），改为用 \\?\ 扩展映像路径启动；本机 Windows 原生真实转写 5 种格式通过。重新触发 r2 发布
 - 06:31 ASR r2 run 48173535852：7 平台构建成功，verify 运行中（含 macos-arm64 排队）。下一步：publish 完成后把 r2 pins 写回 internal/asr/pins.go（AssetRelease 改 r2），推送并确认 CI
+- 07:02 **ASR 资产 r2 已发布**（github.com/baaaaaaaka/pi-helper/releases/tag/llama-asr-b9437-r2，预发布、非 latest）；pins.go 改为 r2，与 release 的 SHA256SUMS 逐项一致。按用户路径从已发布资产下载并转写真实音频：本机 Linux x64 5 种格式通过（冷启动 1m52s 含下载），本机 Windows x64 原生 5 种格式通过；CI verify 7 平台全部通过
