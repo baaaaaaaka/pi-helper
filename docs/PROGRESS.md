@@ -77,3 +77,4 @@
 - 00:03 第三次改写：全部 254 个提交统一为 baaaaaaaka noreply（标签 pre-author-rewrite3）。汇报改为每小时更新 docs/STATUS.md 并推送
 - 00:21 P1（平台可移植性修复）拣选到改写后的 master（作者改为 baaaaaaaka），推送并重跑 CI
 - 00:45 CI 第 2 轮：Windows 原生检查**通过**；6 平台交叉编译通过；Linux 离线集成失败（egress 测试对 file: URL 的处理）；Ubuntu 一个代理栈测试偶发；macOS job 被取消；ASR 资产：linux-x64/arm64、macos-x64、windows-arm64、media 通过，windows-x64 因 MSVC STL 与 clang 版本不匹配失败，macos-arm64 被取消 → 派发 P2
+- 01:15 P2 合并并推送（file: URL 入口、代理栈测试改 synctest、macOS runner 容量不足改用 macos-15-intel / macos-26、ASR Windows x64 固定 LLVM 22.1.0）；重跑 CI 与 ASR 发布。注：本机是 WSL，可直接运行 Windows 测试二进制
