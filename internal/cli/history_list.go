@@ -14,13 +14,7 @@ func listHistory(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	cache, err := os.UserCacheDir()
-	if err != nil {
-		return err
-	}
-	catalog, err := history.NewCatalog(history.Config{
-		Root: filepath.Join(agent, "sessions"), CachePath: filepath.Join(cache, "pih", "history", "cache.sqlite"),
-	})
+	catalog, err := newHistoryCatalog(agent)
 	if err != nil {
 		return err
 	}
@@ -29,4 +23,14 @@ func listHistory(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	return json.NewEncoder(cmd.OutOrStdout()).Encode(projects)
+}
+
+func newHistoryCatalog(agent string) (*history.Catalog, error) {
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return nil, err
+	}
+	return history.NewCatalog(history.Config{
+		Root: filepath.Join(agent, "sessions"), CachePath: filepath.Join(cache, "pih", "history", "cache.sqlite"),
+	})
 }

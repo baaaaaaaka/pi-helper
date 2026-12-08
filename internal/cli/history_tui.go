@@ -1,0 +1,128 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"syscall"
+	"time"
+
+	"github.com/baaaaaaaka/pi-helper/internal/agent/session"
+	"github.com/baaaaaaaka/pi-helper/internal/app"
+	"github.com/baaaaaaaka/pi-helper/internal/core/piagent"
+	"github.com/baaaaaaaka/pi-helper/internal/history"
+	"github.com/baaaaaaaka/pi-helper/internal/local/attach"
+	"github.com/baaaaaaaka/pi-helper/internal/proxy/config"
+	"github.com/baaaaaaaka/pi-helper/internal/tui"
+	"github.com/spf13/cobra"
+)
+
+const (
+	defaultHistoryRefresh                = 5 * time.Second
+	historyRefreshDisabled time.Duration = -1
+)
+
+func newTuiCmd(o *rootOptions, short string) *cobra.Command {
+	var refresh time.Duration
+	cmd := &cobra.Command{
+		Use: "tui", Short: short, Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if refresh < 0 {
+				return errors.New("--refresh-interval must be non-negative")
+			}
+			interval := refresh
+			if interval == 0 {
+				interval = historyRefreshDisabled // RunHistory supplies its own default for zero.
+			}
+			return o.runHistoryTUI(cmd, "", interval)
+		},
+	}
+	cmd.Flags().DurationVar(&refresh, "refresh-interval", defaultHistoryRefresh, "Auto-refresh interval (0 to disable)")
+	return cmd
+}
+
+func (o *rootOptions) runHistoryTUI(cmd *cobra.Command, profile string, refresh time.Duration) error {
+	cfg, err := o.readConfig()
+	if err != nil {
+		return err
+	}
+	agent, err := agentDir()
+	if err != nil {
+		return err
+	}
+	if profile != "" {
+		if _, found := cfg.FindProfile(profile); !found {
+			return fmt.Errorf("unknown command %q for %q", profile, cmd.Name())
+		}
+	}
+	if !interactive(cmd) {
+		return errors.New("History TUI requires an interactive terminal")
+	}
+	if cmd.Parent() == nil {
+		cfg, err = o.setupBeforeHistory(cmd, cfg, agent, profile)
+		if err != nil {
+			return err
+		}
+	}
+	catalog, err := newHistoryCatalog(agent)
+	if err != nil {
+		return err
+	}
+	dir, err := localRuntimeDir()
+	if err != nil {
+		return err
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	opts := tui.Options{Version: buildVersion(), RefreshInterval: refresh, DefaultCwd: cwd,
+		ProxyConfigured: len(cfg.Profiles) > 0,
+		ProxyEnabled:    historyProxyEnabled(cfg),
+	}
+	return browseHistory(cmd.Context(), catalog, opts, tui.AttachOptions{Open: historyTerminal(dir), Output: cmd.ErrOrStderr()})
+}
+
+func historyProxyEnabled(cfg config.Config) bool {
+	if cfg.ProxyEnabled != nil {
+		return *cfg.ProxyEnabled
+	}
+	return len(cfg.Profiles) > 0
+}
+
+func historyTerminal(dir string) func(context.Context, session.SessionID, string, attach.Size) (attach.Link, error) {
+	return func(ctx context.Context, id session.SessionID, _ string, size attach.Size) (attach.Link, error) {
+		if id.Path == "" {
+			return nil, unavailable("starting a new managed session from history")
+		}
+		link, err := app.OpenTerminal(ctx, dir, piagent.ThreadID(id), size)
+		return link, historyAttachError(err)
+	}
+}
+
+func historyAttachError(err error) error {
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
+		return errors.Join(errors.New("pih daemon is unavailable. Run `pih daemon run` in another terminal"), err)
+	}
+	return err
+}
+
+func browseHistory(ctx context.Context, catalog *history.Catalog, opts tui.Options, terminal tui.AttachOptions) error {
+	for ctx.Err() == nil {
+		selection, reason, err := tui.RunHistory(ctx, catalog, opts, terminal)
+		if errors.Is(err, context.Canceled) {
+			return nil
+		}
+		if err != nil || selection == nil {
+			return err
+		}
+		if selection.Action == tui.SelectionActionFork {
+			return unavailable("history fork")
+		}
+		if reason != attach.Detached && reason != attach.Replaced {
+			return nil
+		}
+	}
+	return nil
+}

@@ -2,10 +2,10 @@ package cli
 
 import "github.com/spf13/cobra"
 
-func newHistoryCmd() *cobra.Command {
+func newHistoryCmd(o *rootOptions) *cobra.Command {
 	cmd := &cobra.Command{Use: "history", Short: "Inspect Pi history"}
 	cmd.AddCommand(
-		pending("tui", "Browse history in a terminal UI", "history TUI (M17)"),
+		newTuiCmd(o, "Browse history in a terminal UI"),
 		&cobra.Command{Use: "list", Short: "List discovered projects and sessions as JSON", Args: cobra.NoArgs, RunE: listHistory},
 		pending("show <session-id>", "Print full history for a session", "history index (M17)"),
 		newOpenCmd(),

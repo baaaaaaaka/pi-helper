@@ -28,11 +28,7 @@ func newOpenCmd() *cobra.Command {
 }
 
 func openSession(cmd *cobra.Command, args []string) error {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return err
-	}
-	dir, err := app.RuntimeDir(home)
+	dir, err := localRuntimeDir()
 	if err != nil {
 		return err
 	}
@@ -243,4 +239,12 @@ func teamsStatusPaths() (string, *app.TeamsConfig, error) {
 	}
 	cfg, err := app.ResolveTeams(state, "")
 	return dir, cfg, err
+}
+
+func localRuntimeDir() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return app.RuntimeDir(home)
 }
