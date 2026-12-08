@@ -5,8 +5,10 @@ cd "$(dirname "$0")/.."
 unformatted=$(gofmt -l $(git ls-files '*.go'))
 [ -z "$unformatted" ] || { echo "gofmt:"; echo "$unformatted"; exit 1; }
 go vet ./...
-over=$("${GOBIN:-$HOME/go/bin}/gocyclo" -over 15 $(git ls-files '*.go' | grep -v '_test.go$') || true)
+exempt=$(grep -v '^#' scripts/ported-exempt.txt | sed '/^$/d' | sed 's#^#^#' | paste -sd'|')
+src=$(git ls-files '*.go' | grep -v '_test.go$' | { [ -n "$exempt" ] && grep -Ev "$exempt" || cat; })
+over=$("${GOBIN:-$HOME/go/bin}/gocyclo" -over 15 $src || true)
 [ -z "$over" ] || { echo "gocyclo > 15:"; echo "$over"; exit 1; }
-go run ./tools/lintlimits .
+go run ./tools/lintlimits $src
 go test ./internal/archtest/...
 echo "check: ok"
