@@ -98,7 +98,7 @@ set "PIH_RELEASE="
 set /p PIH_RELEASE=<"%~dp0.pih-runtime\current"
 if not defined PIH_RELEASE exit /b 1
 set "PIH_EGRESS_DIR=%~dp0.pih-runtime\%PIH_RELEASE%\node\pih-control\src"
-"%~dp0pih.exe" run -- pi %*
+"%~dp0pih.exe" pi-launch %*
 '@ | Set-Content -Encoding Ascii -LiteralPath $source
   return $source
 }

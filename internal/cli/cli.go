@@ -55,7 +55,7 @@ func newRootCmd() *cobra.Command {
 	cmd.Flags().StringVar(&opts.upgradePiPath, "upgrade-pi-path", "", "Upgrade an explicit external Pi executable instead (requires --upgrade-pi)")
 	cmd.CompletionOptions.DisableDefaultCmd = true
 	cmd.AddCommand(
-		newInitCmd(opts), newSetupCmd(opts), newDoctorCmd(opts), newRunCmd(opts),
+		newInitCmd(opts), newSetupCmd(opts), newDoctorCmd(opts), newRunCmd(opts), newPiLaunchCmd(opts),
 		newProxyCmd(opts), newProviderCmd(opts), newSecretCmd(opts), newTeamsCmd(opts),
 		newUpgradeCmd(opts), newSelftestCmd(opts), newHistoryCmd(opts), newSkillsCmd(),
 		newDaemonCmd(opts), newOpenCmd(),

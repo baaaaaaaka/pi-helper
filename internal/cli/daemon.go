@@ -184,6 +184,15 @@ func daemonHostEntry() (string, error) {
 	if path := os.Getenv("PIH_HOST_ENTRY"); path != "" {
 		return filepath.Abs(path)
 	}
+	if os.Getenv("PIH_EGRESS_DIR") != "" {
+		path, err := piRuntimeScript("pih-host")
+		if err != nil {
+			return "", err
+		}
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+			return path, nil
+		}
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return "", err

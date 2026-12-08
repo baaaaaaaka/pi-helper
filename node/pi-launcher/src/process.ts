@@ -13,7 +13,9 @@ export function isHostOwner(owner: Owner, local: Owner, hostEntry: string) {
     try {
         const fd = openSync("/proc/" + owner.pid + "/cmdline", "r");
         const data = Buffer.alloc(MAX_COMMAND_LINE);
-        const script = readCommandLine(fd, data).split("\0", 3)[1];
+        const [, first, second] = readCommandLine(fd, data).split("\0", 4);
+        // The daemon sets this V8 option to keep idle compaction within its CPU budget.
+        const script = first === "--memory-reducer-gc-count=1" ? second : first;
         return script !== undefined && resolve(script) === hostEntry &&
             processIdentity(local.host, owner.pid).owner.start === owner.start;
     } catch (error) {

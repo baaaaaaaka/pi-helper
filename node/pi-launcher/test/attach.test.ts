@@ -16,7 +16,7 @@ test("an actual pih-host lease redirects to the configured pih open command", { 
     await mkdir(root, { recursive: true });
     await writeFile(f.path, transcript(f.cwd, randomUUID()));
     const entry = fileURLToPath(new URL("../../pih-host/src/main.ts", import.meta.url));
-    const host = spawn(process.execPath, [entry, socket, f.cwd, root, f.path], {
+    const host = spawn(process.execPath, ["--memory-reducer-gc-count=1", entry, socket, f.cwd, root, f.path], {
         cwd: f.cwd, env: { ...process.env, PIH_HOST_TOKEN: "test-only" }, stdio: ["ignore", "ignore", "inherit"],
     });
     const stopped = once(host, "exit");
