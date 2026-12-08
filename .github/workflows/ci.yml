@@ -3,7 +3,10 @@ name: CI
 on:
   push:
     branches: ['**']
+    # Status and planning notes change hourly; they must not cancel a running CI.
+    paths-ignore: ['docs/**', 'tasks/**', '*.md']
   pull_request:
+    paths-ignore: ['docs/**', 'tasks/**', '*.md']
   workflow_call:
 
 permissions:
