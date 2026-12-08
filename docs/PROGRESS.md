@@ -84,3 +84,4 @@
 - 02:46 P4 合并（Node 编译缓存，按 Node+pi 版本隔离、64 MiB 上限；热缓存 SDK 导入 CPU 654→541 ms；去掉重复的模型可用性刷新）。本机 4 核下改动前后均达标，说明 CI 超标来自 runner CPU 较慢 → P5：按参考工作负载换算慢速系数（快机器不放宽），CI 共享热缓存
 - 02:56 发现：频繁推送进度文档会触发 CI 并取消正在运行的 CI（cancel-in-progress），所以 macOS 一直没跑完。ci.yml 对 docs/、tasks/、*.md 设置 paths-ignore
 - 03:29 CI run 48134253628：**macOS、Windows、Ubuntu 原生检查全部通过**，6 平台交叉编译通过；Linux 离线集成仅剩 14 个场景的 CPU 预算问题。P5 合并（校准系数 k，本机 k≈1.01；CI 共享热编译缓存 + 冷缓存对照），推送重跑
+- 03:59 **CI 全绿**（run 48142651425）：macOS/Windows/Ubuntu 原生检查、6 平台交叉编译、Linux 离线集成（E2E、终端矩阵、安装旅程、性能）全部通过
