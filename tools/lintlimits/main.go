@@ -20,6 +20,10 @@ const (
 )
 
 func main() {
+	if len(os.Args) > 2 || (len(os.Args) == 2 && strings.HasSuffix(os.Args[1], ".go")) {
+		report(checkFiles(os.Args[1:]))
+		return
+	}
 	root := "."
 	if len(os.Args) > 1 {
 		root = os.Args[1]
@@ -42,6 +46,20 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
+	report(problems)
+}
+
+func checkFiles(paths []string) []string {
+	var out []string
+	for _, p := range paths {
+		if strings.HasSuffix(p, ".go") && !strings.HasSuffix(p, "_test.go") {
+			out = append(out, checkFile(p)...)
+		}
+	}
+	return out
+}
+
+func report(problems []string) {
 	for _, p := range problems {
 		fmt.Println(p)
 	}

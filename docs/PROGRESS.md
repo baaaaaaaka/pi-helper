@@ -26,3 +26,4 @@
 - [x] M02 M20 验收通过并合并。W1 全部完成（M01 M02 M04 M06 M08 M12 M20 M21）。下一步：W2（M03 M05 M09 M13 M18）
 - 开发用 Node 22.21.1：~/.local/share/pih-dev/node/bin（P1/M09/M10 使用；不放进 PATH，由测试显式指定）
 - 开发用 pi 1.8.0：~/.local/share/pih-dev/pi-1.8.0（npm --prefix，--ignore-scripts）；包目录 lib/node_modules/@earendil-works/pi-coding-agent
+- [x] W2 已派发：M03 M05 M09 M13 M18
