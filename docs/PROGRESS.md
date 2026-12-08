@@ -89,3 +89,4 @@
 - 04:11 P6 合并（Windows x64：Clang 20.1.8 + MSVC 14.44；构建 job 超时 Linux 15 / macOS、Windows 30 分钟）；重新触发 ASR 发布
 - 04:32 ASR 资产 7 个平台全部构建成功（Windows x64 用 Clang 20 + MSVC 14.44）；verify 因 pins 仍是 cxp 的旧值而失败（按工作流设计，先把本次 run 的 pins 写回 internal/asr/pins.go）。已更新 pins 并重新触发 publish
 - 04:53 ASR：两次构建产物不逐字节一致，同一 rev 下 verify 必然与 pins 不符。按工作流设计改用新的 asset_rev=r2 发布（候选 rev 与代码中 rev 不同则跳过 pins 比对），发布成功后再把 r2 的 pins 写回
+- 05:33 ASR r2：macos-x64（macos-15-intel，CPU_ALL_VARIANTS）构建超过 30 分钟被超时取消，macOS 构建超时改为 75 分钟后重新触发
