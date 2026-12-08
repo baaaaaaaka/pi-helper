@@ -1,0 +1,97 @@
+// Package diff compares pih golden transcripts with the frozen cxp corpus.
+package diff
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"io/fs"
+	"sort"
+	"strings"
+
+	"github.com/baaaaaaaka/pi-helper/e2e/harness"
+)
+
+const MaxGoldenBytes = 16 << 20
+const maxGoldenLines = 100_000
+const maxManifestEntries = 4096
+const maxManifestBytes = 1 << 20
+
+type Manifest map[string][sha256.Size]byte
+
+func ReadManifest(r io.Reader) (Manifest, error) {
+	data, err := io.ReadAll(io.LimitReader(r, maxManifestBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxManifestBytes {
+		return nil, fmt.Errorf("manifest exceeds size limit")
+	}
+	sc := bufio.NewScanner(bytes.NewReader(data))
+	out := make(Manifest)
+	for sc.Scan() {
+		if len(out) == maxManifestEntries {
+			return nil, fmt.Errorf("manifest exceeds entry limit")
+		}
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		parts := strings.Fields(line)
+		if len(parts) != 2 || parts[1] == "." || !fs.ValidPath(parts[1]) {
+			return nil, fmt.Errorf("invalid manifest row %q", line)
+		}
+		digest, err := hex.DecodeString(parts[0])
+		if err != nil || len(digest) != sha256.Size {
+			return nil, fmt.Errorf("invalid SHA-256 for %s", parts[1])
+		}
+		if _, ok := out[parts[1]]; ok {
+			return nil, fmt.Errorf("duplicate manifest path %s", parts[1])
+		}
+		out[parts[1]] = [sha256.Size]byte(digest)
+	}
+	if err := sc.Err(); err != nil {
+		return nil, err
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("empty manifest")
+	}
+	return out, nil
+}
+
+func (m Manifest) Goldens() []string {
+	out := make([]string, 0, len(m))
+	for path := range m {
+		if strings.HasSuffix(path, ".golden") {
+			out = append(out, path)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Compare verifies the byte hash before normalizing and reports the remaining differences.
+func (m Manifest) Compare(baselinePath, actualName string, baseline, actual []byte) (string, error) {
+	hash, ok := m[baselinePath]
+	if !ok || !strings.HasSuffix(baselinePath, ".golden") {
+		return "", fmt.Errorf("golden %q is absent from the manifest", baselinePath)
+	}
+	if len(baseline) > MaxGoldenBytes || len(actual) > MaxGoldenBytes {
+		return "", fmt.Errorf("golden exceeds %d bytes", MaxGoldenBytes)
+	}
+	if sha256.Sum256(baseline) != hash {
+		return "", fmt.Errorf("%s failed frozen SHA-256 verification", baselinePath)
+	}
+	if bytes.Count(baseline, []byte("\n")) > maxGoldenLines || bytes.Count(actual, []byte("\n")) > maxGoldenLines {
+		return "", fmt.Errorf("golden exceeds line limit")
+	}
+	if bytes.Equal(baseline, actual) {
+		return "", nil
+	}
+	want, got := harness.NormalizeTranscript(string(baseline)), harness.NormalizeTranscript(string(actual))
+	oldLines, newLines := strings.Split(want, "\n"), strings.Split(got, "\n")
+	return harness.UnifiedDiffLines(oldLines, newLines, baselinePath, actualName, approvedLines(oldLines)), nil
+}
