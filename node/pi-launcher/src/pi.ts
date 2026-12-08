@@ -1,10 +1,9 @@
-import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { piEntryURL } from "../../pih-control/src/pi-entry.ts";
 
 export type Pi = typeof import("@earendil-works/pi-coding-agent");
 
 export async function loadPi(entry: string) {
-    const url = entry.startsWith("file:") ? new URL(entry) : pathToFileURL(resolve(entry));
+    const url = piEntryURL(entry);
     const [pi, cli, agentDir, picker, sessions, paths, cwd] = await Promise.all([
         import(url.href) as Promise<Pi>,
         import(new URL("main.js", url).href),

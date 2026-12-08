@@ -1,5 +1,5 @@
-import { pathToFileURL } from "node:url";
 import { installEgress } from "./egress.ts";
+import { piEntryURL } from "./pi-entry.ts";
 
 const MAX_PROBE_BYTES = 2 << 20;
 const MAX_PROBE_TOKENS = 8;
@@ -38,7 +38,7 @@ const emptyCredentials = () => ({
 async function generate(target: ProbeModel, entry: string, proxy: string) {
     const guard = installEgress(entry, proxy, [{ provider: target.provider, origins: target.origins }]);
     try {
-        const pi = await import(pathToFileURL(entry).href);
+        const pi = await import(entry);
         const runtime = await pi.ModelRuntime.create({
             modelsPath: null, credentials: emptyCredentials(), refreshOnCreate: false,
         });
@@ -75,7 +75,7 @@ async function generateWithRuntime(runtime: any, target: ProbeModel) {
 const { PIH_PI_ENTRY, PIH_CONNECT_PROXY } = process.env;
 if (!PIH_PI_ENTRY || !PIH_CONNECT_PROXY) throw new Error("Provider generation probe requires the Pi entry and local CONNECT proxy");
 try {
-    await generate(await readProbe(), PIH_PI_ENTRY, PIH_CONNECT_PROXY);
+    await generate(await readProbe(), piEntryURL(PIH_PI_ENTRY).href, PIH_CONNECT_PROXY);
 } catch {
     // A provider may include sensitive header values in the response.
     console.error("Provider generation probe failed");

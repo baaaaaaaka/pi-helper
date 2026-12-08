@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
 import { homedir, hostname } from "node:os";
 import { processIdentity } from "../../pih-control/src/identity.ts";
+import { piEntryURL } from "../../pih-control/src/pi-entry.ts";
 import { createHost } from "./host.ts";
 import { listen } from "./socket.ts";
 
@@ -23,11 +24,12 @@ async function main() {
     if (![socketPath, cwd, sessionRoot, agentDir, stateDir, ...(sessionFile ? [sessionFile] : [])].every((path) => resolve(path) === path)) {
         throw new Error("Host paths must be absolute and normalized");
     }
+    const entry = piEntryURL(piEntry).href;
     process.chdir(cwd);
     const identity = processIdentity(process.env.PIH_HOST_ID || hostname(), process.pid);
     let server: Awaited<ReturnType<typeof listen>> | undefined;
     const host = await createHost({
-        ...identity, piEntry, cwd, agentDir, sessionRoot, sessionFile, stateDir, restore,
+        ...identity, piEntry: entry, cwd, agentDir, sessionRoot, sessionFile, stateDir, restore,
         now: Date.now, nonce: randomUUID,
         report(event) {
             if (event.type === "fault") console.error(event.message);

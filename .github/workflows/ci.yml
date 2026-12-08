@@ -16,12 +16,16 @@ concurrency:
 jobs:
   native:
     name: Native checks (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
+        include:
+          - { os: ubuntu-24.04, runner: ubuntu-24.04 }
+          # Use the Intel pool while keeping the macOS 15 check name.
+          - { os: macos-15, runner: macos-15-intel }
+          - { os: windows-2025, runner: windows-2025 }
     defaults:
       run:
         shell: bash

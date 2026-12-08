@@ -7,13 +7,12 @@ import { createRequire } from "node:module";
 import { connect, type AddressInfo, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { test, type TestContext } from "node:test";
 import { installEgress } from "../src/egress.ts";
 import { piEntry } from "../../pih-host/test/paths.ts";
 
-const entry = piEntry;
-const require = createRequire(entry);
+const require = createRequire(piEntry);
 const undici = require("undici");
 
 async function server(t: TestContext, fn: (req: IncomingMessage, res: ServerResponse) => void) {
@@ -90,11 +89,11 @@ test("P1-15 Pi dispatcher, final origins, same and cross origin redirects, and n
     });
     const proxy = await server(t, (_req, res) => res.writeHead(500).end());
     proxy.service.on("connect", (_req, socket) => { proxyRequests++; socket.destroy(); });
-    const guard = installEgress(entry!, proxy.url, [
+    const guard = installEgress(piEntry, proxy.url, [
         { provider: "fake", origins: [origin.url] }, { provider: "fake-bedrock", origins: [origin.url] },
     ]);
     t.after(() => guard.close());
-    const pi = await import(pathToFileURL(entry!).href);
+    const pi = await import(piEntry);
     t.after(guard.attach(pi.ModelRuntime.prototype));
     const { modelRuntime, dir } = await runtime(t, pi, origin.url);
     const previous = undici.getGlobalDispatcher();
@@ -162,11 +161,11 @@ test("P1-15 fetch and native requests use CONNECT and fail closed when it fails"
         if (fail) socket.end("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n");
         else relay(socket, new URL(origin.url), head);
     });
-    const guard = installEgress(entry!, proxy.url, [
+    const guard = installEgress(piEntry, proxy.url, [
         { provider: "fake", origins: [renamed.origin] }, { provider: "fake-bedrock", origins: [renamed.origin] },
     ]);
     t.after(() => guard.close());
-    const pi = await import(pathToFileURL(entry!).href);
+    const pi = await import(piEntry);
     const { modelRuntime } = await runtime(t, pi, renamed.origin);
     guard.attach(modelRuntime);
     const [fetchModel] = modelRuntime.getAllModels("fake");
@@ -198,9 +197,13 @@ test("P1-15 generation probe uses the same guarded Pi transports", async (t) => 
     });
     const proxy = await server(t, (_req, res) => res.writeHead(500).end());
     const probe = fileURLToPath(new URL("../src/egress-probe.ts", import.meta.url));
-    for (const api of ["openai-completions", "bedrock-converse-stream"]) {
+    const cases = [
+        { api: "openai-completions", entry: fileURLToPath(piEntry) },
+        { api: "bedrock-converse-stream", entry: piEntry },
+    ];
+    for (const { api, entry } of cases) {
         const child = spawn(process.execPath, [probe], {
-            env: { ...process.env, PIH_PI_ENTRY: piEntry, PIH_CONNECT_PROXY: proxy.url, AWS_REGION: "us-east-1" },
+            env: { ...process.env, PIH_PI_ENTRY: entry, PIH_CONNECT_PROXY: proxy.url, AWS_REGION: "us-east-1" },
             stdio: ["pipe", "ignore", "inherit"],
         });
         const exit = once(child, "close");

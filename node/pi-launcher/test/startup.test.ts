@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { test } from "node:test";
 import { DEADLINE } from "../../pih-host/test/fixture.ts";
+import { piCli } from "../../pih-host/test/paths.ts";
 import { capture, fixture, rpc, start, transcript } from "./fixture.ts";
 
 function fault(mode: string, file: string) {
@@ -97,7 +98,7 @@ test("non-runtime Pi commands pass through with their output and without session
     const f = await fixture(t);
     const commands = [["auth", "--help"], ["install", "--help"], ["update", "--help"], ["uninstall", "--help"]];
     for (const args of commands) {
-        const upstream = await capture(start(f, args, {}, process.env.PIH_PI_CLI!));
+        const upstream = await capture(start(f, args, {}, piCli));
         assert.equal(upstream.code, 0, upstream.stderr);
         const wrapped = await capture(start(f, args));
         assert.equal(wrapped.code, 0, wrapped.stderr);
