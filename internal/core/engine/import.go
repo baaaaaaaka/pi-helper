@@ -232,6 +232,9 @@ func (e *Engine) importPath(j importJob) string {
 	if j.Path != "" {
 		return j.Path
 	}
+	if target, ok := transcript.ParsePiThreadID(j.Thread); ok {
+		return target.Path
+	}
 	srcs, err := e.st.Sources()
 	if err != nil {
 		return ""
@@ -258,6 +261,12 @@ func (e *Engine) importApplyOne(j importJob) bool {
 	info, err := e.statFile(path)
 	if err != nil {
 		return false
+	}
+	if id, pi := transcript.ParsePiThreadID(j.Thread); pi {
+		meta, err := transcript.ReadMeta(path)
+		if err != nil || meta.HeaderID != id.HeaderID {
+			return false
+		}
 	}
 	var src store.TranscriptSource
 	var job importJob
@@ -342,9 +351,10 @@ func (e *Engine) importApplyOne(j importJob) bool {
 	if old != nil && !job.Rewind && old.src.ConvID == job.Conv && old.src.ID == src.ID {
 		old.ns = job.NS // a sync: the cursor did not move
 		old.historyEnd = job.Until
+		old.historyKind = job.Kind
 	} else {
 		f := &mirrorFile{src: src, info: transcript.FileInfo{Size: src.Size, MTime: fromMS(src.MTime), Inode: src.Inode},
-			ns: job.NS, catchUpEnd: job.Until, catchUpSet: true, historyEnd: job.Until}
+			ns: job.NS, catchUpEnd: job.Until, catchUpSet: true, historyEnd: job.Until, historyKind: job.Kind}
 		if job.KeepTeams {
 			f.keepTeams = job.Until
 		}
@@ -370,6 +380,11 @@ func (e *Engine) importApplyOne(j importJob) bool {
 func (e *Engine) mirrorTracker(f *mirrorFile) *transcript.Tracker {
 	t := e.newMirrorTracker(f.src.ThreadID, f.src.Offset, f.src.Line, e.mirrorSkip)
 	e.restoreInfo(f, t)
+	if f.proof.AnchorEnd == f.src.Offset {
+		if err := t.SetPiProof(f.src.Path, f.proof.Device, f.src.Inode, f.proof.Anchor); err != nil {
+			e.logf("Pi mirror checkpoint %s: %v", filepath.Base(f.src.Path), err)
+		}
+	}
 	if f.keepTeams > 0 {
 		t.KeepTeams(f.keepTeams)
 	}
@@ -399,6 +414,7 @@ func (e *Engine) importRestore(f *mirrorFile) {
 	}
 	f.catchUpEnd = max(f.catchUpEnd, j.Until)
 	f.historyEnd = j.Until
+	f.historyKind = j.Kind
 }
 
 // importProgress records a mirror pass of f in its job (mirrorRead's
@@ -810,15 +826,7 @@ func (e *Engine) cmdPublishHistory(j cmdJob, cs *convState, arg string) {
 	e.mu.Lock()
 	conv, thread := cs.id, cs.threadID
 	e.mu.Unlock()
-	var src store.TranscriptSource
-	found := false
-	if srcs, err := e.st.Sources(); err == nil {
-		for _, s := range srcs {
-			if s.ConvID == conv && s.State == store.SrcTracking && (thread == "" || s.ThreadID == thread) {
-				src, found = s, true
-			}
-		}
-	}
+	src, found := e.cliSource(conv, thread)
 	if !found {
 		e.reply(j, catalogText("import.cmd-publish-history.no-local-codex-history-file-is"), nil)
 		return
@@ -846,6 +854,10 @@ func (e *Engine) cmdPublishHistory(j cmdJob, cs *convState, arg string) {
 	if full && e.fullHistoryPublished(src, info) {
 		e.reply(j, catalogText("import.cmd-publish-history.full-local-codex-history-is-already"), nil)
 		return
+	}
+	title := ""
+	if full {
+		title = e.sessionTitleOf(src.Path, src.ThreadID)
 	}
 	queued := false
 	err = e.update(func(tx *store.Tx) error {
@@ -876,7 +888,7 @@ func (e *Engine) cmdPublishHistory(j cmdJob, cs *convState, arg string) {
 		}
 		queued = true
 		if full {
-			if err := e.enqueueNotice(tx, conv, fmt.Sprintf("import:%d:title", id), textImportTitle(e.sessionTitleOf(src.Path, src.ThreadID))); err != nil {
+			if err := e.enqueueNotice(tx, conv, fmt.Sprintf("import:%d:title", id), textImportTitle(title)); err != nil {
 				return err
 			}
 		}
@@ -895,7 +907,7 @@ func (e *Engine) cmdPublishHistory(j cmdJob, cs *convState, arg string) {
 
 // sessionTitleOf is a session's display title (v0.1.20 DisplayTitle).
 func (e *Engine) sessionTitleOf(path, thread string) string {
-	s := &dashSession{thread: thread, path: path}
+	s := &dashSession{thread: thread, header: displayThreadID(thread), path: path}
 	e.dashTitles([]*dashSession{s})
 	if s.title == "" {
 		return filepath.Base(path)

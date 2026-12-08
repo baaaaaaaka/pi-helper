@@ -8,10 +8,11 @@ import (
 )
 
 type diagnostics struct {
-	out  io.Writer
-	now  func() time.Time
-	mu   sync.Mutex
-	next map[string]time.Time
+	out   io.Writer
+	now   func() time.Time
+	mu    sync.Mutex
+	next  map[string]time.Time
+	ticks bool
 }
 
 func (d *diagnostics) event(message string) {

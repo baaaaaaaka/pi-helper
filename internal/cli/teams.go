@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/baaaaaaaka/pi-helper/internal/channel"
 	chteams "github.com/baaaaaaaka/pi-helper/internal/channel/teams"
 	"github.com/baaaaaaaka/pi-helper/internal/setup"
+	"github.com/baaaaaaaka/pi-helper/internal/testseam"
 	"github.com/spf13/cobra"
 )
 
@@ -23,17 +25,16 @@ func newTeamsCmd(o *rootOptions) *cobra.Command {
 	run.Aliases = []string{"listen"}
 	cmd.AddCommand(
 		&cobra.Command{Use: "setup", Short: "Show the safe setup checklist for Teams mode", Args: cobra.NoArgs, RunE: o.teamsSetup},
-		o.teamsAuthCmd(), newTeamsDoctorCmd(o), o.teamsServiceCmd(),
+		o.teamsAuthCmd(), newTeamsDoctorCmd(o), newTeamsServiceCmd(o),
 		run, newTeamsReadCmd(o.withTeamsReader), newTeamsSearchCmd(o.withTeamsReader), newTeamsFetchCmd(o.withTeamsReader),
 		&cobra.Command{Use: "status", Short: "Show local Teams bridge state", Args: cobra.NoArgs, RunE: o.teamsStatus},
 		pending("control", "Show or recreate this machine's Teams control chat", "daemon mailbox (M24)"),
 		pending("chat", "Manage Teams chats", "daemon mailbox (M24)"),
 		pending("send-file", "Send a local file to Teams", "daemon mailbox (M24)"),
 
-		pendingGroup("workflow", "Configure optional Teams Workflow notification cards", "daemon mailbox (M24)", "enable", "disable", "status", "test"),
-		pendingGroup("path", "Inspect or configure the PATH exposed to Teams-launched Pi", "daemon configuration (M24)", "status", "mode", "explicit", "shell"),
-		&cobra.Command{Use: "start", Aliases: []string{"resume"}, Short: "Start the Teams helper again after `pih teams stop`", Args: cobra.NoArgs, RunE: teamsStart},
-		&cobra.Command{Use: "stop", Aliases: []string{"pause"}, Short: "Stop the Teams helper on all machines until `pih teams start`", Args: cobra.NoArgs, RunE: teamsStop},
+		newTeamsWorkflowCmd(o),
+		newTeamsPathCmd(o),
+		newTeamsStartCmd(o), newTeamsStopCmd(), newTeamsResumeCmd(o), newTeamsPauseCmd(),
 	)
 	return cmd
 }
@@ -62,6 +63,17 @@ func (o *rootOptions) teamsSetup(cmd *cobra.Command, _ []string) error {
 	})
 }
 
+func (o *rootOptions) withTeamsHTTP(ctx context.Context, work func(*http.Client) error) error {
+	seam, err := testseam.Load(os.LookupEnv)
+	if err != nil {
+		return err
+	}
+	if seam != nil {
+		return work(seam.Client(&http.Client{Timeout: requestLimit}))
+	}
+	return o.withRoutedHTTP(ctx, work)
+}
+
 type teamsAuthResolver func(string) (chteams.AuthConfig, error)
 
 func (o *rootOptions) teamsAuthCmd() *cobra.Command {
@@ -75,7 +87,7 @@ func (o *rootOptions) teamsAuthCmd() *cobra.Command {
 	login.AddCommand(
 		full, read, newTeamsAuthConfigCmd(),
 		teamsTokenAction("status", "Show the local Teams sign-in state (never the token)", chteams.ResolveAuthConfig, tokenStatus, "full-status"),
-		teamsTokenAction("read-status", "Show the local Teams read sign-in state (never the token)", chteams.ResolveReadAuthConfig, tokenStatus),
+		teamsTokenAction("read-status", "Show the local Teams read sign-in state (never the token)", chteams.ResolveReadAuthConfig, readTokenStatus),
 		teamsTokenAction("logout", "Remove the local Teams token cache", chteams.ResolveAuthConfig, tokenLogout, "full-logout"),
 		teamsTokenAction("read-logout", "Remove the local Teams read token cache", chteams.ResolveReadAuthConfig, tokenLogout),
 	)
@@ -83,15 +95,31 @@ func (o *rootOptions) teamsAuthCmd() *cobra.Command {
 }
 
 func (o *rootOptions) teamsLogin(name string, resolve teamsAuthResolver) *cobra.Command {
-	return &cobra.Command{Use: name, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+	var force bool
+	cmd := &cobra.Command{Use: name, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		cfg, err := resolve("")
 		if err != nil {
 			return err
 		}
-		return o.withRoutedHTTP(cmd.Context(), func(client *http.Client) error {
-			return chteams.DeviceLogin(cmd.Context(), cfg, client, cmd.OutOrStdout())
+		label := "Authenticated as"
+		if name == "read" {
+			label = "Authenticated read access as"
+		}
+		return o.withTeamsHTTP(cmd.Context(), func(client *http.Client) error {
+			if tok, err := chteams.ReadTokenCache(cfg.Cache); force || err != nil || tok.RefreshToken == "" {
+				if err := chteams.DeviceLogin(cmd.Context(), cfg, client, cmd.OutOrStdout()); err != nil {
+					return err
+				}
+			}
+			_, owner, err := teamsOwner(cmd.Context(), cfg, client)
+			if err != nil {
+				return err
+			}
+			return writeLine(cmd, "%s %s\nToken cache: %s", label, owner, cfg.Cache)
 		})
 	}}
+	cmd.Flags().BoolVar(&force, "force", false, "Force a fresh device-code login")
+	return cmd
 }
 
 func teamsTokenAction(name, short string, resolve teamsAuthResolver,
@@ -106,15 +134,38 @@ func teamsTokenAction(name, short string, resolve teamsAuthResolver,
 }
 
 func tokenStatus(cmd *cobra.Command, cfg chteams.AuthConfig) error {
-	token, err := chteams.ReadTokenCache(cfg.Cache)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	return printTokenStatus(cmd, cfg, "Teams auth")
+}
+
+func readTokenStatus(cmd *cobra.Command, cfg chteams.AuthConfig) error {
+	if err := printTokenStatus(cmd, cfg, "Teams read auth"); err != nil {
 		return err
 	}
-	status := "not logged in"
-	if token.RefreshToken != "" || token.AccessToken != "" {
-		status = "logged in"
+	return writeLine(cmd, "Read token cache: %s", cfg.Cache)
+}
+
+func printTokenStatus(cmd *cobra.Command, cfg chteams.AuthConfig, label string) error {
+	return writeLine(cmd, "%s: %s", label, teamsTokenCacheStatus(cfg.Cache, time.Now()))
+}
+
+func teamsTokenCacheStatus(path chteams.TokenLocation, now time.Time) string {
+	tok, err := chteams.ReadTokenCache(path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return "not logged in (run `pih teams auth`)"
+	case err != nil:
+		return fmt.Sprintf("token cache unreadable (%v)", err)
+	case tok.AccessToken == "" && tok.RefreshToken == "":
+		return "not logged in (run `pih teams auth`)"
 	}
-	return writeLine(cmd, "Teams auth: %s", status)
+	exp := time.Unix(tok.ExpiresAt, 0)
+	switch {
+	case tok.ExpiresAt > 0 && exp.After(now):
+		return fmt.Sprintf("logged in (access token valid for %s)", exp.Sub(now).Round(time.Minute))
+	case tok.RefreshToken != "":
+		return "logged in (access token expired; refreshed at the next use)"
+	}
+	return "expired (run `pih teams auth`)"
 }
 
 func tokenLogout(cmd *cobra.Command, cfg chteams.AuthConfig) error {
@@ -196,7 +247,7 @@ func newTeamsDoctorCmd(o *rootOptions) *cobra.Command {
 			if !live {
 				return tokenStatus(cmd, cfg)
 			}
-			return o.withRoutedHTTP(cmd.Context(), func(client *http.Client) error {
+			return o.withTeamsHTTP(cmd.Context(), func(client *http.Client) error {
 				return teamsLiveDoctor(cmd, cfg, client)
 			})
 		}}
@@ -204,14 +255,8 @@ func newTeamsDoctorCmd(o *rootOptions) *cobra.Command {
 	return cmd
 }
 
-func teamsLiveDoctor(cmd *cobra.Command, cfg chteams.AuthConfig, client *http.Client) (err error) {
-	auth := chteams.NewDelegatedAuth(cfg, client)
-	api, err := chteams.New(chteams.Config{Tokens: auth, HTTP: client})
-	if err != nil {
-		return errors.Join(err, auth.Close())
-	}
-	defer func() { err = errors.Join(err, api.Close()) }()
-	id, _, err := api.Owner(cmd.Context())
+func teamsLiveDoctor(cmd *cobra.Command, cfg chteams.AuthConfig, client *http.Client) error {
+	id, _, err := teamsOwner(cmd.Context(), cfg, client)
 	if err != nil {
 		return err
 	}
@@ -219,4 +264,14 @@ func teamsLiveDoctor(cmd *cobra.Command, cfg chteams.AuthConfig, client *http.Cl
 		return fmt.Errorf("Microsoft Graph returned an empty user ID")
 	}
 	return writeLine(cmd, "Microsoft Graph access: ready")
+}
+
+func teamsOwner(ctx context.Context, cfg chteams.AuthConfig, client *http.Client) (id, name string, err error) {
+	auth := chteams.NewDelegatedAuth(cfg, client)
+	api, err := chteams.New(chteams.Config{Tokens: auth, HTTP: client, TenantID: cfg.TenantID})
+	if err != nil {
+		return "", "", errors.Join(err, auth.Close())
+	}
+	defer func() { err = errors.Join(err, api.Close()) }()
+	return api.Owner(ctx)
 }

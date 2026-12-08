@@ -11,7 +11,8 @@ header ID together.
   requests follow-up after settle.
 - A queued response confirms admission. `pih.input` confirms delivery.
   `pih.run` supplies the terminal status and points to the final assistant
-  entry. A connection loss after possible admission returns
+  entry. The final assistant entry also supplies the actual provider/model
+  for the Teams answer footer. A connection loss after possible admission returns
   `ErrUnknownOutcome`. The adapter never resends. A live handled event can
   complete an input without a run.
 - `Interrupt` targets a known native run or an exact queued input. For
@@ -21,6 +22,11 @@ header ID together.
 - `Models` reads availability, names and thinking levels from the selected
   Pi installation. The host does not yet expose Teams questions. An optional
   `QuestionAgent` supplies delivery and answering when wired by the owner.
+
+Lookup reports a mapped input with no end record as in progress.
+An aborted end maps to the engine's interrupted result, with no final.
+The engine reconciles an unfinished run after restart using its
+existing interruption rules.
 
 Run unit tests with `go test -race -count=1 ./internal/core/piagent/...`.
 In an offline disposable container with Node 22 on PATH, set

@@ -2,14 +2,6 @@ package cli
 
 import "github.com/spf13/cobra"
 
-func pendingGroup(use, short, component string, names ...string) *cobra.Command {
-	cmd := &cobra.Command{Use: use, Short: short}
-	for _, name := range names {
-		cmd.AddCommand(pending(name, "", component))
-	}
-	return cmd
-}
-
 func newHistoryCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "history", Short: "Inspect Pi history"}
 	cmd.AddCommand(

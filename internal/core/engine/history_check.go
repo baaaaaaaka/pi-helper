@@ -303,7 +303,9 @@ func (e *Engine) historyCheckLoop(ctx context.Context) {
 	}
 	for _, c := range pending {
 		for failures := 0; ; failures++ {
+			started := e.tickStart()
 			err := e.checkHistory(ctx, c)
+			e.tickEnd("history-check", started)
 			if err == nil || ctx.Err() != nil {
 				break
 			}
@@ -416,6 +418,9 @@ func (e *Engine) historyRecords(ctx context.Context, c store.HistoryCheck) ([]hi
 	}
 	skip := func(clientID, turnID string) bool {
 		return strings.HasPrefix(clientID, "pih-") || (turnID != "" && ran[turnID])
+	}
+	if _, ok := transcript.ParsePiThreadID(thread); ok {
+		return e.piHistoryRecords(ctx, c, thread, skip)
 	}
 	fh, err := os.Open(c.Path)
 	if err != nil {

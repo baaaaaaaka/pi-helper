@@ -117,7 +117,19 @@ type localSession struct {
 // The Pi v3 JSONL prefix represents turns finished before daemon startup.
 func seedLocalSession(s *scenario, index int, cwd string, start time.Time, texts ...string) localSession {
 	s.T.Helper()
-	if len(texts)%2 != 0 || len(texts) > maxFixtureMessages {
+	return seedLocalSessionWithProgress(s, index, cwd, start, "", texts...)
+}
+
+func seedLocalSessionWithProgress(s *scenario, index int, cwd string, start time.Time, progress string, texts ...string) localSession {
+	s.T.Helper()
+	local, records := createLocalSession(s, index, cwd, start, progress, texts...)
+	s.TrackHistory(local.path, records...)
+	return local
+}
+
+func createLocalSession(s *scenario, index int, cwd string, start time.Time, progress string, texts ...string) (localSession, []harness.HistoryRecord) {
+	s.T.Helper()
+	if (len(texts) == 0 && progress != "") || len(texts)%2 != 0 || len(texts) > maxFixtureMessages {
 		s.T.Fatalf("invalid local session fixture message count %d", len(texts))
 	}
 	id := fmt.Sprintf("e2500000-0000-4000-8000-%012d", index)
@@ -131,8 +143,16 @@ func seedLocalSession(s *scenario, index int, cwd string, start time.Time, texts
 	parent := ""
 	var records []harness.HistoryRecord
 	for i, text := range texts {
+		if i == 1 && progress != "" {
+			at := start.Add(time.Second)
+			record, _ := seedLocalMessage(at, "00000002", parent, progress, 1)
+			record["message"].(map[string]any)["stopReason"] = "toolUse"
+			testOK(s.T, encoder.Encode(record))
+			records = append(records, harness.HistoryRecord{At: at, Kind: "commentary", Text: progress})
+			parent = "00000002"
+		}
 		at := start.Add(time.Duration(i) * time.Second)
-		entryID := fmt.Sprintf("%08x", i+1)
+		entryID := fmt.Sprintf("%08x", len(records)+1)
 		record, role := seedLocalMessage(at, entryID, parent, text, i)
 		testOK(s.T, encoder.Encode(record))
 		records = append(records, harness.HistoryRecord{At: at, Kind: role, Text: text})
@@ -140,8 +160,7 @@ func seedLocalSession(s *scenario, index int, cwd string, start time.Time, texts
 	}
 	testOK(s.T, os.WriteFile(path, body.Bytes(), 0o600))
 	testOK(s.T, os.Chtimes(path, start, start.Add(time.Hour)))
-	s.TrackHistory(path, records...)
-	return localSession{id: id, path: path}
+	return localSession{id: id, path: path}, records
 }
 
 func seedLocalMessage(at time.Time, id, parent, text string, index int) (map[string]any, string) {

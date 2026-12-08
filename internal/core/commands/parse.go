@@ -264,12 +264,7 @@ func parseControlWord(name, arg string, syn Prefix) Parsed {
 	// reach the rebuilt core's own commands (`pi restart` is a question).
 	canon := controlWorkspace(name, arg)
 	if syn == Pi {
-		switch name {
-		case "pub":
-			canon = Publish
-		case "wd":
-			canon = Workspace
-		}
+		canon = controlShort(name, arg)
 	}
 	if syn == Pi && coreControlExtra(name) {
 		canon = ""

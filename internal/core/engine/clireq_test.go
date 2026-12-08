@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/baaaaaaaka/pi-helper/internal/channel/channeltest"
-	"github.com/baaaaaaaka/pi-helper/internal/core/engine/internal/rollout"
 	"github.com/baaaaaaaka/pi-helper/internal/core/store"
 )
 
@@ -180,13 +179,8 @@ func TestCLIRecreateWithHistorySingleConnection(t *testing.T) {
 	sessions := t.TempDir()
 	r, e := cliRig(t, func(c *Config) { c.SessionsDir = sessions })
 	r.control()
-	w, err := rollout.New(sessions, t.TempDir(), rollout.Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w.AppendTurn(rollout.Turn{Prompt: "local prompt", Answer: "local answer"}); err != nil {
-		t.Fatal(err)
-	}
+	r.mirrorInitialised()
+	writeLocalPiSession(t, sessions, time.Now().UTC())
 	old := r.localChat()
 	r.wait("local records mirrored", func() bool { return len(r.own(old, "local answer")) == 1 })
 	res := cliRun(t, e, CLIRequest{ID: "18-ab", Op: CLIRecreateChat, Selector: "s001", History: true})

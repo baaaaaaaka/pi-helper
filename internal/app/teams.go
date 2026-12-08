@@ -178,9 +178,14 @@ func (r teamsRuntime) owned(ctx context.Context, holder *lease.Holder, st *store
 	if err != nil {
 		return err
 	}
-	e, err := engine.New(r.engineConfig(st, ch, ag, tr, holder.Plan()))
+	config := r.engineConfig(st, ch, ag, tr, holder.Plan())
+	config.Notifier = teamsWorkflowNotifier{st: st, client: fenced, log: r.log}
+	e, err := engine.New(config)
 	if err != nil {
 		return err
+	}
+	if err := applyWorkflowRequest(st, mail); err != nil {
+		r.log.failure("Teams Workflow request")
 	}
 	r.observe(Owner, holder.Gen())
 	r.log.event("Teams lease: owner")
@@ -221,8 +226,13 @@ func bindAccount(ctx context.Context, st *store.Store, ch *chteams.Adapter) erro
 
 func (r teamsRuntime) engineConfig(st *store.Store, ch *chteams.Adapter, ag engine.Agent, tr engine.Transcriber, plan lease.Plan) engine.Config {
 	timing, readRate := engineTiming(r.seam)
+	var observe func(string, time.Time, time.Duration)
+	if r.log.ticks {
+		observe = r.log.observeTick
+	}
 	return engine.Config{Store: st, Channel: ch, ChannelName: "teams", Agent: ag, Transcriber: tr,
-		Now: r.now, Timing: timing, ReadRate: readRate, Machine: r.cfg.Machine, Host: r.self.Host,
+		ObserveTick: observe,
+		Now:         r.now, Timing: timing, ReadRate: readRate, Machine: r.cfg.Machine, Host: r.self.Host,
 		Version: r.version, TakeoverWhy: plan.Why, SessionsDir: r.sessions,
 		FilesDir: filepath.Join(filepath.Dir(r.cfg.Anchor), "core-files"), ActivityScan: true}
 }
@@ -265,6 +275,7 @@ func (r teamsRuntime) publishTeamsStatus(ctx context.Context, st *store.Store, g
 	ticker := time.NewTicker(snapshotInterval)
 	defer ticker.Stop()
 	for ctx.Err() == nil {
+		started := r.log.tickStart()
 		now := r.now()
 		status, err := r.teamsStatus(st, gen, now)
 		status.LastRead = observedAt(progress.lastRead.Load())
@@ -274,6 +285,7 @@ func (r teamsRuntime) publishTeamsStatus(ctx context.Context, st *store.Store, g
 		} else if err := p.publish(now, status); err != nil {
 			r.log.failure("Teams snapshot publication")
 		}
+		r.log.tickEnd("teams-status", started)
 		select {
 		case <-ctx.Done():
 			return
@@ -285,6 +297,10 @@ func (r teamsRuntime) publishTeamsStatus(ctx context.Context, st *store.Store, g
 func (r teamsRuntime) teamsStatus(st *store.Store, gen int64, now time.Time) (Status, error) {
 	status := Status{Mode: Owner, Domain: r.cfg.Domain, Host: r.self.Host, PID: r.self.PID, Generation: gen}
 	counts, err := st.OpenTurnCounts()
+	if err != nil {
+		return status, err
+	}
+	status.Workflow, err = readWorkflow(st)
 	if err != nil {
 		return status, err
 	}

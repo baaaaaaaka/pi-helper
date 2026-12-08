@@ -177,7 +177,12 @@ func (noTurnAgent) Close()                        {}
 
 func startSender(t *testing.T, ctx context.Context, st *store.Store, adapter channel.Channel, timing engine.Timing) (*engine.Engine, func()) {
 	t.Helper()
-	e, err := engine.New(engine.Config{Store: st, Channel: adapter, Agent: noTurnAgent{}, Timing: timing})
+	return startSenderConfig(t, ctx, engine.Config{Store: st, Channel: adapter, Agent: noTurnAgent{}, Timing: timing})
+}
+
+func startSenderConfig(t *testing.T, ctx context.Context, cfg engine.Config) (*engine.Engine, func()) {
+	t.Helper()
+	e, err := engine.New(cfg)
 	check(t, err)
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)

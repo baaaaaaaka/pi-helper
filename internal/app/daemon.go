@@ -29,6 +29,7 @@ type Network struct {
 type Config struct {
 	RuntimeDir, StateDir, AgentDir, CacheDir, Home string
 	Host, HostEntry, Version                       string
+	TeamsPathConfig                                string
 	Teams                                          *TeamsConfig
 	Seam                                           *testseam.Seam
 	Now                                            func() time.Time
@@ -55,7 +56,14 @@ func Run(parent context.Context, cfg Config) (err error) {
 	if err := cfg.validate(); err != nil {
 		return err
 	}
-	log := &diagnostics{out: cfg.Log, now: cfg.Now}
+	log := &diagnostics{out: cfg.Log, now: cfg.Now, ticks: cfg.Seam != nil && os.Getenv("PIH_PERF_TICKS") == "1"}
+	if cfg.Seam != nil {
+		stop, err := cpuProfile(os.Getenv("PIH_PERF_PPROF"))
+		if err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, stop()) }()
+	}
 	var hosts *hostPool
 	broker, err := listenAttach(cfg.RuntimeDir, func(ctx context.Context, selector string) (endpointLease, error) {
 		return hosts.terminal(ctx, selector)
@@ -161,9 +169,13 @@ func (r *localReport) run(ctx context.Context, hosts *hostPool, log *diagnostics
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			started := log.tickStart()
 			r.publish(&p, hosts, log)
+			log.tickEnd("local-status", started)
 		case <-reap.C:
+			started := log.tickStart()
 			hosts.reap(ctx)
+			log.tickEnd("host-reap", started)
 		case <-signals:
 			if err := dumpGoroutines(r.cfg.RuntimeDir); err != nil {
 				log.failure("Goroutine dump")

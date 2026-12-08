@@ -50,7 +50,7 @@ type Boundary struct {
 }
 
 type Assistant struct {
-	Text, Error, Stop            string
+	Text, Error, Stop, Model     string
 	Input, Cached, Output, Total int64
 	Calls                        []ToolCall
 }
@@ -67,11 +67,13 @@ type entryPayload struct {
 }
 
 type message struct {
-	Role    string          `json:"role"`
-	Stop    string          `json:"stopReason"`
-	Error   string          `json:"errorMessage"`
-	Content json.RawMessage `json:"content"`
-	Usage   struct {
+	Role     string          `json:"role"`
+	Provider string          `json:"provider"`
+	Model    string          `json:"model"`
+	Stop     string          `json:"stopReason"`
+	Error    string          `json:"errorMessage"`
+	Content  json.RawMessage `json:"content"`
+	Usage    struct {
 		Input       int64
 		CacheRead   int64
 		CacheWrite  int64
@@ -116,7 +118,11 @@ func parts(raw json.RawMessage) (string, []ToolCall, error) {
 func (p message) assistant() (Assistant, error) {
 	text, calls, err := parts(p.Content)
 	u := p.Usage
-	return Assistant{Text: text, Calls: calls, Stop: p.Stop, Error: p.Error,
+	var model string
+	if p.Provider != "" && p.Model != "" {
+		model = p.Provider + "/" + p.Model
+	}
+	return Assistant{Text: text, Calls: calls, Stop: p.Stop, Error: p.Error, Model: model,
 		Input: u.Input, Cached: u.CacheRead, Output: u.Output, Total: u.TotalTokens}, err
 }
 

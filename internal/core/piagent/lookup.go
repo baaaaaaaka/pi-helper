@@ -50,8 +50,12 @@ func outcome(run pitranscript.Run) engine.TurnOutcome {
 		out.Status = engine.StatusInterrupted
 	case "error":
 		out.Status = engine.StatusFailed
+	case "":
+		// The input was delivered, but no durable end proves how the run stopped.
+		out.Status = engine.StatusInProgress
 	}
 	out.Error = run.Final.Error
+	out.Model = run.Final.Model
 	out.Usage = engine.Usage{Input: run.Final.Input + run.Final.Cached, Cached: run.Final.Cached,
 		Output: run.Final.Output, Total: run.Final.Total}
 	return out

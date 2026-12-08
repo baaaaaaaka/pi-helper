@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/baaaaaaaka/pi-helper/internal/channel"
+	"github.com/baaaaaaaka/pi-helper/internal/core/engine/transcript"
 	"github.com/baaaaaaaka/pi-helper/internal/core/store"
 )
 
@@ -196,9 +197,11 @@ func (e *Engine) cliSession(sel string) (*convState, string) {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	piThread := e.piThreadByHeaderLocked(sel)
 	match := []func(cs *convState) bool{
 		func(cs *convState) bool { return cs.label == sel },
 		func(cs *convState) bool { return cs.threadID != "" && cs.threadID == sel },
+		func(cs *convState) bool { return piThread != "" && cs.threadID == piThread },
 		func(cs *convState) bool { return cs.chat != "" && cs.chat == sel },
 		func(cs *convState) bool { return cs.chat != "" && strings.EqualFold(shortChatID(cs.chat), sel) },
 	}
@@ -236,7 +239,11 @@ func (e *Engine) cliSource(conv int64, thread string) (store.TranscriptSource, b
 	}
 	var src store.TranscriptSource
 	found := false
+	target, pi := transcript.ParsePiThreadID(thread)
 	for _, s := range srcs {
+		if pi && s.Path != target.Path {
+			continue
+		}
 		if s.ConvID == conv && s.State == store.SrcTracking && (thread == "" || s.ThreadID == thread) {
 			src, found = s, true
 		}
@@ -487,10 +494,12 @@ func (e *Engine) cliClaim(ctx context.Context, cs *convState) (release func(), e
 		e.mu.Lock()
 		if !cs.reading && !cs.sending {
 			cs.reading, cs.sending = true, true
+			e.indexReadLocked(cs)
 			e.mu.Unlock()
 			return func() {
 				e.mu.Lock()
 				cs.reading, cs.sending = false, false
+				e.indexReadLocked(cs)
 				e.mu.Unlock()
 				e.wakeReader()
 				e.wakeSender()
@@ -617,6 +626,7 @@ func (e *Engine) cliRebind(ctx context.Context, r CLIRequest, p *cliProgress, co
 	cs.cursor, cs.seeded = "", true
 	cs.scanLast, cs.ownPosts, cs.scanDue, cs.scanLive = "", nil, false, 0
 	cs.failures, cs.nextRead, cs.lastActivity, cs.lastUser = 0, now, now, now
+	e.indexReadLocked(cs)
 	e.mu.Unlock()
 	if queued {
 		e.importQueued(p.Conv)

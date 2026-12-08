@@ -1,0 +1,59 @@
+package piagent
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/baaaaaaaka/pi-helper/internal/agent/session"
+	"github.com/baaaaaaaka/pi-helper/internal/core/engine"
+)
+
+func TestLookupRequiresDurableEndForTerminalOutcome(t *testing.T) {
+	const admitted = `{"type":"session","version":3,"id":"session","cwd":"/work"}
+{"type":"message","id":"user","parentId":null,"message":{"role":"user","content":[{"type":"text","text":"prompt"}]}}
+{"type":"custom","id":"input","parentId":"user","customType":"pih.input","data":{"inputId":"turn","entryId":"user","source":"teams"}}
+`
+	const assistant = `{"type":"message","id":"assistant","parentId":"input","message":{"role":"assistant","stopReason":"aborted","content":[{"type":"text","text":"partial"}]}}
+`
+	const aborted = `{"type":"custom","id":"end","parentId":"assistant","customType":"pih.run","data":{"runId":"turn","entryId":"assistant","outcome":"aborted"}}
+`
+	path := filepath.Join(t.TempDir(), "session.jsonl")
+	thread := ThreadID(session.SessionID{Path: path, HeaderID: "session"})
+	adapter := New(Config{})
+	for _, tc := range []struct {
+		name, tail, status string
+	}{
+		{"killed after delivery", "", engine.StatusInProgress},
+		{"killed before boundary", assistant, engine.StatusInProgress},
+		{"durable abort", assistant + aborted, engine.StatusInterrupted},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(path, []byte(admitted+tc.tail), 0600); err != nil {
+				t.Fatal(err)
+			}
+			out, found, err := adapter.Lookup(t.Context(), 0, thread, "turn")
+			if err != nil || !found || out.Status != tc.status || out.Final != "" {
+				t.Fatalf("Lookup = (%+v, %v, %v), want %s with no final", out, found, err, tc.status)
+			}
+		})
+	}
+}
+
+func TestLookupReturnsActualFinalModel(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "session.jsonl")
+	const body = `{"type":"session","version":3,"id":"session","timestamp":"2026-12-07T00:00:00Z","cwd":"/work"}
+{"type":"message","id":"prompt","parentId":null,"message":{"role":"user","content":"hello"}}
+{"type":"custom","customType":"pih.input","id":"input","parentId":"prompt","data":{"inputId":"turn","entryId":"prompt","source":"teams"}}
+{"type":"message","id":"final","parentId":"input","message":{"role":"assistant","provider":"actual-provider","model":"actual/model","content":[{"type":"text","text":"done"}],"stopReason":"stop"}}
+{"type":"custom","customType":"pih.run","id":"settled","parentId":"final","data":{"runId":"turn","entryId":"final","outcome":"completed"}}
+`
+	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	id := ThreadID(session.SessionID{Path: path, HeaderID: "session"})
+	got, found, err := (&Adapter{}).Lookup(t.Context(), 1, id, "turn")
+	if err != nil || !found || got.Status != engine.StatusCompleted || got.Final != "done" || got.Model != "actual-provider/actual/model" {
+		t.Fatalf("final outcome = %+v, found=%v, err=%v", got, found, err)
+	}
+}

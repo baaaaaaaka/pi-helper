@@ -155,6 +155,13 @@ func (e *Engine) turnInfo(conv int64) TurnInfo {
 	return ga.Info(conv, th)
 }
 
+func (e *Engine) finalModelNotes(conv int64, actual string) []channel.Note {
+	if actual != "" {
+		return modelNotes(TurnInfo{Model: actual})
+	}
+	return modelNotes(e.turnInfo(conv))
+}
+
 // Goal footer space is reserved by UX-DIFF R9 (H5).
 func modelNotes(info TurnInfo) []channel.Note {
 	if model := strings.TrimSpace(info.Model); model != "" {

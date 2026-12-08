@@ -40,6 +40,7 @@ func (e *Engine) readThrottled(started, resume time.Time, reason string) {
 // receiverLoop schedules chat reads from in-memory state: no store access
 // and no request for a chat that is not due. Reads run on Readers workers.
 func (e *Engine) receiverLoop(ctx context.Context) {
+	e.initReadSchedule()
 	jobs := make(chan int64)
 	for i := 0; i < e.cfg.Readers; i++ {
 		e.wg.Add(1)
@@ -52,10 +53,8 @@ func (e *Engine) receiverLoop(ctx context.Context) {
 	}
 	defer close(jobs)
 	// The loop sleeps until the earliest next read (between Tick and Hot)
-	// instead of waking every Tick: an idle helper reads every few
-	// seconds, and each wake walks every conversation. Whatever moves a
-	// next read earlier wakes it (wakeReader); a missed wake costs at most
-	// Hot.
+	// instead of waking every Tick. Whatever moves a next read earlier
+	// wakes it (wakeReader); a missed wake costs at most Hot.
 	timer := time.NewTimer(e.t.Tick)
 	defer timer.Stop()
 	for {
@@ -65,7 +64,9 @@ func (e *Engine) receiverLoop(ctx context.Context) {
 		case <-timer.C:
 		case <-e.readWake:
 		}
+		started := e.tickStart()
 		wait, ok := e.dispatchReads(ctx, jobs)
+		e.tickEnd("receiver", started)
 		if !ok {
 			return
 		}
@@ -97,6 +98,7 @@ func (e *Engine) dispatchReads(ctx context.Context, jobs chan<- int64) (time.Dur
 			e.mu.Lock()
 			if cs := e.convs[id]; cs != nil {
 				cs.reading = false
+				e.indexReadLocked(cs)
 			}
 			e.mu.Unlock()
 			yielded = true
@@ -109,6 +111,7 @@ func (e *Engine) dispatchReads(ctx context.Context, jobs chan<- int64) (time.Dur
 			for _, rest := range due[i:] {
 				if cs := e.convs[rest]; cs != nil {
 					cs.reading = false
+					e.indexReadLocked(cs)
 				}
 			}
 			e.mu.Unlock()
@@ -142,11 +145,18 @@ func (e *Engine) untilNextRead(now time.Time) time.Duration {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	d := e.t.Hot
-	for _, cs := range e.convs {
+	convs := e.convs
+	if schedule := e.readSchedule; schedule != nil {
+		convs = schedule.active
+		if len(schedule.background) > 0 {
+			d = min(d, schedule.background[0].nextRead.Sub(now))
+		}
+	}
+	for _, cs := range convs {
 		if !e.readableLocked(cs) {
 			continue
 		}
-		d = min(d, cs.nextRead.Sub(now))
+		d = min(d, cs.readDue().Sub(now))
 	}
 	return d
 }
@@ -207,9 +217,12 @@ func (e *Engine) dueReads(now time.Time) []int64 {
 func (e *Engine) orderReads(now time.Time) ([]int64, []bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.readSchedule != nil {
+		return e.scheduledReadsLocked(now)
+	}
 	var live, bg []int64
 	for id, cs := range e.convs {
-		if !e.readableLocked(cs) || now.Before(cs.nextRead) {
+		if !e.readableLocked(cs) || now.Before(cs.readDue()) {
 			continue
 		}
 		cs.reading = true
@@ -221,24 +234,7 @@ func (e *Engine) orderReads(now time.Time) ([]int64, []bool) {
 	}
 	byAge := func(due []int64) {
 		sort.Slice(due, func(i, j int) bool {
-			a, b := e.convs[due[i]], e.convs[due[j]]
-			if fa, fb := due[i] == e.controlID && !a.readOnce, due[j] == e.controlID && !b.readOnce; fa != fb {
-				// The control chat's first read goes first: until it,
-				// this process starts no turn and sends nothing
-				// (controlReadLocked), not even in a control chat it
-				// just created behind a start-up read of every chat.
-				return fa
-			}
-			if a.scanDue != b.scanDue {
-				return a.scanDue // a change the scan showed goes before timed reads
-			}
-			if a.scanDue && !a.scanSince.Equal(b.scanSince) {
-				return a.scanSince.Before(b.scanSince) // the oldest flag first (S7b)
-			}
-			if !a.nextRead.Equal(b.nextRead) {
-				return a.nextRead.Before(b.nextRead)
-			}
-			return due[i] < due[j]
+			return e.readBeforeLocked(e.convs[due[i]], e.convs[due[j]])
 		})
 	}
 	byAge(live)
@@ -361,6 +357,7 @@ func (e *Engine) heatAs(id int64, user bool) {
 			cs.nextRead = next
 			e.wakeReader()
 		}
+		e.indexReadLocked(cs)
 	}
 }
 
@@ -391,15 +388,17 @@ func (e *Engine) read(ctx context.Context, id int64) {
 	cs.reading = false
 	now := e.now()
 	defer func() {
+		e.indexReadLocked(cs)
 		// The next read time is set below. The receiver loop wakes at
 		// least every max(Tick, Hot) and then looks at this chat again,
 		// so only a sooner next read needs a wake: an idle chat's safety
 		// read does not wake the loop for a read ten minutes away.
-		if cs.nextRead.Before(now.Add(max(e.t.Tick, e.t.Hot))) {
+		if cs.readDue().Before(now.Add(max(e.t.Tick, e.t.Hot))) {
 			e.wakeReader()
 		}
 	}()
 	if err == nil {
+		cs.pageReadAfter = afterPagedRead(now, w.Requests)
 		cs.failures = 0
 		if !cs.readOnce && cs.firstRead != nil {
 			cs.readOnce = true
@@ -450,6 +449,7 @@ func (e *Engine) read(ctx context.Context, id int64) {
 		// the cursor: a read started now would walk the too-large window
 		// again from the old cursor.
 		cs.reading = true
+		e.indexReadLocked(cs)
 		e.mu.Unlock()
 		moved := e.skipBacklog(id, cursor, tl)
 		e.mu.Lock()
@@ -1304,7 +1304,9 @@ func (e *Engine) scanLoop(ctx context.Context) {
 	okAt := e.now()    // the last successful scan (the start-up reads cover before)
 	var last time.Time // the last scan request
 	waiting := false   // the scan waits for a read token (the receiver waits for it)
+	var tickStarted time.Time
 	for {
+		e.tickEnd("activity", tickStarted)
 		reopened := false
 		select {
 		case <-ctx.Done():
@@ -1314,6 +1316,7 @@ func (e *Engine) scanLoop(ctx context.Context) {
 			reopened = true
 		case <-e.scanWake:
 		}
+		tickStarted = e.tickStart()
 		if e.stopping.Load() {
 			continue // shutdown: no chat is read again
 		}
@@ -1433,6 +1436,7 @@ func (e *Engine) scanFallback(blind time.Duration) {
 		at := now.Add(every - 2*safetyJitter(cs.id, every)) // spread over [0, every)
 		if cs.nextRead.After(at) {
 			cs.nextRead, cs.safeAt = at, at
+			e.indexReadLocked(cs)
 			moved++
 		}
 	}
@@ -1492,6 +1496,7 @@ func (e *Engine) markScanned(acts []channel.ChatActivity, mark, now time.Time) (
 			// its next timed read is the safety read.
 			if next := now.Add(e.intervalLocked(cs, now)); cs.nextRead.After(next) {
 				cs.nextRead = next
+				e.indexReadLocked(cs)
 				woke = true
 			}
 			continue
@@ -1509,6 +1514,7 @@ func (e *Engine) markScanned(acts []channel.ChatActivity, mark, now time.Time) (
 		if cs.nextRead.After(now) {
 			cs.nextRead = now
 		}
+		e.indexReadLocked(cs)
 		woke = true
 	}
 	return mark, woke

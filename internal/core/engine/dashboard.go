@@ -33,7 +33,7 @@ import (
 //   - `o`, `d`, `st`, `mkdir`, the path hint and `new` parity.
 //
 // The sessions are found on demand (one walk of the configured session root per
-// command, the first record of each rollout cached by path and inode): no
+// command, with the headers cached by path and file state): no
 // periodic work.
 
 const (
@@ -56,10 +56,9 @@ type dashState struct {
 }
 
 type dashMeta struct {
-	inode int64
-	size  int64
-	meta  transcript.SessionMeta
-	ok    bool
+	file transcript.FileInfo
+	meta transcript.SessionMeta
+	ok   bool
 }
 
 // dashView is v0.1.20's DashboardView.
@@ -68,10 +67,10 @@ type dashView = store.DashboardView
 type dashItem = store.DashboardItem
 
 type dashSession struct {
-	thread, path, cwd, workspace string
-	title                        string
-	updated                      time.Time
-	number                       int
+	thread, header, path, cwd, workspace string
+	title                                string
+	updated                              time.Time
+	number                               int
 }
 
 type dashWorkspace struct {
@@ -173,7 +172,7 @@ func (e *Engine) dashDiscover() ([]*dashWorkspace, error) {
 	if e.cfg.SessionsDir == "" {
 		return nil, nil
 	}
-	found, err := transcript.Walk(e.cfg.SessionsDir)
+	found, err := e.sessionFiles()
 	if err != nil {
 		return nil, err
 	}
@@ -198,7 +197,7 @@ func (e *Engine) dashDiscover() ([]*dashWorkspace, error) {
 		if cwd != "" {
 			cwd = filepath.Clean(cwd)
 		}
-		byThread[m.ID] = &dashSession{thread: m.ID, path: f.Path, cwd: cwd, workspace: workspaceID(cwd), updated: f.Info.MTime}
+		byThread[m.ID] = &dashSession{thread: m.ID, header: firstNonEmpty(m.HeaderID, m.ID), path: firstNonEmpty(m.Path, f.Path), cwd: cwd, workspace: workspaceID(cwd), updated: f.Info.MTime}
 	}
 	e.dash.mu.Lock()
 	for p := range e.dash.metas {
@@ -261,7 +260,7 @@ func (e *Engine) dashMeta(f transcript.Found) (transcript.SessionMeta, bool) {
 	}
 	c, hit := e.dash.metas[f.Path]
 	e.dash.mu.Unlock()
-	if hit && c.inode == f.Info.Inode && (c.ok || c.size == f.Info.Size) {
+	if hit && c.file == f.Info {
 		return c.meta, c.ok
 	}
 	read := e.readMeta
@@ -269,7 +268,7 @@ func (e *Engine) dashMeta(f transcript.Found) (transcript.SessionMeta, bool) {
 		read = transcript.ReadMeta
 	}
 	m, err := read(f.Path)
-	c = dashMeta{inode: f.Info.Inode, size: f.Info.Size, meta: m, ok: err == nil}
+	c = dashMeta{file: f.Info, meta: m, ok: err == nil}
 	e.dash.mu.Lock()
 	e.dash.metas[f.Path] = c
 	e.dash.mu.Unlock()
@@ -282,15 +281,23 @@ func (e *Engine) dashTitles(sessions []*dashSession) {
 	if len(sessions) == 0 {
 		return
 	}
-	names := e.sessionIndexNames()
+	var names map[string]string
+	if e.fixtureDiscovery != nil {
+		names = e.sessionIndexNames()
+	}
 	for _, s := range sessions {
 		title := sanitizeTitle(names[s.thread])
+		if e.fixtureDiscovery == nil {
+			name, first := transcript.PiSummary(s.path, firstPromptMax)
+			s.title = firstNonEmpty(sanitizeTitle(name), promptTitle(first), sanitizeTitle(s.header), "untitled")
+			continue
+		}
 		if title == "" {
 			e.dash.mu.Lock()
 			first := e.dash.titles[s.path]
 			e.dash.mu.Unlock()
 			if first == "" {
-				first = promptTitle(transcript.FirstPrompt(s.path, firstPromptMax))
+				first = promptTitle(e.firstSessionPrompt(s.path))
 				if first != "" {
 					e.dash.mu.Lock()
 					if e.dash.titles == nil { // the dashboard may not have been read yet
@@ -362,14 +369,23 @@ func findWorkspace(list []*dashWorkspace, id string) *dashWorkspace {
 }
 
 func findDashSession(list []*dashWorkspace, thread string) *dashSession {
+	var match *dashSession
+	ambiguous := false
 	for _, w := range list {
 		for _, s := range w.sessions {
 			if s.thread == thread {
 				return s
 			}
+			if s.header == thread {
+				ambiguous = ambiguous || match != nil
+				match = s
+			}
 		}
 	}
-	return nil
+	if ambiguous {
+		return nil
+	}
+	return match
 }
 
 // workspaceTitle is v0.1.20's WorkspaceDisplayTitle without a user title.
@@ -730,10 +746,18 @@ func (e *Engine) linkByName(arg string) (dashLink, bool) {
 			return l, true
 		}
 	}
-	if l := e.linkOf(strings.TrimSpace(arg)); l.found {
+	arg = strings.TrimSpace(arg)
+	if l := e.linkOf(arg); l.found {
 		return l, true
 	}
-	return dashLink{}, false
+	e.mu.Lock()
+	thread := e.piThreadByHeaderLocked(arg)
+	e.mu.Unlock()
+	if thread == "" {
+		return dashLink{}, false
+	}
+	l := e.linkOf(thread)
+	return l, l.found
 }
 
 // openLinked is v0.1.20's formatOpenSessionMessage: a parked chat is
@@ -816,7 +840,7 @@ func (e *Engine) cmdDetails(j cmdJob, arg string) {
 		} else {
 			lines = append(lines, catalogText("dashboard.cmd-details.updated", s.updated.Local().Format(time.RFC3339)))
 		}
-		lines = append(lines, catalogText("dashboard.cmd-details.codex-session-id", s.thread), catalogText("dashboard.cmd-details.teams-chat-not-published"),
+		lines = append(lines, catalogText("dashboard.cmd-details.codex-session-id", firstNonEmpty(s.header, s.thread)), catalogText("dashboard.cmd-details.teams-chat-not-published"),
 			catalogText("dashboard.cmd-details.next-send-continue-to-create-a", n))
 		e.reply(j, strings.Join(lines, "\n"), nil)
 		return
@@ -870,7 +894,7 @@ func (e *Engine) sessionDetails(conv int64) string {
 		lines = append(lines, catalogText("dashboard.session-details.model-profile", th.Model))
 	}
 	if thread != "" {
-		lines = append(lines, catalogText("dashboard.session-details.codex-thread", thread))
+		lines = append(lines, catalogText("dashboard.session-details.codex-thread", displayThreadID(thread)))
 	}
 	if url != "" {
 		lines = append(lines, catalogText("dashboard.session-details.teams-chat", url))

@@ -11,7 +11,7 @@
 R9 保留 `Goal` 语法供引擎使用统一的未开放回复。
 
 `pi` 接受已知短名，无法识别的文本按旧 `codex` 前缀规则交给 Pi。
-Control chat 中 `pi p` 沿用工作区语义，`!p` 沿用继续会话语义。
+Control chat 中裸 `p` 选择工作区，`pi p` 和 `!p` 继续会话。
 `pi update now` 返回 `PiUpdate`。旧管理专用命令沿用 `helper` 或裸命令。
 `pi-helper`、`assistant` 和 `helper` 使用同一套前缀规则。
 `thinking` 是 `effort` 的别名。已删除的命令沿用 cxp 的拒绝规则。
