@@ -16,7 +16,7 @@ func TestShutdownSlashForm(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "sharedhome", "SHUTDOWN-FORMS", harness.Options{
 		Guarantees: []string{"F-XM-4", "UX:A4", "UX:附录A/服务与运维"},
-		Title:      "`/shutdown` in the control chat sends one reply and disables Teams",
+		Title:      "`/shutdown` in the control chat is `shutdown`: one reply, the helper stops, the message is not labelled",
 		Budget:     120 * time.Second,
 		Seam:       stopSeam(),
 	})
@@ -41,7 +41,7 @@ func TestStopAndStartFromTheCLI(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "sharedhome", "STOP-START", harness.Options{
 		Guarantees: []string{"F-XM-4", "R-1", "UX:附录A/服务与运维"},
-		Title:      "pih teams stop pauses Graph traffic and pih teams start resumes the pending turn",
+		Title:      "`cxp teams stop` stops the helper with no Graph traffic until `cxp teams start`, which resumes it: the prompt sent meanwhile is answered once",
 		Budget:     150 * time.Second,
 		Seam:       stopSeam(),
 	})

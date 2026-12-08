@@ -3,6 +3,7 @@ package scenarios
 import (
 	"database/sql"
 	"fmt"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -19,20 +20,29 @@ func TestCatchUpSurvivesCrashes(t *testing.T) {
 	s := newScenario(t, "crash", "CATCHUP-CRASH", harness.Options{
 		Guarantees: []string{"R-2", "R-10", "F-MIR-4"}, Budget: 200 * time.Second,
 		Title: "two SIGKILLs during the catch-up of 40 local turns: each record once, in order, silent",
+		Golden: harness.GoldenOptions{OptionalControl: []harness.OptionalControlNotice{{
+			Pattern: catchupNoticePattern(),
+			Reason:  "a kill can leave a send outcome unknown; this scenario checks each notice separately",
+		}}},
 	})
 	modelCount(s, 0)
 	control := readyControlChat(s)
-	waitMirrorReady(s)
-	local := seedLivePiSession(s, 1, "catchup-live", "", "First live question", "First live answer")
-	work := waitMirrorAnswer(s, "First live answer")
-	path := entryStore(s)
+	path := readyMirror(s)
+	awaitLiveMirrorNotices(s, control.ID, "Probe session")
+	firstPrompt := "Live question 1 " + s.Token("Livep")
+	firstAnswer := "Live answer 1 " + s.Token("Livea")
+	local := seedLivePiSession(s, 2, "catchup-live", "", firstPrompt, firstAnswer)
+	work := waitMirrorAnswer(s, firstAnswer)
+	awaitLiveMirrorNotices(s, control.ID, firstPrompt)
 	waitOutboxSettled(s, path)
 	s.StopSUT()
 
 	const turns = 20
 	live := appendCrashTurns(s, local, "Live", turns, 2)
-	down := seedLivePiSession(s, 2, "catchup-down", "", "Down first question", "Down first answer")
-	offline := append([]string{"Down first question", "Down first answer"}, appendCrashTurns(s, down, "Down", turns-1, 2)...)
+	downPrompt := "Down question 1 " + s.Token("Downp")
+	downAnswer := "Down answer 1 " + s.Token("Downa")
+	down := seedLivePiSession(s, 3, "catchup-down", "", downPrompt, downAnswer)
+	offline := append([]string{downPrompt, downAnswer}, appendCrashTurns(s, down, "Down", turns-1, 2)...)
 	from := s.Graph.LastSeq()
 	for _, reached := range [...]int{turns / 3, (2 * turns) / 3} {
 		crashAfterCatchupPost(s, work.ID, live[2*reached-1])
@@ -42,10 +52,19 @@ func TestCatchUpSurvivesCrashes(t *testing.T) {
 	awaitMessage(s, control.ID, "New local Pi chats")
 	waitOutboxSettled(s, path)
 	pollAfter(s, work.ID)
-	checkCrashHistory(s, work.ID, append([]string{"First live question", "First live answer"}, live...))
+	checkCrashHistory(s, work.ID, append([]string{firstPrompt, firstAnswer}, live...))
 	checkCrashHistory(s, downChat.ID, offline)
 	onceEach(s, control.ID, "one summary", "New local Pi chats")
 	checkSilentCatchup(s, control.ID, from)
+}
+
+func awaitLiveMirrorNotices(s *scenario, control, prompt string) {
+	s.T.Helper()
+	topic := "Chat: 💬 " + harness.MachineLabel + " - " + prompt
+	s.Require("new-chat and finished notices for "+prompt, commandLimit, func() (bool, string) {
+		msgs := s.SUTMessagesContaining(control, topic)
+		return len(msgs) == 2, fmt.Sprint(len(msgs))
+	})
 }
 
 func appendCrashTurns(s *scenario, session localSession, name string, n, start int) []string {
@@ -108,7 +127,7 @@ func checkSilentCatchup(s *scenario, control string, from int64) {
 }
 
 func catchupNoticePattern() *regexp.Regexp {
-	return regexp.MustCompile(`^🔧 Helper: Delivery unconfirmed in s00[12] \(message reference ([0-9]+)\)\. The complete message is retained\. Later messages can continue; this message will not be resent automatically\.$`)
+	return regexp.MustCompile(`^🔧 Helper: Delivery unconfirmed in s00[23] \(message reference ([0-9]+)\)\. The complete message is retained\. Later messages can continue; this message will not be resent automatically\.$`)
 }
 
 func TestCatchupUnknownNoticePattern(t *testing.T) {
@@ -210,7 +229,9 @@ func seedCatchupSessions(s *scenario) [][]string {
 			backlog[i] = append(backlog[i], fmt.Sprintf("Backlog prompt backlog-p-%02d-%d", i, j), fmt.Sprintf("Backlog answer backlog-a-%02d-%d", i, j))
 		}
 		at := s.Opts.Now().Add(-time.Duration(i+1) * time.Minute)
-		seedLocalSession(s, i+1, s.Env.WorkDir(s.T, fmt.Sprintf("backlog%02d", i%4)), at, backlog[i]...)
+		local := seedLocalSession(s, i+1, s.Env.WorkDir(s.T, fmt.Sprintf("backlog%02d", i%4)), at, backlog[i]...)
+		last := at.Add(time.Duration(len(backlog[i])-1) * time.Second)
+		testOK(s.T, os.Chtimes(local.path, last, last))
 	}
 	return backlog
 }

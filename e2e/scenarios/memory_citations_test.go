@@ -16,10 +16,10 @@ func TestMemoryCitationsHidden(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "chats", "F-MIR-8", harness.Options{
 		Guarantees: []string{"F-MIR-8", "R-23"},
-		Title:      "citation metadata is hidden in model and terminal replies while fenced examples stay visible",
+		Title:      "<oai-mem-citation> blocks are stripped from answers, progress and mirrored TUI records; the visible text is delivered",
 		Budget:     120 * time.Second,
 	})
-	modelCount(s, 2)
+	modelCount(s, 3)
 	control := readyControlChat(s)
 	work, _ := newWorkChat(s, control, "cite")
 	tok := s.Token("cite")
@@ -31,11 +31,13 @@ func TestMemoryCitationsHidden(t *testing.T) {
 	}
 	barrier := fakemodel.NewBarrier()
 	defer barrier.Release()
-	enqueue(s, fakemodel.Text("Checking the notes from memory "+tok+"\n"+cite(canaries[1])), barrier,
-		fakemodel.Text("\n\nVisible answer for "+tok+"\n\n```xml\n<oai-mem-citation>"+example+"</oai-mem-citation>\n```\n"+cite(canaries[0])))
+	enqueue(s, fakemodel.Text("Checking the notes from memory "+tok+"\n"+cite(canaries[1])),
+		fakemodel.ToolCall{Name: "bash", Arguments: "{\"command\":\"true\"}"})
+	enqueue(s, barrier, fakemodel.Text("Visible answer for "+tok+"\n\n```xml\n<oai-mem-citation>"+example+"</oai-mem-citation>\n```\n"+cite(canaries[0])))
 	post(s, work.ID, "What did we decide last week "+tok)
 	awaitBarrier(s, barrier)
 	checkModelPrompt(s, 1, tok)
+	awaitMessage(s, work.ID, "Checking the notes from memory "+tok)
 	barrier.Release()
 	_, answered := s.WaitSUTMessage(work.ID, "Visible answer for "+tok, commandLimit)
 	s.Check("visible answer and fenced example are delivered", answered && countIn(s, work.ID, example) == 1,
@@ -44,7 +46,7 @@ func TestMemoryCitationsHidden(t *testing.T) {
 	local, prompt := s.Token("tuianswer"), s.Token("tuiprompt")
 	enqueue(s, fakemodel.Text("Local answer "+local+"\n"+cite(canaries[2])))
 	terminal.input(s, "Continue locally "+prompt+"\r")
-	checkModelPrompt(s, 2, prompt)
+	checkModelPrompt(s, 3, prompt)
 	terminal.awaitFrame(s, func(frame vtclient.Snapshot) bool {
 		return strings.Contains(strings.Join(frame.Lines, "\n"), "Local answer "+local)
 	})

@@ -43,6 +43,13 @@ func openSession(cmd *cobra.Command, args []string) error {
 }
 
 func (o *rootOptions) runTeams(cmd *cobra.Command, _ []string) error {
+	interval, err := cmd.Flags().GetDuration("interval")
+	if err != nil {
+		return err
+	}
+	if cmd.Flags().Changed("interval") && interval <= 0 {
+		return errors.New("--interval must be positive")
+	}
 	cfg, err := o.daemonConfig(cmd)
 	if err != nil {
 		return err
@@ -60,6 +67,9 @@ func (o *rootOptions) runTeams(cmd *cobra.Command, _ []string) error {
 	}
 	if desc != "" {
 		return errors.New(desc)
+	}
+	if cmd.Flags().Changed("interval") {
+		cfg.Teams.Interval = interval
 	}
 	return launchDaemon(cmd, cfg)
 }
@@ -113,6 +123,7 @@ func (o *rootOptions) daemonConfig(cmd *cobra.Command) (app.Config, error) {
 	}
 	cfg.Host, cfg.Seam, cfg.Now = host, seam, time.Now
 	cfg.TeamsPathConfig = app.TeamsPathConfig(r.configPath)
+	cfg.TeamsASRCommand = os.Getenv("PIH_TEAMS_ASR_COMMAND")
 	cfg.Version, cfg.Log = buildVersion(), cmd.ErrOrStderr()
 	cfg.OpenPi = func(ctx context.Context) (app.PiRuntime, error) {
 		closePi, err := r.openPi(ctx)
