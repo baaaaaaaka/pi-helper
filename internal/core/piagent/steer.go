@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/baaaaaaaka/pi-helper/internal/core/engine"
+	"github.com/baaaaaaaka/pi-helper/internal/hostframe"
 )
 
 func (a *Adapter) activeAttempt(convID int64) *attempt {
@@ -55,6 +56,8 @@ func (a *Adapter) Steer(ctx context.Context, req engine.TurnRequest, expected st
 	switch result.Status {
 	case "steer_expired", "wrong_target":
 		return engine.ErrSteerExpired
+	case "already_admitted":
+		return errors.New("Pi steering input is already admitted")
 	case "queued":
 		if observed.Type != "" {
 			return steeredInputResult(observed, t, expected)
@@ -67,7 +70,7 @@ func (a *Adapter) Steer(ctx context.Context, req engine.TurnRequest, expected st
 
 func awaitSteeredInput(w *wire, t target, key, expected string) error {
 	for i := 0; i < maxWireEvents; i++ {
-		ev, err := readFrame(w.conn)
+		ev, err := hostframe.Read[event](w.conn)
 		if err != nil {
 			return err
 		}

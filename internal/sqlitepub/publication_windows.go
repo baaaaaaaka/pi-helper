@@ -1,4 +1,4 @@
-package exchange
+package sqlitepub
 
 import (
 	"os"

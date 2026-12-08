@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -13,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/baaaaaaaka/pi-helper/internal/limitbuffer"
 	"github.com/baaaaaaaka/pi-helper/internal/provider"
 	"github.com/baaaaaaaka/pi-helper/internal/setup"
 	"github.com/gofrs/flock"
@@ -24,15 +24,8 @@ var piSetupScript string
 
 const maxPiOutput = 4 << 20
 
-type limitedBuffer struct {
-	bytes.Buffer
-}
-
-func (b *limitedBuffer) Write(p []byte) (int, error) {
-	if len(p) > maxPiOutput-b.Len() {
-		return 0, errors.New("Pi response exceeds output limit")
-	}
-	return b.Buffer.Write(p)
+func newPiOutput() *limitbuffer.Buffer {
+	return limitbuffer.New(maxPiOutput, "Pi response exceeds output limit")
 }
 
 func (r *cliRuntime) inventory(ctx context.Context, action string) (setup.Inventory, error) {
@@ -95,8 +88,8 @@ func (r *cliRuntime) piJSON(ctx context.Context, dest any, args ...string) (err 
 	flags = append(flags, "--input-type=module", "--eval", piSetupScript, "--", r.entry, r.agentDir)
 	cmd := exec.CommandContext(ctx, r.node, append(flags, args...)...)
 	cmd.Env = append(cmd.Environ(), env...)
-	var out, stderr limitedBuffer
-	cmd.Stdout, cmd.Stderr = &out, &stderr
+	out, stderr := newPiOutput(), newPiOutput()
+	cmd.Stdout, cmd.Stderr = out, stderr
 	if err := cmd.Run(); err != nil {
 		return errors.Join(errors.New("Pi setup: "+strings.TrimSpace(stderr.String())), err, ctx.Err())
 	}

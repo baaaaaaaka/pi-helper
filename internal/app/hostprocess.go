@@ -38,11 +38,8 @@ type managedHost struct {
 	stopping bool
 }
 
-func (h *hostPool) start(ctx context.Context, path string) (hostctl.Host, error) {
-	res, ok := ctx.Value(reservationKey{}).(*hostReservation)
-	if !ok {
-		return nil, errors.New("Pi host requires a reservation")
-	}
+func (h *hostPool) start(ctx context.Context, req hostctl.Reservation) (hostctl.Host, error) {
+	path := req.Session.Path
 	ctx, cancel := context.WithTimeout(ctx, hostStartLimit)
 	defer cancel()
 	pi, err := h.pi(ctx)
@@ -54,7 +51,7 @@ func (h *hostPool) start(ctx context.Context, path string) (hostctl.Host, error)
 		return nil, err
 	}
 	ep := piagent.Endpoint{Socket: filepath.Join(dir, "s"), Token: rand.Text()}
-	host, err := h.spawn(ctx, pi, ep, res, path, dir)
+	host, err := h.spawn(ctx, pi, ep, req, dir)
 	if err != nil {
 		return nil, err
 	}
@@ -73,8 +70,8 @@ func (h *hostPool) start(ctx context.Context, path string) (hostctl.Host, error)
 	return host, nil
 }
 
-func (h *hostPool) spawn(ctx context.Context, pi PiRuntime, ep piagent.Endpoint, res *hostReservation, path, dir string) (*managedHost, error) {
-	cwd := res.cwd
+func (h *hostPool) spawn(ctx context.Context, pi PiRuntime, ep piagent.Endpoint, req hostctl.Reservation, dir string) (*managedHost, error) {
+	path, cwd := req.Session.Path, req.Cwd
 	// V8's two idle compactions fall in the same one-second CPU window.
 	// The first recovers the bulk of the memory used during Pi startup.
 	cmd := exec.Command(pi.Node, "--memory-reducer-gc-count=1", h.cfg.HostEntry, ep.Socket, cwd, h.cfg.SessionsDir(), path, "--restore")
@@ -90,7 +87,7 @@ func (h *hostPool) spawn(ctx context.Context, pi PiRuntime, ep piagent.Endpoint,
 		}
 		cmd.Env = append(cmd.Env, env...)
 	}
-	if res.conv != 0 && h.cfg.TeamsPathConfig != "" {
+	if req.ConversationID != 0 && h.cfg.TeamsPathConfig != "" {
 		if err := teamsHostPath(ctx, h.cfg.TeamsPathConfig, cmd); err != nil {
 			return nil, errors.Join(err, os.Remove(dir))
 		}
@@ -220,14 +217,19 @@ func (h *managedHost) Attach(ctx context.Context, size attach.Size) (hostctl.Ter
 	return attach.Open(ctx, attach.Endpoint{Path: h.endpoint.Socket, Token: h.endpoint.Token}, size)
 }
 
-func (h *managedHost) Deliver(ctx context.Context, delivery hostctl.Delivery) error {
-	res, ok := ctx.Value(reservationKey{}).(*hostReservation)
-	if !ok || delivery.Mode != reserveHost {
-		return errors.New("Pi host input requires the agent adapter")
+func (h *managedHost) Deliver(context.Context, hostctl.Delivery) error {
+	return errors.New("Pi host input requires the agent adapter")
+}
+
+func (h *managedHost) Reserve(req hostctl.Reservation) (hostctl.Lease, error) {
+	if req.Session.HeaderID != "" && req.Session != h.id {
+		return nil, errors.New("Pi host opened a different session")
 	}
-	ref, err := h.acquire(res.conv)
-	res.lease = ref
-	return err
+	ref, err := h.acquire(req.ConversationID)
+	if err != nil {
+		return nil, err
+	}
+	return ref, nil
 }
 
 func (h *managedHost) Activity() hostctl.Activity {
@@ -327,7 +329,9 @@ type hostLease struct {
 	once sync.Once
 }
 
-func (l *hostLease) Endpoint() piagent.Endpoint { return l.host.endpoint }
+func (l *hostLease) Endpoint() attach.Endpoint {
+	return attach.Endpoint{Path: l.host.endpoint.Socket, Token: l.host.endpoint.Token}
+}
 
 func (l *hostLease) Release() {
 	l.once.Do(func() {

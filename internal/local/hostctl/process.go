@@ -46,7 +46,8 @@ func (c ProcessConfig) validate() error {
 
 func absolute(path string) bool { return filepath.IsAbs(path) && filepath.Clean(path) == path }
 
-func (c ProcessConfig) start(ctx context.Context, key string) (Host, error) {
+func (c ProcessConfig) start(ctx context.Context, req Reservation) (Host, error) {
+	key := req.Session.Path
 	spec, err := c.Resolve(ctx, key)
 	if err != nil {
 		return nil, err

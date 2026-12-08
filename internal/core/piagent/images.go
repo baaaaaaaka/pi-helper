@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/baaaaaaaka/pi-helper/internal/core/engine"
+	"github.com/baaaaaaaka/pi-helper/internal/hostframe"
 )
 
 const (
@@ -43,7 +44,7 @@ func delivery(req engine.TurnRequest) (request, error) {
 		q.Images = append(q.Images, image{"image", mime, base64.StdEncoding.EncodeToString(data)})
 		remaining -= len(data)
 	}
-	_, err := encodeFrame(q)
+	_, err := hostframe.Encode(q)
 	return q, err
 }
 

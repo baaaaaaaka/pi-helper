@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	agentsession "github.com/baaaaaaaka/pi-helper/internal/agent/session"
 	"github.com/baaaaaaaka/pi-helper/internal/local/attach"
 )
 
@@ -52,6 +53,17 @@ type Image struct {
 
 type Terminal = attach.Link
 
+type Reservation struct {
+	Session        agentsession.SessionID
+	Cwd            string
+	ConversationID int64
+}
+
+type Lease interface {
+	Endpoint() attach.Endpoint
+	Release()
+}
+
 // A Host owns its session write lease and replaces the previous terminal on
 // successful Attach. Activity is a cached observation, safe for concurrent reads.
 type Host interface {
@@ -78,7 +90,7 @@ type Config struct {
 	// Process launches pih-host. Start substitutes a host for tests.
 	Process *ProcessConfig
 	// Start returns a ready host. A failed start leaves no process running.
-	Start       func(context.Context, string) (Host, error)
+	Start       func(context.Context, Reservation) (Host, error)
 	ReportCrash func(Crash)
 }
 
@@ -179,7 +191,7 @@ func (c *Controller) free(s *session) {
 	c.prune(s)
 }
 
-func (c *Controller) ensure(ctx context.Context, s *session) error {
+func (c *Controller) ensure(ctx context.Context, s *session, req Reservation) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -197,7 +209,7 @@ func (c *Controller) ensure(ctx context.Context, s *session) error {
 		}
 	}
 	s.move(starting)
-	h, err := c.cfg.Start(ctx, s.key)
+	h, err := c.cfg.Start(ctx, req)
 	if err != nil {
 		s.move(stopped)
 		c.free(s)
@@ -226,17 +238,49 @@ func (c *Controller) watch(s *session, h *instance) {
 	}
 }
 
+// Acquire pins the requested host before it can be considered for reaping.
+func (c *Controller) Acquire(ctx context.Context, req Reservation) (Lease, error) {
+	s, err := c.lockHost(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	defer c.unlockHost(s)
+	s.last = c.cfg.Now()
+	host, ok := s.host.Host.(interface {
+		Reserve(Reservation) (Lease, error)
+	})
+	if !ok {
+		return nil, errors.New("host does not support leases")
+	}
+	lease, err := host.Reserve(req)
+	s.observe()
+	return lease, err
+}
+
+func (c *Controller) lockHost(ctx context.Context, req Reservation) (*session, error) {
+	s, err := c.retain(req.Session.Path)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	if err := c.ensure(ctx, s, req); err != nil {
+		c.unlockHost(s)
+		return nil, err
+	}
+	return s, nil
+}
+
+func (c *Controller) unlockHost(s *session) {
+	s.mu.Unlock()
+	c.release(s)
+}
+
 func (c *Controller) Deliver(ctx context.Context, key string, input Delivery) error {
-	s, err := c.retain(key)
+	s, err := c.lockHost(ctx, Reservation{Session: agentsession.SessionID{Path: key}})
 	if err != nil {
 		return err
 	}
-	defer c.release(s)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := c.ensure(ctx, s); err != nil {
-		return err
-	}
+	defer c.unlockHost(s)
 	s.last = c.cfg.Now()
 	err = s.host.Deliver(ctx, input)
 	s.observe()
@@ -247,16 +291,11 @@ func (c *Controller) Attach(ctx context.Context, key string, size attach.Size) (
 	if !size.Valid() {
 		return nil, fmt.Errorf("invalid terminal size: %+v", size)
 	}
-	s, err := c.retain(key)
+	s, err := c.lockHost(ctx, Reservation{Session: agentsession.SessionID{Path: key}})
 	if err != nil {
 		return nil, err
 	}
-	defer c.release(s)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := c.ensure(ctx, s); err != nil {
-		return nil, err
-	}
+	defer c.unlockHost(s)
 	endpoint, err := s.host.Attach(ctx, size)
 	if err != nil {
 		return nil, err

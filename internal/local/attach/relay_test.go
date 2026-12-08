@@ -2,13 +2,13 @@ package attach
 
 import (
 	"context"
-	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"io"
 	"net"
 	"strings"
 	"testing"
+
+	"github.com/baaaaaaaka/pi-helper/internal/hostframe"
 )
 
 type consoleProbe struct {
@@ -85,7 +85,7 @@ func exercisePeer(peer net.Conn) error {
 	if err := handshake(peer, "\x1b[>1ufirst frame"); err != nil {
 		return err
 	}
-	if err := writeFrame(peer, event{Type: "terminal_query", QueryID: 7, Data: "\x1b]11;?\x07"}); err != nil {
+	if err := hostframe.Write(peer, event{Type: "terminal_query", QueryID: 7, Data: "\x1b]11;?\x07"}); err != nil {
 		return err
 	}
 	q, err := readRequest(peer)
@@ -95,7 +95,7 @@ func exercisePeer(peer net.Conn) error {
 	if q.Type != "terminal_reply" || q.QueryID != 7 || q.Data != "\x1b]11;rgb:00/00/00\x1b\\" {
 		return errors.New("unexpected terminal reply")
 	}
-	if err := writeFrame(peer, event{Type: "frame_ready"}); err != nil {
+	if err := hostframe.Write(peer, event{Type: "frame_ready"}); err != nil {
 		return err
 	}
 	q, err = readRequest(peer)
@@ -105,7 +105,7 @@ func exercisePeer(peer net.Conn) error {
 	if q.Type != "resize" || q.Columns != 100 || q.Rows != 40 {
 		return errors.New("unexpected resize")
 	}
-	return writeFrame(peer, event{Type: "terminal_closed", Reason: Replaced})
+	return hostframe.Write(peer, event{Type: "terminal_closed", Reason: Replaced})
 }
 
 func TestSlowRelayDisconnects(t *testing.T) {
@@ -134,7 +134,7 @@ func saturatePeer(ctx context.Context, peer net.Conn, stalled <-chan struct{}) e
 	if err := handshake(peer, "stall"); err != nil {
 		return err
 	}
-	if err := writeFrame(peer, event{Type: "frame_ready"}); err != nil {
+	if err := hostframe.Write(peer, event{Type: "frame_ready"}); err != nil {
 		return err
 	}
 	select {
@@ -143,7 +143,7 @@ func saturatePeer(ctx context.Context, peer net.Conn, stalled <-chan struct{}) e
 	case <-stalled:
 	}
 	for i := 0; i < maxEvents+2; i++ {
-		if err := writeFrame(peer, event{Type: "terminal_output", Data: "more"}); err != nil {
+		if err := hostframe.Write(peer, event{Type: "terminal_output", Data: "more"}); err != nil {
 			return err
 		}
 	}
@@ -158,7 +158,7 @@ func handshake(peer net.Conn, prelude string) error {
 	if q.Type != "hello" || q.Token != "secret" {
 		return errors.New("missing host token")
 	}
-	if err := writeFrame(peer, event{Type: "response", ID: q.ID}); err != nil {
+	if err := hostframe.Write(peer, event{Type: "response", ID: q.ID}); err != nil {
 		return err
 	}
 	q, err = readRequest(peer)
@@ -168,27 +168,14 @@ func handshake(peer net.Conn, prelude string) error {
 	if q.Type != "attach" || q.Columns != 80 || q.Rows != 24 {
 		return errors.New("invalid attach")
 	}
-	if err := writeFrame(peer, event{Type: "terminal_output", Data: prelude}); err != nil {
+	if err := hostframe.Write(peer, event{Type: "terminal_output", Data: prelude}); err != nil {
 		return err
 	}
-	return writeFrame(peer, event{Type: "response", ID: q.ID})
+	return hostframe.Write(peer, event{Type: "response", ID: q.ID})
 }
 
 func readRequest(r io.Reader) (request, error) {
-	var q request
-	var header [4]byte
-	if _, err := io.ReadFull(r, header[:]); err != nil {
-		return q, err
-	}
-	n := binary.BigEndian.Uint32(header[:])
-	if n > maxFrame {
-		return q, errors.New("test request exceeds frame limit")
-	}
-	data := make([]byte, n)
-	if _, err := io.ReadFull(r, data); err != nil {
-		return q, err
-	}
-	return q, json.Unmarshal(data, &q)
+	return hostframe.Read[request](r)
 }
 
 func TestInputLargePasteAndSuspend(t *testing.T) {

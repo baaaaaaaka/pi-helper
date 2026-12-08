@@ -47,14 +47,14 @@ func (r *cliRuntime) fetchPackage(ctx context.Context, source string) (_ []byte,
 		"-c", "protocol.https.allow=always", "clone", "--depth=1", "--bare", "--", addr, dir)
 	clone.Env = append(clone.Environ(), proxyEnv(r.proxyURL)...)
 	clone.Env = append(clone.Env, "GIT_TERMINAL_PROMPT=0")
-	var details limitedBuffer
-	clone.Stderr = &details
+	details := newPiOutput()
+	clone.Stderr = details
 	if err := clone.Run(); err != nil {
 		return nil, errors.Join(fmt.Errorf("fetch provider repository: %w", err), ctx.Err())
 	}
 	show := exec.CommandContext(ctx, "git", "-C", dir, "show", "HEAD:manifest.json")
-	var output limitedBuffer
-	show.Stdout = &output
+	output := newPiOutput()
+	show.Stdout = output
 	if err := show.Run(); err != nil {
 		return nil, fmt.Errorf("read manifest.json from provider repository: %w", err)
 	}

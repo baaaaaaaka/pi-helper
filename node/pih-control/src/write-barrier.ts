@@ -283,41 +283,40 @@ function patchPathMutations(patch: ReturnType<typeof replacements>, files: Retur
         const sync = name + "Sync";
         patch.replace(fs, sync, (apply) => (...args) => withMutations(args.slice(0, paths), files, writes,
             () => apply(...args)));
-        patch.replace(fs.promises, name, (apply) => async (...args) => {
-            if (args.slice(0, paths).some(files.locate)) return fs[sync](...args);
-            return await apply(...args);
-        });
-        patch.replace(fs, name, (apply) => (...args) => {
-            if (!args.slice(0, paths).some(files.locate)) return apply(...args);
-            const callback = args.pop();
-            queueMicrotask(() => callWithCallback(callback, () => fs[sync](...args)));
-        });
+        patchPathDispatch(patch, name, (args) => args.slice(0, paths).some(files.locate));
     }
 }
 
-function callWithCallback(callback: Operation, act: () => unknown) {
-    let result: unknown;
+function patchPathDispatch(patch: ReturnType<typeof replacements>, name: string, scoped: (args: unknown[]) => unknown) {
+    const sync = name + "Sync";
+    patch.replace(fs.promises, name, (apply) => async (...args) =>
+        scoped(args) ? fs[sync](...args) : apply(...args));
+    patch.replace(fs, name, (apply) => (...args) => {
+        if (!scoped(args)) return apply(...args);
+        const callback = args.pop();
+        queueMicrotask(() => callWithCallback(callback, () => fs[sync](...args)));
+    });
+}
+
+function callWithCallback(callback: Operation, act: () => number | undefined, written?: unknown[]) {
+    let result: number | undefined;
     try {
         result = act();
     } catch (error) {
-        callback(error);
+        if (written) callback(error, 0, ...written);
+        else callback(error);
         return;
     }
-    callback(null, result);
+    if (written) callback(null, result, ...written);
+    else callback(null);
 }
 
 function patchOtherWrites(patch: ReturnType<typeof replacements>, files: ReturnType<typeof claimFiles>, writes: SessionWrites) {
     for (const name of ["writeFile", "appendFile", "copyFile"] as const) {
         const targetIndex = name === "copyFile" ? 1 : 0;
-        const scoped = (path: unknown) => typeof path === "number" ? writes.records.has(path) : files.locate(path as FilePath);
-        patch.replace(fs.promises, name, (apply) => async (...args) => {
-            if (scoped(args[targetIndex])) return fs[name + "Sync"](...args);
-            return await apply(...args);
-        });
-        patch.replace(fs, name, (apply) => (...args) => {
-            if (!scoped(args[targetIndex])) return apply(...args);
-            const callback = args.pop();
-            queueMicrotask(() => callWithCallback(callback, () => fs[name + "Sync"](...args)));
+        patchPathDispatch(patch, name, (args) => {
+            const path = args[targetIndex];
+            return typeof path === "number" ? writes.records.has(path) : files.locate(path as FilePath);
         });
     }
     patch.replace(fs.promises, "open", (open) => async (path, flag, ...args) => {
@@ -344,7 +343,8 @@ function patchDescriptors(patch: ReturnType<typeof replacements>, writes: Sessio
         patch.replace(fs, name, (apply) => (fd, ...args) => {
             if (!writes.records.has(fd)) return apply(fd, ...args);
             const callback = args.pop();
-            queueMicrotask(() => callWithCallback(callback, () => fs[sync](fd, ...args)));
+            const written = name === "write" || name === "writev" ? [args[0]] : undefined;
+            queueMicrotask(() => callWithCallback(callback, () => fs[sync](fd, ...args), written));
         });
     }
 }

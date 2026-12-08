@@ -2,22 +2,17 @@ package piagent
 
 import (
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"strconv"
 
 	"github.com/baaaaaaaka/pi-helper/internal/agent/session"
+	"github.com/baaaaaaaka/pi-helper/internal/hostframe"
 )
 
-const (
-	maxFrame      = 16 << 20
-	maxWireEvents = 1 << 20
-	frameHeader   = 4
-)
+const maxWireEvents = 1 << 20
 
 type target struct {
 	Path string `json:"path"`
@@ -37,6 +32,7 @@ type request struct {
 	Text        *string `json:"text,omitempty"`
 	Images      []image `json:"images,omitempty"`
 	Mode        string  `json:"mode,omitempty"`
+	RunID       string  `json:"runId,omitempty"`
 	ExpectedRun string  `json:"expectedRun,omitempty"`
 	Selector    string  `json:"selector,omitempty"`
 	Provider    string  `json:"provider,omitempty"`
@@ -99,15 +95,11 @@ func (w *wire) close() {
 func (w *wire) call(q request, result any, observe func(event)) error {
 	w.next++
 	q.ID = strconv.FormatUint(w.next, 10)
-	frame, err := encodeFrame(q)
-	if err != nil {
-		return err
-	}
-	if _, err := w.conn.Write(frame); err != nil {
+	if err := hostframe.Write(w.conn, q); err != nil {
 		return err
 	}
 	for i := 0; i < maxWireEvents; i++ {
-		ev, err := readFrame(w.conn)
+		ev, err := hostframe.Read[event](w.conn)
 		if err != nil {
 			return err
 		}
@@ -126,35 +118,4 @@ func (w *wire) call(q request, result any, observe func(event)) error {
 		return json.Unmarshal(ev.Result, result)
 	}
 	return errors.New("Pi host response exceeded event limit")
-}
-
-func encodeFrame(value request) ([]byte, error) {
-	body, err := json.Marshal(value)
-	if err != nil {
-		return nil, err
-	}
-	if len(body) == 0 || len(body) > maxFrame {
-		return nil, errors.New("invalid Pi host frame size")
-	}
-	frame := make([]byte, frameHeader, frameHeader+len(body))
-	binary.BigEndian.PutUint32(frame, uint32(len(body)))
-	return append(frame, body...), nil
-}
-
-func readFrame(r io.Reader) (event, error) {
-	var header [frameHeader]byte
-	if _, err := io.ReadFull(r, header[:]); err != nil {
-		return event{}, err
-	}
-	size := binary.BigEndian.Uint32(header[:])
-	if size == 0 || size > maxFrame {
-		return event{}, errors.New("invalid Pi host frame size")
-	}
-	body := make([]byte, size)
-	if _, err := io.ReadFull(r, body); err != nil {
-		return event{}, err
-	}
-	var ev event
-	err := json.Unmarshal(body, &ev)
-	return ev, err
 }

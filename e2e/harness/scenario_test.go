@@ -2,8 +2,13 @@ package harness_test
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -79,4 +84,77 @@ func TestScenarioTranscribesTheGraphRequestOverTheSeam(t *testing.T) {
 	if len(reqs) != 1 || reqs[0].Instance != "pih-fixture-1" || reqs[0].Status != 201 {
 		t.Fatalf("requests: %+v", reqs)
 	}
+}
+
+type teardownSUT struct {
+	scenarioSUT
+	stopped bool
+}
+
+func (s *teardownSUT) Running() bool { return !s.stopped }
+
+func (s *teardownSUT) Stop(context.Context) error {
+	s.stopped = true
+	return nil
+}
+
+func TestTeardownVerdictIncludesExternalChecks(t *testing.T) {
+	const child = "PIH_TEST_TEARDOWN_FIXTURE"
+	if mode := os.Getenv(child); mode != "" {
+		failTeardownCheck(t, mode)
+		return
+	}
+	for _, mode := range []string{"golden", "model"} {
+		t.Run(mode, func(t *testing.T) {
+			dir := t.TempDir()
+			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestTeardownVerdictIncludesExternalChecks$")
+			cmd.Env = append(cmd.Environ(), child+"="+mode, "E2E_REPORT_DIR="+dir)
+			output, err := cmd.CombinedOutput()
+			var exit *exec.ExitError
+			if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+				t.Fatalf("fixture exit = %v\n%s", err, output)
+			}
+			data, err := os.ReadFile(filepath.Join(dir, "TEARDOWN-FIXTURE.json"))
+			if err != nil {
+				t.Fatalf("read verdict: %v\n%s", err, output)
+			}
+			var verdict harness.Verdict
+			if err := json.Unmarshal(data, &verdict); err != nil {
+				t.Fatal(err)
+			}
+			want := map[string]string{"golden": "mismatch", "model": "match"}[mode]
+			if verdict.Pass || verdict.Golden != want {
+				t.Fatalf("verdict = %+v\n%s", verdict, output)
+			}
+		})
+	}
+}
+
+func failTeardownCheck(t *testing.T, mode string) {
+	sut := new(teardownSUT)
+	checked := false
+	harness.NewScenario(t, "TEARDOWN-FIXTURE", harness.Options{
+		NoStart:    true,
+		Now:        func() time.Time { return time.Unix(100, 0) },
+		Factory:    func(harness.SUTConfig) (harness.SUT, error) { return sut, nil },
+		Invariants: harness.Invariants{Waive: map[string]string{harness.InvIdleQuiet: "fixture runs no process"}},
+		CheckModel: func() {
+			if !sut.stopped || checked {
+				t.Fatal("model check must run once after stopping")
+			}
+			checked = true
+			if mode == "model" {
+				t.Error("model call mismatch")
+			}
+		},
+		Golden: harness.GoldenOptions{Compare: func(actual string) (string, error) {
+			if !checked || !strings.HasPrefix(actual, "# TEARDOWN-FIXTURE:") {
+				return "", errors.New("missing model check or transcript")
+			}
+			if mode == "golden" {
+				return "fixture diff", nil
+			}
+			return "", nil
+		}},
+	})
 }

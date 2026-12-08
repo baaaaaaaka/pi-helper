@@ -9,6 +9,7 @@ import (
 
 	"github.com/baaaaaaaka/pi-helper/internal/core/engine"
 	"github.com/baaaaaaaka/pi-helper/internal/core/sessionlease"
+	"github.com/baaaaaaaka/pi-helper/internal/hostframe"
 )
 
 func (a *Adapter) Run(ctx context.Context, req engine.TurnRequest, hooks engine.TurnHooks) (engine.TurnOutcome, error) {
@@ -82,10 +83,12 @@ func (a *Adapter) submit(ctx context.Context, w *wire, req engine.TurnRequest, h
 	switch {
 	case err != nil:
 		var rejected *replyError
-		if errors.As(err, &rejected) && !strings.Contains(rejected.message, "already admitted") {
+		if errors.As(err, &rejected) {
 			return notStarted(ctx, err)
 		}
 		return uncertain(ctx, r.runID(), err)
+	case result.Status == "already_admitted":
+		return uncertain(ctx, r.runID(), errors.New("Pi input is already admitted"))
 	case result.Status == "wrong_target":
 		return notStarted(ctx, errors.New("Pi host session changed before admission"))
 	case result.Status != "queued":
@@ -123,7 +126,7 @@ func cancelledBeforeStart() engine.TurnOutcome {
 
 func (a *Adapter) awaitRun(ctx context.Context, w *wire, r *attempt, hooks engine.TurnHooks) (engine.TurnOutcome, error) {
 	for i := 0; i < maxWireEvents; i++ {
-		ev, err := readFrame(w.conn)
+		ev, err := hostframe.Read[event](w.conn)
 		if err != nil {
 			if r.cancelWait.Err() != nil && ctx.Err() == nil {
 				return cancelledBeforeStart(), nil

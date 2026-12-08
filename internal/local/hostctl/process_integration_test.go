@@ -17,6 +17,7 @@ import (
 
 	"github.com/baaaaaaaka/pi-helper/e2e/fakemodel"
 	"github.com/baaaaaaaka/pi-helper/e2e/vtclient"
+	"github.com/baaaaaaaka/pi-helper/internal/hostframe"
 	"github.com/baaaaaaaka/pi-helper/internal/local/attach"
 )
 
@@ -189,7 +190,7 @@ func TestProcessSurvivesUnixConnectionReset(t *testing.T) {
 	client := controlClient{conn: conn}
 	var info struct{ Target target }
 	must(t, client.call(controlRequest{Type: "hello", Token: host.endpoint.Token}, &info))
-	must(t, writeControl(conn, controlRequest{Type: "idle_check", ID: "unread"}))
+	must(t, hostframe.Write(conn, controlRequest{Type: "idle_check", ID: "unread"}))
 	raw, err := conn.SyscallConn()
 	must(t, err)
 	// Closing an AF_UNIX stream with unread peer data sends ECONNRESET on Linux.

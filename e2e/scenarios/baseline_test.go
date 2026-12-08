@@ -1,7 +1,6 @@
 package scenarios
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"fmt"
@@ -16,6 +15,7 @@ import (
 	"time"
 
 	"github.com/baaaaaaaka/pi-helper/e2e/diff"
+	"github.com/baaaaaaaka/pi-helper/internal/limitbuffer"
 )
 
 const (
@@ -120,21 +120,12 @@ func goldenPath(family, id string) string {
 	return scenarioPrefix + family + "/testdata/" + id + ".golden"
 }
 
-type boundedGolden struct{ bytes.Buffer }
-
-func (b *boundedGolden) Write(p []byte) (int, error) {
-	if len(p) > diff.MaxGoldenBytes-b.Len() {
-		return 0, fmt.Errorf("frozen golden exceeds %d bytes", diff.MaxGoldenBytes)
-	}
-	return b.Buffer.Write(p)
-}
-
 func sourceGolden(repo, path string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), gitLimit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", "-C", repo, "show", "origin/main:"+path)
-	var out boundedGolden
-	cmd.Stdout, cmd.Stderr = &out, os.Stderr
+	out := limitbuffer.New(diff.MaxGoldenBytes, fmt.Sprintf("frozen golden exceeds %d bytes", diff.MaxGoldenBytes))
+	cmd.Stdout, cmd.Stderr = out, os.Stderr
 	if err := cmd.Run(); err != nil {
 		return nil, fmt.Errorf("read %s from cxp origin/main: %w", path, err)
 	}
@@ -165,42 +156,33 @@ func TestFrozenApprovalLines(t *testing.T) {
 	t.Logf("verified %d approved line edits against %d frozen files", len(rules), len(scenarios))
 }
 
-func compareTranscript(t *testing.T, family, id, actual string) {
+func compareTranscript(t *testing.T, family, id, actual string) (string, error) {
 	t.Helper()
 	repo := os.Getenv(baselineEnv)
 	if !filepath.IsAbs(repo) {
-		t.Fatalf("%s must name the local cxp repository inside the container", baselineEnv)
+		return "", fmt.Errorf("%s must name the local cxp repository inside the container", baselineEnv)
 	}
 	m := readManifest(t)
 	path := goldenPath(family, id)
 	if _, ok := m[path]; !ok {
-		t.Fatalf("%s has no frozen golden in MANIFEST", path)
+		return "", fmt.Errorf("%s has no frozen golden in MANIFEST", path)
 	}
 	base, err := sourceGolden(repo, path)
-	testOK(t, err)
-	report, err := compareApproved(m, path, base, []byte(actual), readApprovals(t, m))
-	testOK(t, err)
-	if report != "" {
-		t.Errorf("GOLDEN %s: unapproved transcript difference\n%s", id, report)
+	if err != nil {
+		return "", err
 	}
+	return compareApproved(m, path, base, []byte(actual), readApprovals(t, m))
 }
 
 func compareApproved(m diff.Manifest, path string, base, actual []byte, rules []approval) (string, error) {
-	report, err := m.Compare(path, "pih/"+path, base, actual)
-	if err != nil {
+	if err := m.Verify(path, base); err != nil {
 		return "", err
 	}
 	adjusted, err := applyApprovals(path, string(base), rules)
 	if err != nil {
 		return "", err
 	}
-	if adjusted == string(base) {
-		return report, nil
-	}
-	// Compare has already authenticated the unmodified bytes against MANIFEST.
-	expected := []byte(adjusted)
-	derived := diff.Manifest{path: sha256.Sum256(expected)}
-	return derived.Compare(path, "pih/"+path, expected, actual)
+	return diff.CompareGoldens(path, "pih/"+path, []byte(adjusted), actual)
 }
 
 func applyApprovals(path, base string, rules []approval) (string, error) {

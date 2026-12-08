@@ -12,7 +12,6 @@ import (
 
 const maxProcessMetadata = 1 << 20
 const processObservationInterval = 100 * time.Millisecond
-const processExitWindow = 5 * time.Second
 const maxProcEntries = 65_536
 
 func procEntries() ([]os.DirEntry, error) {
@@ -93,46 +92,5 @@ func (s *Scenario) waitScenarioProcesses(d time.Duration) []string {
 func (s *Scenario) killScenarioProcesses() {
 	for pid := range s.scenarioProcesses() {
 		killPID(pid)
-	}
-}
-
-// RunAndCheckLeaks runs the tests of a scenario package and then fails the
-// package if any process started from the built binaries is still alive.
-func RunAndCheckLeaks(m interface{ Run() int }, binary string) int {
-	code := m.Run()
-	if binary == "" {
-		return code
-	}
-	deadline := time.Now().Add(processExitWindow)
-	for {
-		var left []string
-		ents, err := procEntries()
-		if err != nil {
-			if os.IsNotExist(err) {
-				return code
-			}
-			fmt.Fprintln(os.Stderr, err)
-			return max(1, code)
-		}
-		for _, e := range ents {
-			if _, err := strconv.Atoi(e.Name()); err != nil {
-				continue
-			}
-			cmd, err := readLimitedFile(filepath.Join("/proc", e.Name(), "cmdline"), maxProcessMetadata)
-			if err == nil && strings.HasPrefix(string(cmd), binary+"\x00") {
-				left = append(left, e.Name()+": "+strings.ReplaceAll(string(cmd), "\x00", " "))
-			}
-		}
-		if len(left) == 0 {
-			return code
-		}
-		if time.Now().After(deadline) {
-			fmt.Fprintf(os.Stderr, "INVARIANT %s violated: processes left after the package's scenarios:\n  %s\n", InvNoLeakedProcess, strings.Join(left, "\n  "))
-			if code == 0 {
-				code = 1
-			}
-			return code
-		}
-		<-time.After(processObservationInterval)
 	}
 }

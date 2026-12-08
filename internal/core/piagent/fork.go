@@ -48,7 +48,7 @@ func (a *Adapter) Fork(ctx context.Context, _ int64, threadID, lastTurnID, cwd s
 }
 
 func (a *Adapter) forkSnapshot(ctx context.Context, parent session.SessionID, runID, cwd string) (ForkSnapshot, error) {
-	hostLeaf, live, err := a.liveForkPoint(ctx, parent)
+	hostLeaf, live, err := a.liveForkPoint(ctx, parent, runID)
 	if err != nil {
 		return ForkSnapshot{}, err
 	}
@@ -57,7 +57,7 @@ func (a *Adapter) forkSnapshot(ctx context.Context, parent session.SessionID, ru
 		return ForkSnapshot{}, err
 	}
 	leaf := hostLeaf
-	if runID != "" || !live {
+	if !live {
 		leaf, err = tree.ForkPoint(runID)
 	}
 	if err != nil {
@@ -70,7 +70,7 @@ func (a *Adapter) forkSnapshot(ctx context.Context, parent session.SessionID, ru
 	return ForkSnapshot{Parent: parent, Cwd: cwd, Entries: entries}, err
 }
 
-func (a *Adapter) liveForkPoint(ctx context.Context, parent session.SessionID) (string, bool, error) {
+func (a *Adapter) liveForkPoint(ctx context.Context, parent session.SessionID, runID string) (string, bool, error) {
 	lease, ok, err := a.cfg.Hosts.Find(ctx, parent)
 	if err != nil || !ok {
 		return "", ok, err
@@ -88,7 +88,7 @@ func (a *Adapter) liveForkPoint(ctx context.Context, parent session.SessionID) (
 		EntryID string
 		Target  target
 	}
-	err = w.call(request{Type: "fork_point", Target: &t}, &result, nil)
+	err = w.call(request{Type: "fork_point", Target: &t, RunID: runID}, &result, nil)
 	if err == nil && result.Target != t {
 		err = errors.New("Pi host changed the fork parent")
 	}

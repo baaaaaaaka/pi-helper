@@ -4,13 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/baaaaaaaka/pi-helper/internal/agent/session"
 	"github.com/baaaaaaaka/pi-helper/internal/core/lease"
+	"github.com/baaaaaaaka/pi-helper/internal/core/piagent"
 	"github.com/baaaaaaaka/pi-helper/internal/core/sessionlease"
 	"github.com/baaaaaaaka/pi-helper/internal/local/hostctl"
 )
@@ -22,7 +25,7 @@ func TestTerminalReportsRemoteOwnerAfterHostExit(t *testing.T) {
 	var err error
 	h.ctl, err = hostctl.New(hostctl.Config{
 		MaxHosts: 1, MemoryBudget: 1, PeakRSS: 1, Now: now,
-		Start: func(context.Context, string) (hostctl.Host, error) {
+		Start: func(context.Context, hostctl.Reservation) (hostctl.Host, error) {
 			return nil, hostctl.ErrHostExited
 		},
 		ReportCrash: func(hostctl.Crash) { t.Error("unexpected crash report") },
@@ -60,5 +63,49 @@ func TestTerminalReportsRemoteOwnerAfterHostExit(t *testing.T) {
 	}
 	if _, err := h.terminal(t.Context(), path); !errors.Is(err, hostctl.ErrHostExited) {
 		t.Errorf("terminal error after lease release = %v, want host exit", err)
+	}
+}
+
+func TestAcquirePinsHostAndPassesReservation(t *testing.T) {
+	clock := time.Unix(100, 0)
+	now := func() time.Time { return clock }
+	id := session.SessionID{Path: "/fixture/session.jsonl", HeaderID: "session-id"}
+	pool := &hostPool{turns: make(map[int64]*managedHost)}
+	host := &managedHost{pool: pool, id: id, done: make(chan struct{}), endpoint: piagent.Endpoint{Socket: "/fixture/socket"}}
+	crashes := make(chan hostctl.Crash, 1)
+	ctl, err := hostctl.New(hostctl.Config{
+		MaxHosts: 1, MemoryBudget: 1, PeakRSS: 1, Now: now,
+		Start: func(_ context.Context, req hostctl.Reservation) (hostctl.Host, error) {
+			if req != (hostctl.Reservation{Session: id, Cwd: "/fixture", ConversationID: 7}) {
+				return nil, fmt.Errorf("start reservation = %+v", req)
+			}
+			return host, nil
+		},
+		ReportCrash: func(crash hostctl.Crash) { crashes <- crash },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := hostctl.Reservation{Session: id, Cwd: "/fixture", ConversationID: 7}
+	lease, err := ctl.Acquire(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { close(host.done); <-crashes })
+	defer lease.Release()
+	if lease.Endpoint().Path != host.endpoint.Socket || pool.turns[7] != host || host.pins != 1 {
+		t.Fatalf("lease = %+v, pins = %d, turn host = %v", lease.Endpoint(), host.pins, pool.turns[7])
+	}
+	clock = clock.Add(hostctl.IdleTimeout)
+	if n, err := ctl.Reap(t.Context()); n != 0 || err != nil {
+		t.Fatalf("reap pinned host = %d, %v", n, err)
+	}
+	req.Session.HeaderID = "different-id"
+	if other, err := ctl.Acquire(t.Context(), req); other != nil || err == nil {
+		t.Fatalf("wrong-session acquire = %v, %v", other, err)
+	}
+	lease.Release()
+	if host.pins != 0 || pool.turns[7] != nil {
+		t.Fatalf("pins = %d, turn host = %v after release", host.pins, pool.turns[7])
 	}
 }

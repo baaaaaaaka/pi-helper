@@ -50,14 +50,11 @@ func newScenario(t *testing.T, family, id string, opts harness.Options) *scenari
 	t.Cleanup(func() { testOK(t, os.RemoveAll(root)) })
 	opts.Factory = daemonFactory(root, opts.Binary)
 	s := &scenario{}
-	t.Cleanup(func() { checkModelRequests(t, opts.Model, s.expectedCalls) })
+	opts.CheckModel = func() { checkModelRequests(t, opts.Model, s.expectedCalls) }
 	if opts.Golden.Skip == "" {
-		opts.Golden.Skip = "M25 compares against the SHA-256 verified cxp baseline"
-		t.Cleanup(func() {
-			if s.Scenario != nil {
-				compareTranscript(t, family, id, s.GoldenTranscript())
-			}
-		})
+		opts.Golden.Compare = func(actual string) (string, error) {
+			return compareTranscript(t, family, id, actual)
+		}
 	}
 	start, workflow := !opts.NoStart, opts.WorkflowWebhook
 	opts.NoStart, opts.WorkflowWebhook = true, false
