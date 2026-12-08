@@ -113,6 +113,59 @@ func TestStatusSnapshotRateAndPrecedence(t *testing.T) {
 	}
 }
 
+func TestFirstFrameUsesReadyStatusAndNeverWaitsForStatus(t *testing.T) {
+	for _, mode := range []string{"ready", "pending"} {
+		t.Run(mode, func(t *testing.T) {
+			testFirstFrameStatus(t, mode)
+		})
+	}
+}
+
+func testFirstFrameStatus(t *testing.T, mode string) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	screen := tcell.NewSimulationScreen("UTF-8")
+	title := history.Session{SessionID: "daily", FilePath: "/work/daily.jsonl", FirstPrompt: "Q4 active title"}
+	finished := errors.New("first frame shown")
+	opts := Options{
+		Screen: screen, Monochrome: true, DefaultCwd: "/work",
+		InitialProjects: []history.Project{{Path: "/work", Sessions: []history.Session{title}}},
+		LoadProjects:    func(context.Context) ([]history.Project, error) { return nil, nil },
+		LoadStatus: func(ctx context.Context) (StatusSnapshots, error) {
+			if mode == "pending" {
+				<-ctx.Done()
+			}
+			return StatusSnapshots{Local: map[session.SessionID]SessionActivity{
+				title.Identity(): {Running: true, StartedByTeams: true},
+			}}, nil
+		},
+		OnReady: func() error {
+			found := false
+			width, height := screen.Size()
+			for y := 0; y < height && width > 0; y++ {
+				line := readScreenLine(screen, y)
+				if strings.Contains(line, "Q4 active title") {
+					found = true
+					if marked := strings.Contains(line, "T    Q4 active title"); marked != (mode == "ready") {
+						t.Errorf("first frame for %s status: %q", mode, line)
+					}
+				}
+			}
+			if !found {
+				t.Error("first frame did not contain the cached session")
+			}
+			return finished
+		},
+	}
+	status := startStatus(ctx, opts)
+	if mode == "ready" {
+		<-status.changed
+	}
+	if _, err := selectSession(ctx, opts, status); !errors.Is(err, finished) {
+		t.Fatalf("first frame: %v", err)
+	}
+}
+
 func TestAttachChecksSelectedPiIdentity(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "daily.jsonl")

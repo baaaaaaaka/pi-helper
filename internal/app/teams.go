@@ -65,10 +65,14 @@ func ResolveTeams(stateRoot, machine string) (*TeamsConfig, error) {
 	if err != nil {
 		return nil, err
 	}
-	profile := chteams.AuthProfile()
-	domain := fmt.Sprintf("%x", sha256.Sum256([]byte(strings.ToLower(full.TenantID)+"\x00"+profile)))
-	return &TeamsConfig{Full: full, Read: read, Domain: domain, Machine: machine,
-		Anchor: filepath.Join(stateRoot, "teams", domain, "core.sqlite")}, nil
+	cfg := teamsScope(stateRoot, full.TenantID, chteams.AuthProfile())
+	cfg.Full, cfg.Read, cfg.Machine = full, read, machine
+	return &cfg, nil
+}
+
+func teamsScope(stateRoot, tenant, profile string) TeamsConfig {
+	domain := fmt.Sprintf("%x", sha256.Sum256([]byte(strings.ToLower(tenant)+"\x00"+profile)))
+	return TeamsConfig{Domain: domain, Anchor: filepath.Join(stateRoot, "teams", domain, "core.sqlite")}
 }
 
 func (c *TeamsConfig) SnapshotPath() string {
@@ -345,7 +349,7 @@ func (r teamsRuntime) publishTeamsStatus(ctx context.Context, st *store.Store, g
 	}}
 	ticker := time.NewTicker(snapshotInterval)
 	defer ticker.Stop()
-	var cached Status
+	var cached teamsStatusCache
 	for ctx.Err() == nil {
 		started := r.log.tickStart("teams-status")
 		now := r.now()
@@ -356,6 +360,14 @@ func (r teamsRuntime) publishTeamsStatus(ctx context.Context, st *store.Store, g
 			r.log.failure("Teams snapshot query")
 		} else if err := p.publish(now, status); err != nil {
 			r.log.failure("Teams snapshot publication")
+		}
+		if err := cached.bindings.publish(ctx, st, gen, now, func(s historyBindingsSnapshot) error {
+			if err := r.checkSnapshotOwner(gen); err != nil {
+				return err
+			}
+			return writeHistoryBindings(r.cfg.historyBindingsPath(), s)
+		}); err != nil && ctx.Err() == nil {
+			r.log.failure("Teams history bindings")
 		}
 		r.log.tickEnd("teams-status", &started)
 		select {
@@ -380,20 +392,26 @@ func (r teamsRuntime) checkSnapshotOwner(gen int64) error {
 	return nil
 }
 
-func (r teamsRuntime) cachedTeamsStatus(st *store.Store, cached *Status, gen int64, now time.Time) (Status, error) {
+type teamsStatusCache struct {
+	status   Status
+	bindings historyBindingsPublisher
+}
+
+func (r teamsRuntime) cachedTeamsStatus(st *store.Store, cached *teamsStatusCache, gen int64, now time.Time) (Status, error) {
 	select {
 	case <-st.Changes():
-		*cached = Status{}
+		cached.status = Status{}
+		cached.bindings.dirty = true
 	default:
 	}
-	if cached.Mode == "" {
+	if cached.status.Mode == "" {
 		status, err := r.teamsStatus(st, gen, now)
 		if err != nil {
 			return Status{}, err
 		}
-		*cached = status
+		cached.status = status
 	}
-	status := *cached
+	status := cached.status
 	if !now.Before(status.ReadGateUntil) {
 		status.ReadGateUntil = time.Time{}
 	}

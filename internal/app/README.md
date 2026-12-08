@@ -12,6 +12,8 @@ local daemon. `pih history open <session-id>` uses the same entry point.
   reference until the terminal disconnects.
 - `ReadSnapshot` reads the local or Teams JSON snapshot.
   `pih teams status` uses the Teams lease to judge the owner snapshot.
+- `HistoryStatusReader` reads live activity through the authenticated local socket
+  and durable Teams links from the selected profile's owner snapshot.
 
 ## Invariants
 
@@ -45,8 +47,8 @@ local daemon. `pih history open <session-id>` uses the same entry point.
 - On Unix, send `SIGUSR1` to the daemon to write a goroutine dump to
   `goroutines.txt` in the private runtime directory. The daemon keeps running.
 
-The Teams snapshot checks the lease generation with a read-only lookup.
-Filesystem wait during publication does not hold the lease holder's I/O lock.
+The Teams publisher checks the lease generation without holding the lease I/O lock.
+The history query reads activity without starting or pinning a Pi host.
 
 ## Tests
 

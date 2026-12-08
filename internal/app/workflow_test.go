@@ -93,7 +93,7 @@ func TestTeamsStatusCacheRefreshesAndExpires(t *testing.T) {
 	notifier, workflow := workflowFixture(t)
 	st := notifier.st
 	r := teamsRuntime{cfg: &TeamsConfig{Domain: "test"}}
-	var cached Status
+	var cached teamsStatusCache
 	now := time.Unix(1000, 0).UTC()
 	expiry := now.Add(time.Minute)
 	if err := st.Update(func(tx *store.Tx) error {
@@ -106,14 +106,14 @@ func TestTeamsStatusCacheRefreshesAndExpires(t *testing.T) {
 		t.Fatalf("first Teams status: %+v, %v", status, err)
 	}
 	status, err = r.cachedTeamsStatus(st, &cached, 1, expiry)
-	if err != nil || !status.ReadGateUntil.IsZero() || cached.ReadGateUntil != expiry {
+	if err != nil || !status.ReadGateUntil.IsZero() || cached.status.ReadGateUntil != expiry {
 		t.Fatalf("expired gate: %+v, %v", status, err)
 	}
 	if err := writeWorkflow(st, workflow); err != nil {
 		t.Fatal(err)
 	}
 	status, err = r.cachedTeamsStatus(st, &cached, 1, expiry)
-	if err != nil || status.Workflow != workflow || !cached.ReadGateUntil.IsZero() {
+	if err != nil || status.Workflow != workflow || !cached.status.ReadGateUntil.IsZero() {
 		t.Fatalf("Teams status after commit: %+v, %v", status, err)
 	}
 }

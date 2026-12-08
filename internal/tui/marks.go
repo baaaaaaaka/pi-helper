@@ -22,6 +22,7 @@ const (
 
 type SessionActivity struct {
 	Running, WaitingForAnswer bool
+	StartedByTeams            bool
 }
 
 // LoadStatus supplies the local and Teams snapshots as one observation.
@@ -37,9 +38,12 @@ type statusResult struct {
 func mergeStatus(v StatusSnapshots) map[session.SessionID]Mark {
 	marks := make(map[session.SessionID]Mark, len(v.Local)+len(v.Teams))
 	for id, state := range v.Local {
-		if state.WaitingForAnswer {
+		switch {
+		case state.WaitingForAnswer:
 			marks[id] = WaitingForAnswer
-		} else if state.Running {
+		case state.Running && state.StartedByTeams:
+			marks[id] = TeamsRunning
+		case state.Running:
 			marks[id] = LocalRunning
 		}
 	}
@@ -56,37 +60,46 @@ func mergeStatus(v StatusSnapshots) map[session.SessionID]Mark {
 	return marks
 }
 
-func startStatusWorker(ctx context.Context, done <-chan struct{}, screen tcell.Screen, opts Options) *latestWorker[struct{}, statusResult] {
+type statusWorker struct {
+	*latestWorker[struct{}, statusResult]
+	changed chan struct{}
+	started time.Time
+}
+
+func startStatus(ctx context.Context, opts Options) *statusWorker {
 	if opts.LoadStatus == nil {
 		return nil
 	}
-	wake := func(ctx context.Context) {
-		postUIEvent(ctx, done, screen, &uiEvent{kind: "status"})
+	changed := make(chan struct{}, 1)
+	wake := func(context.Context) {
+		select {
+		case changed <- struct{}{}:
+		default:
+		}
 	}
 	worker := newLatestWorker(ctx, wake, func(ctx context.Context, _ struct{}) statusResult {
 		v, err := opts.LoadStatus(ctx)
 		return statusResult{marks: mergeStatus(v), err: err}
 	})
-	go tickStatus(ctx, done, screen)
-	return worker
+	started := opts.now()
+	worker.submit(struct{}{})
+	return &statusWorker{latestWorker: worker, changed: changed, started: started}
 }
 
-func tickStatus(ctx context.Context, done <-chan struct{}, screen tcell.Screen) {
+func (s *selector) watchStatus(ctx context.Context, changed <-chan struct{}) {
 	timer := time.NewTicker(statusInterval)
 	defer timer.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-s.done:
+			return
+		case <-changed:
+			postUIEvent(ctx, s.done, s.screen, &uiEvent{kind: "status"})
 		case <-timer.C:
-			postUIEvent(ctx, done, screen, &uiEvent{kind: "status-tick"})
+			postUIEvent(ctx, s.done, s.screen, &uiEvent{kind: "status-tick"})
 		}
-	}
-}
-
-func (s *uiState) requestStatus(w *latestWorker[struct{}, statusResult]) {
-	if s.now != nil {
-		s.requestStatusAt(w, s.now())
 	}
 }
 
@@ -111,13 +124,10 @@ func (s *uiState) applyStatus(opts Options, w *latestWorker[struct{}, statusResu
 		return
 	}
 	s.statusPending = false
-	if result.err != nil {
-		if opts.Report != nil {
-			opts.Report(result.err)
-		}
-		return
-	}
 	s.marks = result.marks
+	if result.err != nil && opts.Report != nil {
+		opts.Report(result.err)
+	}
 }
 
 func (i sessionItem) identity() session.SessionID {
@@ -195,7 +205,7 @@ func markHelpLines(width int, ascii bool) []string {
 		return buildWrappedLines([]string{
 			"T  Running from Teams",
 			"R  Running locally or in the background",
-			"?  Waiting for an answer",
+			"?  Waiting for an answer or a dialog response",
 			"I  Linked to Teams, idle",
 			"? to close",
 		}, width)
@@ -203,7 +213,7 @@ func markHelpLines(width int, ascii bool) []string {
 	return buildWrappedLines([]string{
 		"T / green ●  Running from Teams",
 		"R / blue ●  Running locally or in the background",
-		"? / yellow ●  Waiting for an answer",
+		"? / yellow ●  Waiting for an answer or a dialog response",
 		"I / gray ○  Linked to Teams, idle",
 		"? to close",
 	}, width)

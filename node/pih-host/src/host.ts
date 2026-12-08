@@ -283,7 +283,9 @@ class HostedSession {
     async command(request: Command, client: TerminalClient, signal?: AbortSignal): Promise<unknown> {
         if (this.closePromise) throw new Error("Host is closing");
         const { runtime, submissions, activity, redraw } = this.parts;
-        if (request.type === "idle_check") return this.idleCheck();
+        if (request.type === "idle_check") {
+            return { ...this.idleCheck(), target: this.target, runSource: this.parts.submissions.runSource };
+        }
         if (request.type === "save_and_stop") return this.saveAndStop(request.token);
         if (request.type !== "fork_point") activity.touch();
         switch (request.type) {

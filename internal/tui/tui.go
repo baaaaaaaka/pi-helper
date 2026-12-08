@@ -309,6 +309,12 @@ type selector struct {
 }
 
 func SelectSession(parent context.Context, opts Options) (*Selection, error) {
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	return selectSession(ctx, opts, startStatus(ctx, opts))
+}
+
+func selectSession(parent context.Context, opts Options, status *statusWorker) (*Selection, error) {
 	if opts.LoadProjects == nil {
 		return nil, errors.New("LoadProjects is required")
 	}
@@ -327,6 +333,12 @@ func SelectSession(parent context.Context, opts Options) (*Selection, error) {
 			s.stopLoading()
 		}
 	}()
+	if status != nil {
+		s.statuses = status.latestWorker
+		s.state.statusRequestedAt = status.started
+		s.state.statusPending = true
+		s.state.applyStatus(opts, s.statuses)
+	}
 	if err := draw(screen, s.state, opts, s.previews); err != nil {
 		return nil, err
 	}
@@ -337,6 +349,9 @@ func SelectSession(parent context.Context, opts Options) (*Selection, error) {
 		}
 	}
 	s.start(ctx)
+	if status != nil {
+		go s.watchStatus(ctx, status.changed)
+	}
 	return s.loop(ctx)
 }
 
@@ -389,8 +404,6 @@ func (s *selector) start(ctx context.Context) {
 	if s.opts.RefreshInterval > 0 {
 		go s.tick(ctx, s.opts.RefreshInterval, "refresh")
 	}
-	s.statuses = startStatusWorker(ctx, s.done, s.screen, s.opts)
-	s.state.requestStatus(s.statuses)
 	go func() {
 		select {
 		case <-s.done:

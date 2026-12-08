@@ -78,6 +78,30 @@ func loadNativeAuthConfig(path, profile string) (authFile, error) {
 	return file, tx.Commit()
 }
 
+// ReadConfiguredTenant resolves the full credential's tenant without opening token stores.
+func ReadConfiguredTenant(profile string) (_ string, err error) {
+	if tenant := first(os.Getenv("PIH_TEAMS_FULL_TENANT_ID"), os.Getenv("PIH_TEAMS_TENANT_ID")); tenant != "" {
+		return tenant, nil
+	}
+	path, err := AuthConfigPath()
+	if err != nil {
+		return "", err
+	}
+	db, err := sqlitestate.Open(path, true)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	defer func() { err = errors.Join(err, db.Close()) }()
+	var tenant string
+	err = db.QueryRow(`SELECT COALESCE(
+ (SELECT NULLIF(TRIM(tenant_id),'') FROM auth_profiles WHERE profile=?),
+ (SELECT NULLIF(TRIM(tenant_id),'') FROM auth_profiles WHERE profile=''), '')`, profile).Scan(&tenant)
+	return tenant, err
+}
+
 // UpdateAuthConfig updates only supported defaults; profile-specific rows and
 // the other credential kinds stay untouched in the same business transaction.
 func UpdateAuthConfig(path string, set map[string]string) error {

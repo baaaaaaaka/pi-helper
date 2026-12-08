@@ -8,7 +8,7 @@ import type { Delivery, HostEvent, SessionTarget } from "../../pih-host/src/prot
 type Message = Parameters<SessionManager["appendMessage"]>[0];
 type Disposition = "started" | "queued" | "handled";
 type Submit = { inputId: string; source: "teams" | "tui" | "unknown"; text: string };
-type ActiveRun = { runId: string; text?: string; target: SessionTarget; retryCancelled?: true;
+type ActiveRun = { runId: string; source: Submit["source"]; text?: string; target: SessionTarget; retryCancelled?: true;
     last?: { entryId: string; stop: string; text: string } };
 type Report = (event: HostEvent) => void;
 
@@ -89,7 +89,7 @@ export class Submissions {
     private started(target: SessionTarget, input: Submit | undefined) {
         if (this.run && sameTarget(this.run.target, target)) return;
         const runId = input?.inputId ?? this.newId();
-        this.run = { runId, text: input?.text, target };
+        this.run = { runId, source: input?.source ?? "unknown", text: input?.text, target };
         this.report({ type: "run_start", target, runId });
     }
 
@@ -333,6 +333,9 @@ export class Submissions {
     }
 
     get target() { return this.current?.target; }
+    get runSource() {
+        return this.run && this.current && sameTarget(this.run.target, this.current.target) ? this.run.source : undefined;
+    }
 
     get busy() {
         const session = this.current?.session;
