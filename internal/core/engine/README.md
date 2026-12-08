@@ -54,7 +54,7 @@ go test -race -count=3 -timeout=30m ./internal/core/engine/...
 go test -run '^$' -bench 'BenchmarkHotMirrorNotDue|BenchmarkPi|BenchmarkQuietBindingsDispatch' -benchmem ./internal/core/engine/...
 ./scripts/check.sh
 ```
-Engine tests use local fixtures, a fake channel, a fake agent and the Go test
-deadline. Mirror notification and TUI drain tests pace chats at the fixture tick.
-See [the scenario README](../../../e2e/scenarios/README.md) for offline
-container tests.
+Engine tests use local fixtures, a fake channel and a fake agent.
+The expired-steer and failed-shutdown tests use virtual time and require delivery before the maintenance fallback. Other waits use the Go test deadline.
+Mirror notification and TUI drain tests pace chats at the fixture tick.
+See [the scenario README](../../../e2e/scenarios/README.md) for offline container tests.

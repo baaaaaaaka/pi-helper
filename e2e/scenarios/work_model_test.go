@@ -69,7 +69,11 @@ func checkModelFork(s *scenario, control, work, dir, originalID string) {
 	s.Check("fork uses the same directory, a new session, and the selected model",
 		ok && strings.Contains(harness.NormalizeSpace(ready.PlainText()), dir) && strings.Contains(ready.PlainText(), "fake/quick") && id != "" && id != originalID,
 		"same directory, new session, fake/quick", fmt.Sprintf("session %q: %s", id, ready.PlainText()))
-	pollAfter(s, fork.ID)
+	// A fork can finish its first read before posting the ready anchor.
+	// Once idle, it relies on activity scans for new messages.
+	if _, ok := s.WaitPolled(fork.ID, seq, commandLimit); !ok {
+		s.T.FailNow()
+	}
 	askWork(s, control, fork.ID, "infork")
 	checkModelProfile(s, 4, "quick", "low")
 }

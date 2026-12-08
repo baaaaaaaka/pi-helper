@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/baaaaaaaka/pi-helper/internal/core/store"
@@ -102,10 +103,14 @@ func TestOrdinaryInputSteersWithoutAnotherTurnSlot(t *testing.T) {
 }
 
 func TestExpiredSteerBecomesNewTurnWithoutReplay(t *testing.T) {
+	synctest.Test(t, testExpiredSteerBecomesNewTurnWithoutReplay)
+}
+
+func testExpiredSteerBecomesNewTurnWithoutReplay(t *testing.T) {
 	a := &steerAgent{fakeAgent: newAgent(), reject: true}
 	release := make(chan struct{})
 	a.block["first work"] = release
-	r := newRig(t, func(c *Config) { c.Agent = a; c.Turns = 1 })
+	r := newVirtualRig(t, func(c *Config) { c.Agent = a; c.Turns = 1 })
 	r.ag = a.fakeAgent
 	work := r.newWork(t.TempDir())
 	r.ch.PostUser(work, "first work")
