@@ -11,6 +11,6 @@
 ## W0 待办（owner）
 - [x] M00（check.sh、lintlimits、archtest；testseam 待 M20）：Makefile / scripts/check.sh（gofmt、vet、gocyclo -over 15、函数长度与文件长度检查、依赖方向检查）、testseam、README
 - [x] 冻结 cxp 基准清单：e2e/baseline/MANIFEST（路径 + sha256，162 + 11 份 golden，源 commit 91d1f011）
-- [ ] 替换表：e2e/baseline/REPLACEMENTS.md
+- [x] 替换表：e2e/baseline/REPLACEMENTS.md
 - [ ] W1 各模块的冻结接口（api.go），以及每个模块的任务文件 tasks/<ID>.md
 - [ ] 建 worktree，派发 W1
