@@ -76,3 +76,4 @@
 - 00:00 按用户要求：原先 jawei 的 80 个提交改为作者 baaaaaaaka <204809183+baaaaaaaka@users.noreply.github.com>（第二次改写，树逐字节一致，本地标签 pre-author-rewrite2），已 force-push 到 main。此后 owner 与执行者的提交、合并一律使用 baaaaaaaka noreply 身份（命令行参数，不改 git 配置）。取消了旧提交上的 ASR 发布 run，待重新触发
 - 00:03 第三次改写：全部 254 个提交统一为 baaaaaaaka noreply（标签 pre-author-rewrite3）。汇报改为每小时更新 docs/STATUS.md 并推送
 - 00:21 P1（平台可移植性修复）拣选到改写后的 master（作者改为 baaaaaaaka），推送并重跑 CI
+- 00:45 CI 第 2 轮：Windows 原生检查**通过**；6 平台交叉编译通过；Linux 离线集成失败（egress 测试对 file: URL 的处理）；Ubuntu 一个代理栈测试偶发；macOS job 被取消；ASR 资产：linux-x64/arm64、macos-x64、windows-arm64、media 通过，windows-x64 因 MSVC STL 与 clang 版本不匹配失败，macos-arm64 被取消 → 派发 P2
