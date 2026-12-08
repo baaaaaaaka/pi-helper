@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 br="$1"
 [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "master is dirty"; exit 1; }
-if ! git -c user.name="Devin" -c user.email="158243242+devin-ai-integration[bot]@users.noreply.github.com" merge -q --no-ff "$br" -m "merge $br"; then
+if ! git -c user.name="baaaaaaaka" -c user.email="204809183+baaaaaaaka@users.noreply.github.com" merge -q --no-ff "$br" -m "merge $br"; then
   git diff --name-only --diff-filter=U
   git merge --abort
   echo "conflict: resolve on the branch (merge master into $br there), then retry"
