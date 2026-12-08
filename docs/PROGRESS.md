@@ -27,3 +27,5 @@
 - 开发用 Node 22.21.1：~/.local/share/pih-dev/node/bin（P1/M09/M10 使用；不放进 PATH，由测试显式指定）
 - 开发用 pi 1.8.0：~/.local/share/pih-dev/pi-1.8.0（npm --prefix，--ignore-scripts）；包目录 lib/node_modules/@earendil-works/pi-coding-agent
 - [x] W2 已派发：M03 M05 M09 M13 M18
+- [x] M03、M05 验收通过并合并。M05 是 cxp Teams 包的原样移植，列入 scripts/ported-exempt.txt，不受新代码的复杂度上限约束（原因：重构会冒格式变化的风险）。
+- 性能待办（W5）：Teams 长行渲染是超线性的（20 KB 1.48 ms → 200 KB 171.67 ms，规模 10 倍、耗时 116 倍），继承自 cxp，需要在 M21 基准中定位并修复，修复后 golden 必须逐字节不变。
