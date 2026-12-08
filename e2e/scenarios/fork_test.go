@@ -2,6 +2,7 @@ package scenarios
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -11,7 +12,10 @@ import (
 	"github.com/baaaaaaaka/pi-helper/e2e/harness"
 )
 
-const forkHistoryMarker = "History import complete. The new Pi chat is ready."
+const (
+	forkHistoryMarker = "History import complete. The new Pi chat is ready."
+	forkHistoryLimit  = 2 * time.Minute
+)
 
 // cxp commands/commands_test.go
 func TestWorkForkCreatesNewSession(t *testing.T) {
@@ -109,20 +113,24 @@ func TestForkHistorySurvivesACrash(t *testing.T) {
 	before := knownChats(s)
 	post(s, control.ID, "continue "+seed.id)
 	parent := waitNewWorkChat(s, before, "parent for the long fork")
-	awaitMessage(s, parent.ID, "Import complete")
+	awaitForkMessage(s, parent.ID, "Import complete")
 	hold := s.Graph.AddFault(fakegraph.Fault{Name: "hold fork history", Method: "POST", Times: 1, Kind: fakegraph.FaultAcceptedHold,
 		Match: func(r fakegraph.Request) bool {
 			return r.ChatID != parent.ID && strings.Contains(r.Body, "Forked session answer number 05")
 		}})
 	child := requestFork(s, parent.ID, "helper fork")
 	s.Require("at least one child history post is accepted but unconfirmed", commandLimit, func() (bool, string) {
-		return hold.Fired() == 1, fmt.Sprint(hold.Fired())
+		accepted := countIn(s, child.ID, "Forked session answer number 05")
+		return hold.Fired() == 1 && accepted == 1, fmt.Sprintf("%d fault matches, %d accepted posts", hold.Fired(), accepted)
 	})
 	s.Check("crash is before completion", countIn(s, child.ID, forkHistoryMarker) == 0 && countIn(s, parent.ID, "Fork complete") == 0,
 		"no marker or link yet", fmt.Sprint(s.Transcript(child.ID, 6)))
 	s.CrashSUT()
 	s.StartSUT()
 	verifyForkHistory(s, child.ID, parent.ID, control.ID, records...)
+	if n := countIn(s, control.ID, "Delivery unconfirmed in s002"); n != 0 {
+		t.Errorf("accepted fork record produced %d delivery warnings", n)
+	}
 	onceEach(s, child.ID, "child notice", "Forked from s001")
 	onceEach(s, parent.ID, "parent history", records[1])
 }
@@ -144,7 +152,7 @@ func forkAsk(s *scenario, control, chat, label string) string {
 
 func verifyForkHistory(s *scenario, child, parent, control string, records ...string) {
 	s.T.Helper()
-	awaitMessage(s, child, forkHistoryMarker)
+	awaitForkMessage(s, child, forkHistoryMarker)
 	awaitMessage(s, parent, "Fork complete")
 	awaitMessage(s, control, "Work chat created: s002")
 	markers := s.SUTMessagesContaining(child, forkHistoryMarker)
@@ -160,8 +168,19 @@ func verifyForkHistory(s *scenario, child, parent, control string, records ...st
 			"one record before marker", fmt.Sprint(len(history)))
 	}
 	s.Check("fork link and Control announcement follow the marker", markers[0].RequestSeq < done[0].RequestSeq &&
-		markers[0].RequestSeq < created[0].RequestSeq && strings.Contains(done[0].Content, child),
+		markers[0].RequestSeq < created[0].RequestSeq && containsTeamsChatLink(done[0].Content, child),
 		"marker then link to child and Control announcement", fmt.Sprint(s.Transcript(parent, 6)))
+}
+
+func awaitForkMessage(s *scenario, chat, text string) {
+	s.T.Helper()
+	if _, ok := s.WaitSUTMessage(chat, text, forkHistoryLimit); !ok {
+		s.T.Fatalf("missing %q in fork history: %v", text, s.Transcript(chat, 6))
+	}
+}
+
+func containsTeamsChatLink(body, chat string) bool {
+	return strings.Contains(body, "https://teams.microsoft.com/l/chat/"+url.QueryEscape(chat)+"/")
 }
 
 func checkForkIsolation(s *scenario, first, child, parent string) {

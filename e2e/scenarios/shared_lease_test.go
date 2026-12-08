@@ -1,7 +1,10 @@
 package scenarios
 
 import (
+	"context"
+	"database/sql"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -88,8 +91,10 @@ func TestLeftoverLeaseAtColdStart(t *testing.T) {
 	control := readyControlChat(s)
 	work, _ := newWorkChat(s, control, "leftover")
 	first := s.Token("first")
-	answerPrompt(s, work.ID, "Owner A answers "+first, first)
+	prompt := "Owner A answers " + first
+	answerPrompt(s, work.ID, prompt, first)
 	awaitMessage(s, control.ID, first)
+	waitPersistedWorkTitle(s, work.ID, expectWorkTopic(s, work.ID, prompt))
 	s.CrashSUT()
 	s.StartSUT()
 	waitLeaseReport(s, s.SUT)
@@ -105,7 +110,25 @@ func TestLeftoverLeaseAtColdStart(t *testing.T) {
 	assertPeerQuiet(s, b, 0)
 	held := s.Token("held")
 	answerByPeer(s, b, work.ID, "After A was killed again "+held, held)
+	awaitMessage(s, control.ID, held)
 	checkTakeoverNotices(s, control.ID, "host-b")
+}
+
+func waitPersistedWorkTitle(s *scenario, chat, title string) {
+	s.T.Helper()
+	address := url.URL{Scheme: "file", Path: entryStore(s), RawQuery: "mode=ro&_pragma=busy_timeout(1000)"}
+	db, err := sql.Open("sqlite", address.String())
+	testOK(s.T, err)
+	defer func() { testOK(s.T, db.Close()) }()
+	s.Require("work title is committed before killing the helper", commandLimit, func() (bool, string) {
+		ctx, cancel := context.WithTimeout(s.T.Context(), time.Second)
+		defer cancel()
+		var got string
+		if err := db.QueryRowContext(ctx, `SELECT title FROM conversations WHERE ext_chat_id = ?`, chat).Scan(&got); err != nil {
+			return false, err.Error()
+		}
+		return got == title, got
+	})
 }
 
 // cxp sharedhome/kill_switch_test.go
@@ -183,7 +206,7 @@ func assertSingleFinal(s *scenario, chat, tok string) {
 
 func checkTakeoverNotices(s *scenario, control, host string) {
 	s.T.Helper()
-	notices := s.SUTMessagesContaining(control, "takeover")
+	notices := s.SUTMessagesContaining(control, "The helper now runs on")
 	if host == "" {
 		s.Check("no takeover notice", len(notices) == 0, "0 notices", fmt.Sprint(notices))
 		return

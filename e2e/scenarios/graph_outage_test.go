@@ -19,15 +19,17 @@ func TestGraphOutageWhileRunning(t *testing.T) {
 		Title:      "Graph returns 503 to everything for 25 s: no restart, no storm; afterwards the prompt is answered once and a new local session gets one chat",
 		Budget:     120 * time.Second,
 		Golden: harness.GoldenOptions{Races: []harness.Race{{
-			First: "Sent while Teams is down", Second: "💬 New local Pi chat detected",
-			Reason: "independent work completion and local-session discovery recover concurrently after the outage",
+			First:      "Sent while Teams is down",
+			Second:     "💬 New local Pi chat detected",
+			SecondTail: "✅ Pi finished Chat: 💬 e2ehost - Local session 1 started during the outage",
+			Reason:     "independent work completion and local-session discovery recover concurrently after the outage",
 		}}},
 	})
 	modelCount(s, 1)
 	control := readyControlChat(s)
-	start := dashboardFixtureTime()
-	seedLocalSession(s, 10, s.Env.WorkDir(t, "watch-probe"), start, "Watcher probe", "Watcher ready")
-	waitMirrorAnswer(s, "Watcher ready")
+	probe := "Probe answer " + s.Token("probe")
+	seedLocalSession(s, 10, s.Env.WorkDir(t, "watch-probe"), s.Opts.Now(), "Probe session", probe)
+	waitMirrorAnswer(s, probe)
 	awaitMessage(s, control.ID, "Pi finished")
 	work, _ := newWorkChat(s, control, "outage")
 	owner := s.SUT.Instance()
@@ -37,7 +39,7 @@ func TestGraphOutageWhileRunning(t *testing.T) {
 	tok, mirrored := s.Token("duringoutage"), s.Token("tui1")
 	enqueue(s, fakemodel.Text(answerFor(tok)))
 	post(s, work.ID, "Sent while Teams is down "+tok)
-	seedLocalSession(s, 11, s.Env.WorkDir(t, "outage-tui-1"), start, "Local session 1 started during the outage", "Local answer "+mirrored)
+	seedLocalSession(s, 11, s.Env.WorkDir(t, "outage-tui-1"), s.Opts.Now(), "Local session 1 started during the outage", "Local answer "+mirrored)
 	const outageReads = 5
 	s.Require("five Graph requests reach the controlled outage", commandLimit, func() (bool, string) {
 		return fault.Fired() >= outageReads, fmt.Sprintf("%d failed requests", fault.Fired())
@@ -49,5 +51,7 @@ func TestGraphOutageWhileRunning(t *testing.T) {
 	awaitMessage(s, work.ID, answerFor(tok))
 	awaitMessage(s, control.ID, tok)
 	assertSingleFinal(s, work.ID, tok)
-	waitMirrorAnswer(s, mirrored)
+	local := waitMirrorAnswer(s, mirrored)
+	s.Check("the local session is mirrored once", countIn(s, local.ID, mirrored) == 1,
+		"one mirrored answer", fmt.Sprint(s.Transcript(local.ID, 5)))
 }

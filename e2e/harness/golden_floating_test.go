@@ -60,3 +60,38 @@ func TestOptionalControlNoticeKeepsOtherMessages(t *testing.T) {
 		t.Fatal("optional notice without a pattern was accepted")
 	}
 }
+
+func TestRaceKeepsTheSecondMessageBeforeItsTail(t *testing.T) {
+	o := GoldenOptions{Races: []Race{{
+		First: "Work finished", Second: "Local session found",
+		SecondTail: "Pi finished Chat: local", Reason: "independent notices",
+	}}}
+	first := fakegraph.Message{ID: "w", Origin: fakegraph.OriginSUT, Content: "Work finished"}
+	second := fakegraph.Message{ID: "l", Origin: fakegraph.OriginSUT, Content: "Local session found"}
+	tail := fakegraph.Message{ID: "f", Origin: fakegraph.OriginSUT, ContentType: "html", Content: "<p>Pi finished</p><p>Chat: local</p>"}
+	owner := fakegraph.Message{ID: "o", Origin: fakegraph.OriginUser, Content: "Work finished"}
+	for _, tc := range []struct {
+		name    string
+		input   []fakegraph.Message
+		order   string
+		noteLen int
+	}{
+		{"already ordered", []fakegraph.Message{first, second, tail}, "wlf", 1},
+		{"work in the middle", []fakegraph.Message{second, first, tail}, "wlf", 1},
+		{"work at the end", []fakegraph.Message{second, tail, first}, "wlf", 1},
+		{"invalid local order", []fakegraph.Message{tail, second, first}, "flw", 0},
+		{"owner message interrupts race", []fakegraph.Message{second, owner, first, tail}, "lowf", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			firstID := tc.input[0].ID
+			got, notes := o.applyRaces(tc.input)
+			order := got[0].ID + got[1].ID + got[2].ID
+			if len(got) == 4 {
+				order += got[3].ID
+			}
+			if order != tc.order || len(notes) != tc.noteLen || tc.input[0].ID != firstID {
+				t.Fatalf("order %q, reasons %v, first input %q", order, notes, tc.input[0].ID)
+			}
+		})
+	}
+}
