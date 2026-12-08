@@ -18,6 +18,7 @@ import (
 	"github.com/baaaaaaaka/pi-helper/internal/core/engine"
 	"github.com/baaaaaaaka/pi-helper/internal/core/exchange"
 	"github.com/baaaaaaaka/pi-helper/internal/core/lease"
+	"github.com/baaaaaaaka/pi-helper/internal/core/skillcmd"
 	"github.com/baaaaaaaka/pi-helper/internal/core/store"
 	"github.com/baaaaaaaka/pi-helper/internal/core/voice"
 	pihmath "github.com/baaaaaaaka/pi-helper/internal/math"
@@ -29,6 +30,7 @@ import (
 type TeamsConfig struct {
 	Full, Read              chteams.AuthConfig
 	Anchor, Domain, Machine string
+	Interval                time.Duration
 }
 
 func ResolveTeams(stateRoot, machine string) (*TeamsConfig, error) {
@@ -68,6 +70,8 @@ type teamsRuntime struct {
 	cfg                      *TeamsConfig
 	self                     lease.Ident
 	sessions, cache, version string
+	configDir, home          string
+	asrCommand               string
 	now                      func() time.Time
 	http                     *http.Client
 	assets                   *assets.Manager
@@ -177,16 +181,21 @@ func (r teamsRuntime) owned(ctx context.Context, holder *lease.Holder, st *store
 		return err
 	}
 	defer func() { err = errors.Join(err, mail.Close()) }()
-	tr := voice.New(asr.NewManaged(asr.ManagedConfig{
+	tr := voice.New(asr.New(r.asrCommand, nil, asr.ManagedConfig{
 		CacheDir: filepath.Join(r.cache, "asr"), Hostname: r.self.Host, HTTPClient: r.http,
 		Logf: func(string, ...any) { r.log.failure("ASR maintenance") },
 	}), "")
 	defer func() { err = errors.Join(err, tr.Close()) }()
+	skills := skillcmd.New(skillcmd.Options{
+		ConfigDir: r.configDir, CacheDir: filepath.Join(r.cache, "skill-subscriptions"), HomeDir: r.home, Now: r.now,
+	})
+	defer func() { err = errors.Join(err, skills.Close()) }()
 	ag, err := r.agent(ctx)
 	if err != nil {
 		return err
 	}
 	config := r.engineConfig(st, ch, ag, tr, holder.Plan())
+	config.Skills = skills
 	config.Notifier = teamsWorkflowNotifier{st: st, client: fenced, log: r.log}
 	e, err := engine.New(config)
 	if err != nil {
@@ -234,6 +243,9 @@ func bindAccount(ctx context.Context, st *store.Store, ch *chteams.Adapter) erro
 
 func (r teamsRuntime) engineConfig(st *store.Store, ch *chteams.Adapter, ag engine.Agent, tr engine.Transcriber, plan lease.Plan) engine.Config {
 	timing, readRate := engineTiming(r.seam)
+	if r.cfg.Interval > 0 {
+		timing = teamsPollIntervalTiming(timing, r.cfg.Interval)
+	}
 	var observe func(string, time.Time, time.Duration)
 	if r.log.ticks {
 		observe = r.log.observeTick

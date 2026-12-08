@@ -18,7 +18,7 @@ func TestStatsResetEpochsAndForkChild(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "commands", "STATS-RESETS", harness.Options{
 		Guarantees: []string{"F-STA-1", "R-42", "UX:H2"},
-		Title:      "stats count 35 pairs of Pi usages and a fork's new requests without counting its copied prefix twice",
+		Title:      "`helper stats` totals across 35 counter resets and a subagent fork equal the hand-computed values",
 	})
 	modelCount(s, 1)
 	control := readyControlChat(s)
@@ -85,6 +85,8 @@ func appendStatsMessage(s *scenario, path, id, parent, model string, in, out, se
 	at := s.Opts.Now().Add(time.Duration(sequence+1) * time.Second)
 	record, _ := seedLocalMessage(at, id, parent, "stats fixture "+id, 1)
 	message := record["message"].(map[string]any)
+	// A Pi assistant call can record usage without user-visible text.
+	message["content"] = []map[string]string{{"type": "thinking", "thinking": "usage fixture " + id}}
 	message["provider"], message["model"] = "fake", model
 	message["usage"] = map[string]any{"input": in, "output": out, "cacheRead": 0,
 		"cacheWrite": 0, "totalTokens": in + out, "cost": map[string]float64{"input": 0, "output": 0, "total": 0}}

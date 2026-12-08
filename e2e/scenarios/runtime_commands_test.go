@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -20,7 +21,7 @@ func TestRunInterval(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "entry", "RUN-INTERVAL", harness.Options{
 		Guarantees: []string{"F-CLI-3"}, Budget: 120 * time.Second,
-		Title: "teams run --interval changes control poll cadence and still answers work",
+		Title: "`cxp teams run --interval 3s`: the control chat is read every 3 s instead of the default pace, and the helper still answers",
 	})
 	modelCount(s, 1)
 	control := readyControlChat(s)
@@ -38,7 +39,10 @@ func TestRunInterval(t *testing.T) {
 	paced := observedReadSpan(s, control.ID, slow)
 	s.Check("three slow polls span at least three times the default span", base > 0 && paced >= 3*base, "slow ≥ 3× default", fmt.Sprint(paced, "/", base))
 	token := s.Token("paced")
-	answerByPeer(s, slow, work.ID, "With a slow pace "+token, token)
+	prompt := "With a slow pace " + token
+	answerByPeer(s, slow, work.ID, prompt, token)
+	awaitMessage(s, control.ID, token)
+	expectWorkTopic(s, work.ID, prompt)
 }
 
 func observedReadSpan(s *scenario, chat string, p harness.SUT) time.Duration {
@@ -58,7 +62,7 @@ func TestStatusRunningInstalledAndLastPoll(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "entry", "STATUS-VERSIONS", harness.Options{
 		Guarantees: []string{"F-CLI-1", "R-17"}, Budget: 120 * time.Second,
-		Title: "status distinguishes running and installed versions and keeps the last poll after stop",
+		Title: "`cxp teams status`: running vs installed version (a newer install shown as pending until the restart) and the last poll",
 	})
 	modelCount(s, 1)
 	control := readyControlChat(s)
@@ -70,24 +74,31 @@ func TestStatusRunningInstalledAndLastPoll(t *testing.T) {
 	pollAfter(s, control.ID)
 	path := filepath.Join(filepath.Dir(s.Env.Vars["PIH_CONFIG"]), "runtime")
 	runtimes := self.Store{Root: path}
-	const initial, newer = "v9.9.0", "v9.9.1"
-	_, err := runtimes.Install(s.Ctx(), s.Opts.Binary, initial, verifyRuntimeFile)
-	testOK(t, err)
-	out, code := s.RunCLI(commandLimit, "teams", "status")
+	const newer = "v9.9.9-e2e"
+	res := statusResult(s)
+	out, code := res.Stdout, res.Code
 	running := statusLine(out, "Running version:")
 	s.Check("the initial status reports the same installed and running versions", code == 0 && running != "" &&
 		strings.TrimPrefix(running, "Running version:") == strings.TrimPrefix(statusLine(out, "Installed version:"), "Installed version:") &&
 		statusLine(out, "Pending version:") == "", "equal versions, no pending", out)
-	s.Check("status shows the last poll", statusLine(out, "Last poll:") != "", "Last poll: <time>", out)
-	_, err = runtimes.Install(s.Ctx(), s.Opts.Binary, newer, verifyRuntimeFile)
+	lastPoll := regexp.MustCompile(`^Last poll: \S+ \(\d{1,2}s ago\)$`)
+	s.Check("status shows a recent poll", lastPoll.MatchString(statusLine(out, "Last poll:")), "Last poll: <time> (<100s ago)", out)
+	_, err := runtimes.Install(s.Ctx(), s.Opts.Binary, newer, verifyRuntimeFile)
 	testOK(t, err)
-	out, code = s.RunCLI(commandLimit, "teams", "status")
+	res = statusResult(s)
+	out, code = res.Stdout, res.Code
+	pending := "Pending version: " + newer + " installed, not running yet (the running helper switches to it when it restarts)"
 	s.Check("installed version is pending and the running one is unchanged", code == 0 && statusLine(out, "Running version:") == running &&
-		strings.Contains(statusLine(out, "Pending version:"), newer) && strings.Contains(statusLine(out, "Installed version:"), newer), newer+" pending", out)
+		statusLine(out, "Pending version:") == pending && statusLine(out, "Installed version:") == "Installed version: "+newer, pending, out)
 	s.StopSUT()
-	out, code = s.RunCLI(commandLimit, "teams", "status")
+	res = statusResult(s)
+	out, code = res.Stdout, res.Code
 	s.Check("after stop, status has only the stopped helper's last poll", code == 0 && statusLine(out, "Pending version:") == "" &&
 		strings.Contains(statusLine(out, "Last poll:"), "not running"), "last poll retained, no pending", out)
+}
+
+func statusResult(s *scenario) harness.CLIResult {
+	return s.RunCLIAs(commandLimit, harness.CLIAs{Poll: true}, "teams", "status")
 }
 
 func verifyRuntimeFile(_ context.Context, target self.Runtime) error {
@@ -106,7 +117,7 @@ func TestSetupErrorNoticeAndRetry(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "faults", "SETUP-ERR", harness.Options{
 		Guarantees: []string{"F-TRN-16", "F-TRN-4"}, Budget: 120 * time.Second, NoStart: true,
-		Title: "Pi startup failure is reported once and runs only after explicit retry",
+		Title: "Codex cannot start (Node.js missing): one setup notice, no automatic retry; `helper retry last` runs it once fixed",
 	})
 	modelCount(s, 1)
 	const diagnostic = "/usr/bin/env: 'node': No such file or directory"
