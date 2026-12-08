@@ -45,7 +45,7 @@ func TestRegistryCardHeartbeatAndDrainingOnStop(t *testing.T) {
 	r.wait("inbox chat", func() bool { inbox = r.chatOf("inbox"); return inbox != "" })
 	r.wait("two heartbeats", func() bool { return len(reg.all()) >= 2 })
 	for _, c := range reg.all() {
-		if c.InboxChat != inbox || c.InboxTitle != "CXP Machine Inbox m" || c.Draining {
+		if c.InboxChat != inbox || c.InboxTitle != "PIH Machine Inbox m" || c.Draining {
 			t.Fatalf("card %+v, want inbox %s accepting", c, inbox)
 		}
 	}

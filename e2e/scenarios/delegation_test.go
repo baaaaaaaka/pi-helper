@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/baaaaaaaka/pi-helper/e2e/fakegraph"
 	"github.com/baaaaaaaka/pi-helper/e2e/fakemodel"
 	"github.com/baaaaaaaka/pi-helper/e2e/harness"
 )
@@ -23,6 +24,7 @@ type delegateCandidate struct {
 }
 
 type delegateResolution struct {
+	Action     string              `json:"action"`
 	Candidates []delegateCandidate `json:"candidates"`
 }
 
@@ -40,53 +42,81 @@ type delegateStatus struct {
 	Terminal  *delegateRecord `json:"terminal"`
 }
 
+const delegationFixtureHost = "delegation-fixture-host"
+
+func delegationScenario(t *testing.T, id, title string, guarantees []string, golden harness.GoldenOptions) *scenario {
+	s := newScenario(t, "delegation", id, harness.Options{
+		Guarantees: guarantees, Title: title, Budget: 150 * time.Second,
+		Args: []string{"--machine-registry"}, Golden: golden,
+		Hostname: delegationFixtureHost, Seam: harness.Seam{Hostname: delegationFixtureHost},
+		UserEnv: map[string]string{"PIH_TEAMS_MACHINE_LABEL": harness.MachineLabel},
+	})
+	modelCount(s, 1)
+	return s
+}
+
 // cxp delegation/delegation_test.go
 func TestDelegationRoundTrip(t *testing.T) {
 	harness.Parallel(t)
-	s := newScenario(t, "delegation", "DELEG-RT", harness.Options{
-		Guarantees: []string{"F-XM-2", "F-XM-3", "R-1", "R-2", "UX:K3"},
-		Title:      "delegated request runs once and gets one complete result",
-		Budget:     150 * time.Second,
-		Args:       []string{"--machine-registry"},
-	})
-	modelCount(s, 1)
+	s := delegationScenario(t, "DELEG-RT", "delegated request runs once and gets one complete result",
+		[]string{"F-XM-2", "F-XM-3", "R-1", "R-2"}, harness.GoldenOptions{})
+	runDelegationRoundTrip(s)
+}
+
+func TestDelegationNamespaceAndReplay(t *testing.T) {
+	harness.Parallel(t)
+	s := delegationScenario(t, "DELEG-PIH", "only Pi workers are offered and a replay is never run twice",
+		[]string{"UX:K3", "F-XM-3", "R-2"}, harness.GoldenOptions{Skip: "Pi namespace and explicit duplicate request have dedicated assertions"})
 	as := delegationRequester(s)
-	seedForeignCandidate(s)
-	worker := resolveDelegationWorker(s, as)
-	var foreign delegateResolution
-	if delegationJSON(s, as, &foreign, "resolve", "--query", "foreign-cxp-host") {
-		s.Check("pih does not offer a cxp machine as a delegation candidate", len(foreign.Candidates) == 0, "0 cxp candidates", fmt.Sprint(foreign.Candidates))
+	const foreign = "machine:foreign-cxp"
+	foreignChat := seedForeignCandidate(s, foreign)
+	var resolution delegateResolution
+	if !delegationJSON(s, as, &resolution, "resolve", "--query", "foreign-cxp-host") {
+		t.Fatal("foreign registry probe failed")
 	}
+	for _, candidate := range resolution.Candidates {
+		if candidate.MachineID == foreign || candidate.Label == "foreign-cxp-host" {
+			t.Fatalf("foreign machine was returned: %s", candidate.Label)
+		}
+	}
+	s.Check("the foreign machine cannot be selected", resolution.Action != "start", "no matching candidate", resolution.Action)
+	if reqs := s.Graph.Requests(fakegraph.RequestFilter{ChatID: foreignChat}); len(reqs) != 0 {
+		t.Fatalf("Pi accessed the foreign registry chat: %v", reqs)
+	}
+
+	job, inbox, token := runDelegationRoundTrip(s)
+	repostDelegation(s, inbox, job)
+	pollAfter(s, inbox)
+	assertDelegationRecords(s, job)
+	s.Check("the reposted request triggers no duplicate call", countPrompts(s, token) == 1, "1 call", fmt.Sprint(countPrompts(s, token)))
+}
+
+func runDelegationRoundTrip(s *scenario) (jobID, inbox, token string) {
+	s.T.Helper()
+	as := delegationRequester(s)
+	worker := resolveDelegationWorker(s, as)
 	before := knownChats(s)
-	token := s.Token("deleg")
+	token = s.Token("deleg")
 	enqueue(s, fakemodel.Text(answerFor(token)))
 	job := startDelegation(s, as, worker, "Report the build status "+token)
 	checkModelPrompt(s, 1, token)
 	terminal := waitDelegation(s, as, job.ID)
 	s.Check("one completed result carries the Pi answer", terminal.Status == "complete" && terminal.Terminal != nil &&
 		strings.Contains(terminal.Terminal.Body, answerFor(token)), answerFor(token), fmt.Sprint(terminal.Terminal))
-	inbox := assertDelegationRecords(s, job.ID)
-	repostDelegation(s, inbox, job.ID)
-	pollAfter(s, inbox)
-	assertDelegationRecords(s, job.ID)
-	s.Check("the reposted request triggers no duplicate call", countPrompts(s, token) == 1, "1 call", fmt.Sprint(countPrompts(s, token)))
+	inbox = assertDelegationRecords(s, job.ID)
 	for _, chat := range s.Graph.Chats() {
 		if !before[chat.ID] && chat.ID != inbox {
-			t.Errorf("delegation created work chat %q", chat.Topic)
+			s.T.Errorf("delegation created work chat %q", chat.Topic)
 		}
 	}
+	return job.ID, inbox, token
 }
 
 // cxp delegation/delegation_test.go
 func TestDelegationRestartMidTask(t *testing.T) {
 	harness.Parallel(t)
-	s := newScenario(t, "delegation", "DELEG-RESTART", harness.Options{
-		Guarantees: []string{"F-XM-3", "R-5", "R-4"},
-		Title:      "delegated task interrupted by a restart: not re-run, one terminal result",
-		Budget:     150 * time.Second,
-		Args:       []string{"--machine-registry"},
-	})
-	modelCount(s, 1)
+	s := delegationScenario(t, "DELEG-RESTART", "delegated task interrupted by a restart: not re-run, one terminal result",
+		[]string{"F-XM-3", "R-5", "R-4"}, harness.GoldenOptions{})
 	as := delegationRequester(s)
 	worker := resolveDelegationWorker(s, as)
 	token := s.Token("deleg-long")
@@ -182,7 +212,8 @@ func resolveDelegationWorker(s *scenario, as harness.CLIAs) delegateCandidate {
 
 func startDelegation(s *scenario, as harness.CLIAs, c delegateCandidate, objective string) delegateStatus {
 	s.T.Helper()
-	task := filepath.Join(s.Env.Root, "task.json")
+	words := strings.Fields(objective)
+	task := filepath.Join(s.Env.Root, "task-"+words[len(words)-1]+".json")
 	spec, err := json.Marshal(map[string]string{"title": "E2E delegated task", "objective": objective})
 	testOK(s.T, err)
 	testOK(s.T, os.WriteFile(task, spec, 0o600))
@@ -238,6 +269,11 @@ func assertDelegationRecords(s *scenario, id string) string {
 	if inbox == "" {
 		s.T.Fatalf("no inbox records for delegation %s", id)
 	}
+	for _, msg := range s.Graph.Messages(inbox) {
+		if _, ok := parseDelegationRecord(msg.PlainText()); !ok {
+			s.T.Errorf("delegation inbox contains a non-protocol message: %q", msg.PlainText())
+		}
+	}
 	for _, kind := range [...]string{"pih.delegation.claim.v1", "pih.delegation.result.v1"} {
 		s.Check("one "+kind, counts[kind] == 1, "1", fmt.Sprint(counts))
 	}
@@ -257,12 +293,13 @@ func repostDelegation(s *scenario, inbox, job string) {
 	s.T.Fatal("the original delegation request was not in the inbox")
 }
 
-func seedForeignCandidate(s *scenario) {
+func seedForeignCandidate(s *scenario, machineID string) string {
 	rec, err := json.Marshal(map[string]any{
-		"kind": "cxp.machine-card.v1", "machine_id": "machine:foreign-cxp", "machine_label": "foreign-cxp-host",
+		"kind": "cxp.machine-card.v1", "machine_id": machineID, "machine_label": "foreign-cxp-host",
 		"accepting": true, "sequence": 1, "inbox_ref": "cxp-inbox-foreign", "ttl_seconds": 900,
 	})
 	testOK(s.T, err)
 	chat := s.Graph.SeedChat("19:foreign-registry@thread.v2", "CXP Machine Registry")
 	post(s, chat.ID, "CXP_REGISTRY_CARD_V1 "+base64.RawURLEncoding.EncodeToString(rec))
+	return chat.ID
 }

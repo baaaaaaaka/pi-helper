@@ -35,6 +35,7 @@ const TeamsOnce TeamsRunMode = "once"
 // selected tenant and profile's token to a Graph account.
 type TeamsConfig struct {
 	Mode                    TeamsRunMode
+	Registry                bool
 	Full, Read              chteams.AuthConfig
 	Anchor, Domain, Machine string
 	Interval                time.Duration
@@ -208,6 +209,9 @@ func (r teamsRuntime) owned(ctx context.Context, holder *lease.Holder, st *store
 	}
 	config := r.engineConfig(st, ch, ag, tr, holder.Plan())
 	config.Skills = skills
+	if err := r.configureRegistry(ctx, &config, ch); err != nil {
+		r.log.event("Machine registry is off until the next start: " + err.Error())
+	}
 	notifier := &teamsWorkflowNotifier{st: st, mail: mail, client: fenced, log: r.log, dir: filepath.Dir(r.cfg.Anchor)}
 	config.Notifier = notifier
 	e, err := engine.New(config)

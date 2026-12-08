@@ -1,18 +1,27 @@
 package scenarios
 
 import (
+	"bytes"
+	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/baaaaaaaka/pi-helper/e2e/fakegraph"
 	"github.com/baaaaaaaka/pi-helper/e2e/fakemodel"
 	"github.com/baaaaaaaka/pi-helper/e2e/harness"
+	"github.com/baaaaaaaka/pi-helper/internal/agent/pitranscript"
+	"github.com/baaaaaaaka/pi-helper/internal/core/engine/transcript"
+	"github.com/baaaaaaaka/pi-helper/internal/core/lease"
+	"github.com/baaaaaaaka/pi-helper/internal/core/piagent"
+	"github.com/baaaaaaaka/pi-helper/internal/core/sessionlease"
 )
 
 // cxp turns/active_writer_test.go
@@ -20,72 +29,202 @@ func TestActiveWriterOneNoticeNoRetry(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "turns", "ACTIVE-WRITER", harness.Options{
 		Guarantees: []string{"R-32", "UX:F7"}, Budget: 120 * time.Second,
-		Title: "a native Pi writer excludes a second writer; the next request resumes the same session",
+		Title: "active writer: one notice, no retry, the next prompt still works",
 	})
 	modelCount(s, 3)
 	control := readyControlChat(s)
-	waitMirrorReady(s)
-	before := knownChats(s)
-	warm := "Existing Pi answer " + s.Token("warm")
-	local := seedLivePiSession(s, 1, "active-writer", "", "Before another writer opens the session", warm)
-	work := waitNewWorkChat(s, before, "the existing Pi session is mirrored")
-	awaitMessage(s, work.ID, warm)
-	writer := beginActivePiWriter(s, s.Env.WorkDir(t, "active-writer"), local.path)
-	checkActivePiWriter(s, control.ID, work.ID, local.path, writer)
+	work, cwd := newWorkChat(s, control, "writer")
+	warmActiveWriterChat(s, control.ID, work.ID)
+	path := nativeWorkPath(s, work.ID)
+	retireManagedPiWriter(s, path)
+	writer := beginActivePiWriter(s, cwd, path)
+	checkActivePiWriter(s, control.ID, work.ID, path, writer)
 }
 
 func TestActiveWriterOnResume(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "turns", "ACTIVE-WRITER-RESUME", harness.Options{
 		Guarantees: []string{"R-32", "F-TRN-5", "UX:F7"}, Budget: 120 * time.Second,
-		Title: "a restarted daemon cannot resume a session while an unbridged Pi holds the writer lease",
+		Title: "active writer at thread/resume (real 0.166 path): one notice, no retry, no new thread, next prompt works",
 	})
-	modelCount(s, 4)
+	modelCount(s, 3)
 	control := readyControlChat(s)
 	work, cwd := newWorkChat(s, control, "writer-resume")
-	askWork(s, control.ID, work.ID, "warm")
+	warmActiveWriterChat(s, control.ID, work.ID)
 	path := nativeWorkPath(s, work.ID)
-	waitOutboxSettled(s, entryStore(s))
 	s.StopSUT()
 	writer := beginActivePiWriter(s, cwd, path)
 	s.StartSUT()
 	checkActivePiWriter(s, control.ID, work.ID, path, writer)
 }
 
+func warmActiveWriterChat(s *scenario, control, chat string) {
+	s.T.Helper()
+	warm := s.Token("warm")
+	answerPrompt(s, chat, "First task "+warm, warm)
+	awaitMessage(s, control, warm)
+	waitOutboxSettled(s, entryStore(s))
+}
+
+// End the idle fixture host through its checkpoint protocol while Teams stays up.
+func retireManagedPiWriter(s *scenario, path string) {
+	s.T.Helper()
+	boot, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	testOK(s.T, err)
+	self := lease.Local(harness.MachineLabel, strings.TrimSpace(string(boot)))
+	locks, err := sessionlease.New(filepath.Join(s.Env.PiHome, "sessions"), self, s.Opts.Now)
+	testOK(s.T, err)
+	meta, err := transcript.ReadMeta(path)
+	testOK(s.T, err)
+	key := fmt.Sprintf("%x", sha256.Sum256([]byte(path+"\x00"+meta.HeaderID)))
+	snap, err := locks.Inspect(key)
+	testOK(s.T, err)
+	if snap.State != sessionlease.Held || lease.ProcessGone(self, snap.Owner, snap.ClaimedAt) {
+		return
+	}
+	ep := managedWriterEndpoint(s, snap.Owner.PID, path)
+	ctx, cancel := context.WithTimeout(s.T.Context(), commandLimit)
+	defer cancel()
+	var status piagent.HostStatus
+	s.Require("the managed Pi writer is idle", commandLimit, func() (bool, string) {
+		status, err = piagent.CheckHost(ctx, ep)
+		return err == nil && status.Idle, fmt.Sprint(err)
+	})
+	stopping, err := piagent.StopHostIfIdle(ctx, ep, status.Token)
+	testOK(s.T, err)
+	if !stopping {
+		s.T.Fatal("the managed Pi writer became busy")
+	}
+	s.Require("the managed Pi writer released both session leases", commandLimit, func() (bool, string) {
+		for _, k := range [...]string{path, key} {
+			snap, err := locks.Inspect(k)
+			if err != nil || snap.State == sessionlease.Held && !lease.ProcessGone(self, snap.Owner, snap.ClaimedAt) {
+				return false, fmt.Sprint(snap.State, " pid ", snap.Owner.PID, " ", err)
+			}
+		}
+		return true, "both leases available"
+	})
+}
+
+func managedWriterEndpoint(s *scenario, pid int, session string) piagent.Endpoint {
+	s.T.Helper()
+	proc := fmt.Sprintf("/proc/%d", pid)
+	raw, err := os.ReadFile(filepath.Join(proc, "cmdline"))
+	testOK(s.T, err)
+	args := strings.Split(strings.TrimRight(string(raw), "\x00"), "\x00")
+	if len(args) < 5 || args[len(args)-2] != session || args[len(args)-1] != "--restore" {
+		s.T.Fatal("the lease owner is not the managed host for this session")
+	}
+	socket := args[len(args)-5]
+	if !strings.HasPrefix(socket, filepath.Join(s.Env.Vars["XDG_RUNTIME_DIR"], "pih")+string(os.PathSeparator)) {
+		s.T.Fatal("the managed Pi writer socket is outside the test runtime directory")
+	}
+	env, err := os.ReadFile(filepath.Join(proc, "environ"))
+	testOK(s.T, err)
+	for _, item := range strings.Split(string(env), "\x00") {
+		if token, ok := strings.CutPrefix(item, "PIH_HOST_TOKEN="); ok && token != "" {
+			return piagent.Endpoint{Socket: socket, Token: token}
+		}
+	}
+	s.T.Fatal("the managed Pi writer has no token")
+	return piagent.Endpoint{}
+}
+
 type activePiWriter struct {
-	child *unbridgedPi
-	gate  *fakemodel.Barrier
+	input io.WriteCloser
+	done  <-chan error
 }
 
 func beginActivePiWriter(s *scenario, cwd, path string) activePiWriter {
 	s.T.Helper()
-	local := s.Token("active")
-	gate := fakemodel.NewBarrier()
-	s.T.Cleanup(gate.Release)
-	enqueue(s, gate, fakemodel.Text(answerFor(local)))
-	child := startUnbridgedPi(s, cwd, path, local)
-	awaitUnbridgedRequest(s, child, gate)
-	return activePiWriter{child, gate}
+	entry, err := filepath.Abs("../../node/pi-launcher/src/main.ts")
+	testOK(s.T, err)
+	ctx, cancel := context.WithTimeout(s.T.Context(), 2*commandLimit)
+	s.T.Cleanup(cancel)
+	cmd := exec.CommandContext(ctx, "node", entry, "--no-extensions", "--session", path, "--mode", "rpc")
+	cmd.Dir = cwd
+	cmd.Env = append(cmd.Environ(), "HOME="+s.Env.Home, "XDG_STATE_HOME="+s.Env.StateDir,
+		"PI_CODING_AGENT_DIR="+s.Env.PiHome, "PIH_HOST_ID="+harness.MachineLabel, "PI_OFFLINE=1",
+		"PIH_PI_ENTRY="+s.Opts.UserEnv["PIH_PI_ENTRY"], "PIH_OPEN_BIN="+requiredFile(s.T, binaryEnv))
+	input, err := cmd.StdinPipe()
+	testOK(s.T, err)
+	ready := make(chan struct{})
+	cmd.Stdout = &piRPCBarrier{ready: ready}
+	cmd.Stderr = os.Stderr
+	testOK(s.T, cmd.Start())
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait(); close(done) }()
+	s.T.Cleanup(func() { cancel(); <-done })
+	_, err = io.WriteString(input, "{\"type\":\"get_state\"}\n")
+	testOK(s.T, err)
+	select {
+	case <-ready:
+	case err := <-done:
+		s.T.Fatalf("Pi RPC exited before reading the session: %v", err)
+	case <-ctx.Done():
+		s.T.Fatalf("Pi RPC did not read the session: %v", ctx.Err())
+	}
+	return activePiWriter{input, done}
+}
+
+type piRPCBarrier struct {
+	buf   bytes.Buffer
+	ready chan<- struct{}
+}
+
+func (b *piRPCBarrier) Write(data []byte) (int, error) {
+	if b.ready == nil {
+		return len(data), nil
+	}
+	const maxRPCState = 1 << 20
+	if len(data) > maxRPCState-b.buf.Len() {
+		return 0, fmt.Errorf("Pi RPC get_state response too large")
+	}
+	b.buf.Write(data)
+	for i := 0; i < maxRPCState; i++ {
+		end := bytes.IndexByte(b.buf.Bytes(), '\n')
+		if end < 0 {
+			break
+		}
+		line := b.buf.Next(end + 1)
+		var reply struct {
+			Command string
+			Success bool
+		}
+		if json.Unmarshal(line, &reply) == nil && reply.Command == "get_state" && reply.Success {
+			close(b.ready)
+			b.ready = nil
+			break
+		}
+	}
+	return len(data), nil
 }
 
 func checkActivePiWriter(s *scenario, control, chat, path string, writer activePiWriter) {
 	s.T.Helper()
-	held := s.Token("held")
+	held := s.Token("busy")
 	pollAfter(s, chat)
-	post(s, chat, "Request for busy session "+held)
-	msg, _ := s.WaitSUTMessage(chat, "read-only", commandLimit)
+	post(s, chat, "Second task "+held)
+	msg, ok := s.WaitSUTMessage(chat, "read-only", commandLimit)
+	if !ok {
+		s.T.Fatal("the busy writer notice was not sent")
+	}
 	notice := msg.PlainText()
 	pollAfter(s, chat)
 	s.Check("one busy writer notice without local IDs", countIn(s, chat, "read-only") == 1 &&
 		!strings.Contains(notice, path) && !strings.Contains(notice, filepath.Base(path)), "1 redacted notice", notice)
 	s.Check("the held request does not run on another session", countPrompts(s, held) == 0, "0", fmt.Sprint(countPrompts(s, held)))
 	enqueue(s, fakemodel.Text(answerFor(held)))
-	writer.gate.Release()
-	<-writer.child.done
-	testOK(s.T, writer.child.err)
+	testOK(s.T, writer.input.Close())
+	testOK(s.T, <-writer.done)
 	awaitMessage(s, chat, answerFor(held))
+	awaitMessage(s, control, held)
 	assertSingleFinal(s, chat, held)
-	next := askWork(s, control, chat, "after")
+	s.Check("the queued request runs once after the writer exits", countPrompts(s, held) == 1, "1 call", fmt.Sprint(countPrompts(s, held)))
+	next := s.Token("next")
+	answerPrompt(s, chat, "Next task "+next, next)
+	awaitMessage(s, control, next)
+	s.Check("the notice is not repeated", countIn(s, chat, "read-only") == 1, "1 notice", fmt.Sprint(countIn(s, chat, "read-only")))
 	s.Check("the following request continues the original session", nativeWorkPath(s, chat) == path && countPrompts(s, next) == 1,
 		path, nativeWorkPath(s, chat))
 }
@@ -186,37 +325,59 @@ func TestPiConfigChangeAppliesNextTurn(t *testing.T) {
 func TestPiLostCompletionAndCrash(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "turns", "CODEX-LOST", harness.Options{
-		Guarantees: []string{"R-2", "R-32", "R-33"}, Budget: 130 * time.Second,
-		Title: "recover a settled Pi final once and report a distinct crashed turn without replaying it",
+		Guarantees: []string{"R-2", "R-5", "R-32", "R-33"}, Budget: 130 * time.Second,
+		Title: "Codex drops turn/completed in one chat and its app-server dies mid-turn in another: answered once / interrupted once, never re-run, same thread next",
 	})
 	modelCount(s, 4)
 	control := readyControlChat(s)
-	a, _ := newWorkChat(s, control, "completion-lost")
-	b, _ := newWorkChat(s, control, "host-crashed")
-	finished, crashed := s.Token("lost"), s.Token("crashed")
-	fault := s.Graph.AddFault(fakegraph.Fault{Name: "settled-final-held", Method: "POST", ChatID: a.ID,
-		Kind: fakegraph.FaultAcceptedHold, Times: 1, Match: answerPostMatcher(finished)})
-	enqueue(s, fakemodel.Text(answerFor(finished)))
-	post(s, a.ID, "A turn with a lost completion "+finished)
-	s.Require("final accepted but unconfirmed", commandLimit, func() (bool, string) {
-		return fault.Fired() == 1 && countIn(s, a.ID, answerFor(finished)) == 1, fmt.Sprint(fault.Fired())
-	})
-	gate := fakemodel.NewBarrier()
-	defer gate.Release()
-	enqueue(s, gate)
-	post(s, b.ID, "A turn that is interrupted "+crashed)
-	awaitBarrier(s, gate)
+	a, _ := newWorkChat(s, control, "lostcallback")
+	b, _ := newWorkChat(s, control, "codexcrash")
+	finished, crashed := s.Token("lost"), s.Token("crash")
+	finishGate, crashGate := fakemodel.NewBarrier(), fakemodel.NewBarrier()
+	defer finishGate.Release()
+	defer crashGate.Release()
+	enqueue(s, finishGate, fakemodel.Text(answerFor(finished)))
+	post(s, a.ID, "Finish quietly "+finished)
+	awaitBarrier(s, finishGate)
+	enqueue(s, crashGate)
+	post(s, b.ID, "Crash in the middle "+crashed)
+	awaitBarrier(s, crashGate)
 	aPath, bPath := nativeWorkPath(s, a.ID), nativeWorkPath(s, b.ID)
-	s.CrashSUT()
+	crashBeforeCompletedCallback(s, aPath, finishGate)
 	s.StartSUT()
+	awaitMessage(s, a.ID, answerFor(finished))
+	awaitMessage(s, control.ID, finished)
 	awaitMessage(s, b.ID, "Pi request interrupted")
 	assertInterrupted(s, b.ID)
-	for i, chat := range [...]string{a.ID, b.ID} {
-		next := askWork(s, control.ID, chat, "next"+fmt.Sprint(i))
-		assertSingleFinal(s, chat, next)
-		s.Check("continue the same Pi session after recovery", nativeWorkPath(s, chat) == [...]string{aPath, bPath}[i], "unchanged path", nativeWorkPath(s, chat))
-	}
+	nextA, nextB := s.Token("nexta"), s.Token("nextb")
+	checkRecoveredTurn(s, control.ID, b.ID, bPath, nextB)
+	checkRecoveredTurn(s, control.ID, a.ID, aPath, nextA)
 	assertSingleFinal(s, a.ID, finished)
 	s.Check("old attempts are never replayed", countPrompts(s, finished) == 1 && countPrompts(s, crashed) == 1 &&
 		len(answerPosts(s, a.ID, finished)) == 1, "one call each and one final POST", fmt.Sprint(s.RequestTail(10)))
+}
+
+func crashBeforeCompletedCallback(s *scenario, path string, finish *fakemodel.Barrier) {
+	s.T.Helper()
+	// The native Pi host can finish writing while the Teams helper is stopped.
+	testOK(s.T, harness.FreezeOutsideStoreWrite(s.SUT, entryStore(s)))
+	defer harness.Thaw(s.SUT)
+	finish.Release()
+	s.Require("Pi records a completed run while the Teams helper is stopped", commandLimit, func() (bool, string) {
+		tree, err := pitranscript.ReadTree(s.Ctx(), path)
+		if err != nil {
+			return false, err.Error()
+		}
+		final, err := tree.ForkPoint("")
+		return err == nil && final != "", fmt.Sprint(final, " ", err)
+	})
+	s.CrashSUT()
+}
+
+func checkRecoveredTurn(s *scenario, control, chat, path, next string) {
+	s.T.Helper()
+	answerPrompt(s, chat, "Next question "+next, next)
+	awaitMessage(s, control, next)
+	assertSingleFinal(s, chat, next)
+	s.Check("continue the same Pi session after recovery", nativeWorkPath(s, chat) == path, path, nativeWorkPath(s, chat))
 }

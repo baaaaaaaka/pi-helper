@@ -361,8 +361,8 @@ func (s *Scenario) renderMessage(b *strings.Builder, n *normalizer, m fakegraph.
 	if sender == "" {
 		sender = string(m.Origin)
 	}
-	if m.Instance == "cxp-cli" {
-		sender = "cxp-cli" // posted by a cxp command the scenario ran
+	if m.Instance == "cxp-cli" || m.Instance == "pih-cli" {
+		sender = m.Instance
 	}
 	extra := ""
 	if m.MessageType != "message" {

@@ -60,8 +60,17 @@ func TestAcceptedProgressBatchCrashRecovery(t *testing.T) {
 	}
 	fault := s.Graph.AddFault(fakegraph.Fault{Name: "accepted-batch-held", Method: "POST", ChatID: work.ID,
 		Kind: fakegraph.FaultAcceptedHold, Times: 1, Match: match})
-	playPiProgress(s, notes, answer)
+	// Match the frozen fixture's separate first progress post before the held merged batch.
+	gate := fakemodel.NewBarrier()
+	defer gate.Release()
+	enqueue(s, fakemodel.Text(notes[0]), fakemodel.ToolCall{Name: "bash", Arguments: `{"command":"true"}`})
+	enqueue(s, gate, fakemodel.Text(notes[1]), fakemodel.ToolCall{Name: "bash", Arguments: `{"command":"true"}`})
+	playPiProgress(s, notes[2:], answer)
+	modelCount(s, records+1)
 	post(s, work.ID, "Run progress batch "+token)
+	awaitBarrier(s, gate)
+	awaitMessage(s, work.ID, notes[0])
+	gate.Release()
 	s.Require("Graph accepts and holds a merged progress POST", commandLimit, func() (bool, string) {
 		return fault.Fired() == 1 && countIn(s, work.ID, notes[2]) == 1, fmt.Sprint(fault.Fired())
 	})

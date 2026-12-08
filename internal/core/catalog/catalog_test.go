@@ -120,6 +120,7 @@ func replaceApproved(text string) string {
 	return strings.NewReplacer(
 		"Model: Codex account default", "Model: Pi default",
 		"codex-helper-outbox:", "pih-outbox:",
+		"CXP Machine Inbox", "PIH Machine Inbox",
 		"cxp teams", "pih teams",
 		"cxp skills", "pih skills",
 		"`codex update", "`pi update",
