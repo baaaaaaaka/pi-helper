@@ -1,0 +1,179 @@
+package piagent
+
+import (
+	"context"
+	"errors"
+	"os"
+	"sync"
+)
+
+type attempt struct {
+	mu         sync.Mutex
+	target     target
+	key        string
+	endpoint   Endpoint
+	admission  chan struct{}
+	cancelWait context.Context
+	stopWait   context.CancelFunc
+	submitted  bool
+	cancelled  bool
+	current    string
+	native     string
+	mapped     bool
+	notified   bool
+}
+
+func newAttempt(t target, key string, endpoint Endpoint) *attempt {
+	wait, stop := context.WithCancel(context.Background())
+	return &attempt{target: t, key: key, endpoint: endpoint, admission: make(chan struct{}), cancelWait: wait, stopWait: stop}
+}
+
+func (r *attempt) begin() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.cancelled {
+		return false
+	}
+	r.submitted = true
+	return true
+}
+
+func (r *attempt) matches(ev event) bool {
+	return ev.Target == r.target ||
+		(ev.Target == (target{}) && ev.Type == "input" && ev.Source == "teams" && ev.InputID == r.key)
+}
+
+func (r *attempt) track(ev event) {
+	if !r.matches(ev) {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	switch {
+	case ev.Type == "run_start":
+		r.current = ev.RunID
+		if ev.RunID == r.key {
+			r.native = ev.RunID
+		}
+	case ev.Type == "run_end" && r.current == ev.RunID:
+		r.current = ""
+	case ev.Type == "input" && ev.InputID == r.key && ev.Status == "delivered":
+		r.mapped = true
+		if r.current != "" {
+			r.native = r.current
+		}
+	}
+}
+
+func (r *attempt) runID() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.native
+}
+
+func (r *attempt) delivered() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.mapped
+}
+
+func (r *attempt) notify(hooks TurnHooks, ev event) {
+	if hooks.Activity != nil {
+		hooks.Activity()
+	}
+	r.started(hooks, r.runID())
+	if hooks.Retrying != nil && ev.Event.Type == "auto_retry_start" && r.runID() != "" {
+		hooks.Retrying(ev.Event.Error, "")
+	}
+}
+
+func (r *attempt) started(hooks TurnHooks, native string) {
+	if native != "" && !r.notified {
+		r.notified = true
+		if hooks.Started != nil {
+			hooks.Started(native)
+		}
+	}
+}
+
+func (a *Adapter) Interrupt(ctx context.Context, convID int64) error {
+	a.mu.Lock()
+	r := a.active[convID]
+	a.mu.Unlock()
+	if r == nil {
+		return nil
+	}
+	r.mu.Lock()
+	r.cancelled = true
+	submitted := r.submitted
+	r.mu.Unlock()
+	if !submitted {
+		return nil
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-r.admission:
+		return r.interrupt(ctx)
+	}
+}
+
+func (r *attempt) interrupt(ctx context.Context) error {
+	w, t, err := dial(ctx, r.endpoint)
+	if err != nil {
+		return err
+	}
+	defer w.close()
+	if t != r.target {
+		return errors.New("Pi host session changed before cancel")
+	}
+	native := r.runID()
+	if native != "" {
+		_, err = r.cancelExact(w, native)
+		return err
+	}
+	cancelled, err := r.cancelExact(w, r.key)
+	if err != nil || cancelled {
+		return err
+	}
+	return r.cancelInjected(ctx, w)
+}
+
+func (r *attempt) cancelInjected(ctx context.Context, w *wire) error {
+	tree, err := readTarget(ctx, r.target.session())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	keys, unresolved, err := tree.CancelCandidates(r.key)
+	if err != nil || !unresolved {
+		return err
+	}
+	for _, key := range keys {
+		selected, err := r.cancelExact(w, key)
+		if selected || err != nil {
+			return err
+		}
+	}
+	return errors.New("Pi host did not confirm a running ID for the injected input")
+}
+
+func (r *attempt) cancelExact(w *wire, key string) (bool, error) {
+	var result struct {
+		Queued  []string
+		Running string
+	}
+	q := request{Type: "cancel", Target: &r.target, Selector: "`" + key + "`"}
+	if err := w.call(q, &result, nil); err != nil {
+		return false, err
+	}
+	for _, removed := range result.Queued {
+		if removed == r.key {
+			r.stopWait()
+			return true, nil
+		}
+	}
+	return result.Running == key, nil
+}
