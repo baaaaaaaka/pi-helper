@@ -38,3 +38,5 @@
 - [x] M16 验收并合并（P1-15 非浏览器部分通过：OpenAI 与 Bedrock，越界与 30x 零请求）。M07a 已提交在 mod/M07a，等 M23（skills）合并后再合并
 - [x] W4 第一批已派发：M17 M19 M22；M24（pihd 组装）、M25（E2E 场景）等 M07a 合并后派发
 - [x] M23 M22 M09b 验收并合并；修正 egress 测试默认 pi 路径。node 全量（run.sh）：35 项，33 通过，0 失败
+- [x] M07a（cxp store+engine 原样移植，engine race 测试在 master 上通过，259.7 s）+ M07c（unsupported_levels 并入 cxp store，删除 store_m01_old）、M17（历史 TUI）、M19（CLI 与首次运行）验收并合并。`pih --help` 可用。
+- 下一步：派发 M24（pihd 组装）→ M25（E2E 场景移植与格式差分）；同时派发 M26 性能验收（PLAN §3 全部预算）。
