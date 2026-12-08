@@ -6,7 +6,10 @@ import (
 )
 
 const MaxProgressBatch = 16
-const MaxRecoveryBatch = maxBatch
+const MaxRecoveryBatch = 256
+
+// Recovery groups share the existing outbox and frozen batch lifecycle. Their
+// queued rows may yield to ordinary messages; sending rows never do.
 const RecoveryGroupPrefix = "recovery:"
 
 func (o Outbox) Recovery() bool {
@@ -20,49 +23,43 @@ func batchLimit(head Outbox) int {
 	return MaxProgressBatch
 }
 
-// ProgressBatchCandidates uses the sequence index because even a settled
-// intervening row ends the adjacent window.
+// ProgressBatchCandidates reads a bounded adjacent window starting at the
+// head. Ordinary progress never crosses a final or another execution.
+// Recovery can combine complete mirror records within its source group. Neither
+// crosses a split message, attachment, reply, delay, or already frozen batch.
 func (t *Tx) ProgressBatchCandidates(head Outbox, now int64) ([]Outbox, error) {
 	if head.ProgressGroup == "" || head.BatchHead != 0 {
 		return nil, nil
 	}
-	rows, err := t.rows(`SELECT `+outboxColumns+outboxFrom+`
-WHERE o.binding_id=? AND o.seq>=? ORDER BY o.seq LIMIT ?`, head.BindingID, head.Seq, batchLimit(head))
-	candidates, err := list(scanOutbox, rows, err)
+	rows, err := collect(scanOutbox)(t.rows(`SELECT `+outboxCols+` FROM outbox WHERE conv_id=? AND seq>=? ORDER BY seq LIMIT ?`, head.ConvID, head.Seq, batchLimit(head)))
 	if err != nil {
 		return nil, err
 	}
-	for i, r := range candidates {
-		if !r.canBatchWith(head, now) {
-			return candidates[:i], nil
+	var batch []Outbox
+	for _, r := range rows {
+		if r.State != OutQueued || r.HoldTurn != 0 || r.BatchHead != 0 || r.ProgressGroup != head.ProgressGroup || r.Kind != head.Kind || r.Part != 1 || r.Parts != 1 || r.Mention || r.ReplyTo != "" || r.NextAttemptAt > now || r.HashAlgo != "" {
+			break
 		}
 		_, file, err := t.OutboxFile(r.ID)
 		if err != nil {
 			return nil, err
 		}
 		if file {
-			return candidates[:i], nil
+			break
 		}
+		batch = append(batch, r)
 	}
-	return candidates, nil
+	return batch, nil
 }
 
-func (r Outbox) canBatchWith(head Outbox, now int64) bool {
-	return r.State == OutQueued && r.HoldRun == 0 && r.BatchHead == 0 &&
-		r.ProgressGroup == head.ProgressGroup && r.Kind == head.Kind && r.Part == 1 &&
-		r.Parts == 1 && !r.Mention && r.ReplyTo == "" && r.AppendTo == "" && r.NextAttemptAt <= now
-}
-
-// FreezeProgressBatch keeps source parts intact and freezes the transport
-// payload and membership so definite rejections retry the same batch.
+// FreezeProgressBatch records the exact transport payload and membership
+// before BeginSend, in the same transaction. Original source parts remain
+// intact. A definite rejection retries this same batch, never a larger one.
 func (t *Tx) FreezeProgressBatch(rows []Outbox, body string, hash []byte) error {
 	if len(rows) == 0 || (len(rows) == 1 && !rows[0].Recovery()) || len(rows) > batchLimit(rows[0]) || body == "" {
 		return fmt.Errorf("store: invalid progress batch")
 	}
-	head, err := t.outHead(rows[0].ID)
-	if err != nil {
-		return err
-	}
+	head := rows[0]
 	candidates, err := t.ProgressBatchCandidates(head, t.now)
 	if err != nil {
 		return err
@@ -74,36 +71,10 @@ func (t *Tx) FreezeProgressBatch(rows []Outbox, body string, hash []byte) error 
 		if candidates[i].ID != r.ID {
 			return fmt.Errorf("%w: nonadjacent progress batch", ErrState)
 		}
-	}
-	_, err = t.exec(`UPDATE outbox SET batch_head=?,batch_body=CASE WHEN id=? THEN ? END,
- transport_hash=CASE WHEN id=? THEN ? ELSE transport_hash END WHERE binding_id=? AND seq BETWEEN ? AND ?`,
-		head.ID, head.ID, body, head.ID, hash, head.BindingID, head.Seq, candidates[len(rows)-1].Seq)
-	return err
-}
-
-const heldOutboxSQL = `SELECT id FROM outbox WHERE binding_id=? AND hold_run=? AND state='queued'
- AND hold_run IS NOT NULL ORDER BY seq LIMIT ?`
-
-// ReleaseHeldProgress moves final parts after the transcript prefix committed
-// in the same transaction, preserving their delivery keys.
-func (t *Tx) ReleaseHeldProgress(binding, run int64) error {
-	rows, err := t.rows(heldOutboxSQL, binding, run, maxBatch+1)
-	ids, err := list(value[int64], rows, err)
-	if err != nil || len(ids) == 0 {
-		return err
-	}
-	last, err := t.LastSeq(binding)
-	if err != nil {
-		return err
-	}
-	for i, id := range ids {
-		if _, err := t.exec(`UPDATE outbox SET hold_run=NULL,seq=? WHERE id=?`, last+int64(i)+1, id); err != nil {
+		if _, err := t.exec(`UPDATE outbox SET batch_head=? WHERE id=?`, head.ID, r.ID); err != nil {
 			return err
 		}
 	}
-	return nil
-}
-
-func (t *Tx) HasHeldProgress(binding int64) (bool, error) {
-	return value[bool](t.row(`SELECT EXISTS(SELECT 1 FROM outbox WHERE binding_id=? AND hold_run IS NOT NULL AND state='queued')`, binding))
+	_, err = t.exec(`UPDATE outbox SET batch_body=?,body_hash=? WHERE id=?`, body, hash, head.ID)
+	return err
 }

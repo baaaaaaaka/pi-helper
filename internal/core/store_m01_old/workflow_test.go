@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/baaaaaaaka/pi-helper/internal/core/store"
+	"github.com/baaaaaaaka/pi-helper/internal/core/store_m01_old"
 )
 
 func require(t *testing.T, err error) {
