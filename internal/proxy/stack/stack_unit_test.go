@@ -4,19 +4,18 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/baaaaaaaka/pi-helper/internal/proxy/config"
@@ -504,10 +503,6 @@ func TestReservationEnsuresDifferentPorts(t *testing.T) {
 // Start retry / canRetry behaviour
 // ---------------------------------------------------------------------------
 
-func fakeFailingSSHScript(counterFile string) string {
-	return fmt.Sprintf("#!/bin/sh\necho x >> '%s'\nexit 1\n", counterFile)
-}
-
 // failedStartTunnel reports an immediate tunnel exit without relying on OS
 // process scheduling. Process lifecycle behavior is tested in the SSH package.
 type failedStartTunnel struct{ done chan struct{} }
@@ -647,69 +642,48 @@ func TestMonitorReportsFatalOnImmediateExit(t *testing.T) {
 }
 
 func TestMonitorDoesNotRestartTunnelAfterCloseDuringBackoff(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("skip shell script test on windows")
-	}
-	dir := t.TempDir()
-	counterFile := filepath.Join(dir, "counter")
-	script := filepath.Join(dir, "ssh")
-	if err := os.WriteFile(script, []byte(fakeFailingSSHScript(counterFile)), 0o700); err != nil {
-		t.Fatalf("write script: %v", err)
-	}
-	t.Setenv("PATH", dir)
-
-	tun, err := ssh.NewTunnel(ssh.TunnelConfig{
-		Host:      "example.com",
-		Port:      22,
-		User:      "alice",
-		SocksPort: 12345,
-	})
-	if err != nil {
-		t.Fatalf("NewTunnel error: %v", err)
-	}
-	if err := tun.Start(); err != nil {
-		t.Fatalf("Start error: %v", err)
-	}
-
-	s := &Stack{
-		Profile:   config.Profile{Host: "example.com", Port: 22, User: "alice"},
-		SocksPort: 12345,
-		tunnel:    tun,
-		fatalCh:   make(chan error, 1),
-		stopCh:    make(chan struct{}),
-	}
-
-	go s.monitor(Options{MaxRestarts: 10, RestartBackoff: 200 * time.Millisecond})
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		data, _ := os.ReadFile(counterFile)
-		if strings.Count(string(data), "x") == 1 {
-			break
+	synctest.Test(t, func(t *testing.T) {
+		initial := &failedStartTunnel{done: make(chan struct{})}
+		if err := initial.Start(); err != nil {
+			t.Fatal(err)
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("initial fake ssh invocation was not recorded")
+		restarts, factory := countFailedTunnels(t)
+		s := &Stack{
+			Profile: config.Profile{Host: "example.com", Port: 22, User: "alice"},
+			tunnel:  initial,
+			fatalCh: make(chan error, 1),
+			stopCh:  make(chan struct{}),
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		const backoff = time.Hour
+		start := time.Now()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			s.monitor(Options{MaxRestarts: 1, RestartBackoff: backoff, newTunnel: factory})
+		}()
 
-	if err := s.Close(context.Background()); err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			err = nil
+		// The initial exit is already ready, so the monitor can only block in backoff.
+		synctest.Wait()
+		select {
+		case <-done:
+			t.Fatal("monitor exited before Close")
+		default:
 		}
-		if err != nil {
+		if err := s.Close(context.Background()); err != nil {
 			t.Fatalf("Close error: %v", err)
 		}
-	}
-	time.Sleep(300 * time.Millisecond)
+		<-done
 
-	data, _ := os.ReadFile(counterFile)
-	if got := strings.Count(string(data), "x"); got != 1 {
-		t.Fatalf("monitor restarted tunnel after Close: invocation count=%d", got)
-	}
-	select {
-	case err := <-s.fatalCh:
-		t.Fatalf("unexpected fatal after Close: %v", err)
-	default:
-	}
+		if waited := time.Since(start); waited != 0 {
+			t.Fatalf("Close did not interrupt the backoff: waited %v", waited)
+		}
+		if *restarts != 0 {
+			t.Fatalf("monitor attempted %d restarts after the initial exit", *restarts)
+		}
+		select {
+		case err := <-s.fatalCh:
+			t.Fatalf("unexpected fatal after Close: %v", err)
+		default:
+		}
+	})
 }

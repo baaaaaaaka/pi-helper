@@ -136,7 +136,7 @@ jobs:
         include:
           # Metal is compiled in (embedded shaders); the CPU path is used
           # unless the helper asks for the GPU (llama-server --device none).
-          - { arch: arm64, runner: macos-15, cmake: "-DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON -DCMAKE_OSX_DEPLOYMENT_TARGET=13.3" }
+          - { arch: arm64, runner: macos-26, cmake: "-DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON -DCMAKE_OSX_DEPLOYMENT_TARGET=13.3" }
           # Upstream disables Metal on Intel; CPU variants cover old and new x86.
           - { arch: x64, runner: macos-15-intel, cmake: "-DGGML_METAL=OFF -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DCMAKE_OSX_DEPLOYMENT_TARGET=13.3" }
     steps:
@@ -199,11 +199,12 @@ jobs:
         include:
           # x64: every CPU variant (loaded at run time) plus the Vulkan plugin,
           # which is kept in gpu/ and only loaded when the helper asks for the GPU.
-          - { arch: x64, runner: windows-2025, vcvars: x64, msystem: UCRT64, msys: mingw-w64-ucrt-x86_64-gcc, cmake: "-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DGGML_VULKAN=ON" }
+          - { arch: x64, runner: windows-2025, vcvars: x64, msystem: UCRT64, msys: mingw-w64-ucrt-x86_64-gcc, cmake: "-DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DGGML_VULKAN=ON" }
           # arm64: built natively so it can be smoke-tested; armv8.2-a instead of
           # upstream's armv8.7-a so first-generation Windows-on-ARM devices work.
-          - { arch: arm64, runner: windows-11-arm, vcvars: arm64, msystem: CLANGARM64, msys: mingw-w64-clang-aarch64-clang, cmake: "-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER_TARGET=arm64-pc-windows-msvc -DCMAKE_CXX_COMPILER_TARGET=arm64-pc-windows-msvc -DCMAKE_C_FLAGS=-march=armv8.2-a -DCMAKE_CXX_FLAGS=-march=armv8.2-a" }
+          - { arch: arm64, runner: windows-11-arm, vcvars: arm64, msystem: CLANGARM64, msys: mingw-w64-clang-aarch64-clang, cmake: "-DCMAKE_C_COMPILER_TARGET=arm64-pc-windows-msvc -DCMAKE_CXX_COMPILER_TARGET=arm64-pc-windows-msvc -DCMAKE_C_FLAGS=-march=armv8.2-a -DCMAKE_CXX_FLAGS=-march=armv8.2-a" }
     env:
+      LLVM_VERSION: 22.1.0
       VULKAN_VERSION: 1.4.313.2
     steps:
       - uses: actions/checkout@v4
@@ -214,6 +215,18 @@ jobs:
           internal/asr/ci/ffmpeg-fetch-source.sh ffmpeg-src
       - name: Install Ninja
         run: choco install ninja -y --no-progress
+      - name: Install LLVM for Windows x64
+        if: matrix.arch == 'x64'
+        run: |
+          # MSVC 14.52's STL requires at least Clang 22.
+          $installer = "$env:RUNNER_TEMP\llvm.exe"
+          $install = "$env:RUNNER_TEMP\asr-llvm"
+          $version = $env:LLVM_VERSION
+          curl.exe --fail --silent --show-error --location --output $installer "https://github.com/llvm/llvm-project/releases/download/llvmorg-$version/LLVM-$version-win64.exe"
+          if ($LASTEXITCODE -ne 0) { throw "Failed to download LLVM $version" }
+          $process = Start-Process -FilePath $installer -ArgumentList "/S", "/D=$install" -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "LLVM $version installer exited with $($process.ExitCode)" }
+          "LLVM_BIN=$install\bin" >> $env:GITHUB_ENV
       - name: Install Vulkan SDK (build only; not shipped)
         if: matrix.arch == 'x64'
         run: |
@@ -229,8 +242,15 @@ jobs:
           rem The VC++ runtime is shipped app-local (Package). A static CRT in every
           rem DLL crashes llama-server (0xC0000409) while it loads the model.
           set CRT=-DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL
+          set "CC=clang"
+          set "CXX=clang++"
+          if defined LLVM_BIN (
+            set "CC=%LLVM_BIN%\clang.exe"
+            set "CXX=%LLVM_BIN%\clang++.exe"
+          )
+          "%CXX%" --version || exit /b 1
           cd src
-          cmake -S . -B ..\build -G Ninja %COMMON_CMAKE% %CRT% ${{ matrix.cmake }} || exit /b 1
+          cmake -S . -B ..\build -G Ninja %COMMON_CMAKE% %CRT% "-DCMAKE_C_COMPILER=%CC%" "-DCMAKE_CXX_COMPILER=%CXX%" ${{ matrix.cmake }} || exit /b 1
           cmake --build ..\build || exit /b 1
       - name: Package llama.cpp
         run: |
@@ -315,7 +335,7 @@ jobs:
         include:
           - { platform: linux-x64, runner: ubuntu-24.04 }
           - { platform: linux-arm64, runner: ubuntu-24.04-arm }
-          - { platform: macos-arm64, runner: macos-15 }
+          - { platform: macos-arm64, runner: macos-26 }
           - { platform: macos-x64, runner: macos-15-intel }
           - { platform: win-x64, runner: windows-2025 }
           - { platform: win-arm64, runner: windows-11-arm }
