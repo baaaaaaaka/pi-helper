@@ -138,7 +138,7 @@ func (a *Adapter) uploadTarget(name string) (string, error) {
 	}
 	var rnd [4]byte
 	_, _ = rand.Read(rnd[:])
-	sub := "pih-" + a.cfg.Now().UTC().Format("20060102-150405") + "-" + hex.EncodeToString(rnd[:])
+	sub := "codex-" + a.cfg.Now().UTC().Format("20060102-150405") + "-" + hex.EncodeToString(rnd[:])
 	segs := append(strings.Split(strings.Trim(a.cfg.UploadFolder, "/"), "/"), sub, name)
 	for i, s := range segs {
 		if s == "" || s == "." || s == ".." {

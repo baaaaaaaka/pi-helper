@@ -485,6 +485,7 @@ func (e *Engine) workStatus(cs *convState) string {
 	label, state, cwd, running, paused := cs.label, cs.state, cs.cwd, cs.running != nil, cs.paused
 	autoParkOff := cs.autoParkOff
 	activity := e.runActivityLocked(cs)
+	nativeRunning := running && cs.running.codexTurnID != ""
 	e.mu.Unlock()
 	var queued, unsent, unconfirmed int
 	_ = e.update(func(tx *store.Tx) error {
@@ -515,7 +516,10 @@ func (e *Engine) workStatus(cs *convState) string {
 	if unconfirmed > 0 {
 		text += catalogText("commands.work-status.delivery-awaiting-send-unconfirmed-retained-without", unsent, unconfirmed)
 	}
-	return text
+	if nativeRunning {
+		return text + catalogText("commands.work-status.native-turn-running")
+	}
+	return text + catalogText("commands.work-status.native-turn-none-observed")
 }
 
 // restartConfirm is a `helper restart` confirmation the new process owes.

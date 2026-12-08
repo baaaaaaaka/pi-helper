@@ -39,7 +39,10 @@ func TestChatListsMostRecentLast(t *testing.T) {
 	beta, _ := newWorkChat(s, control, "beta")   // s002
 	ask := func(chatID, label string) {
 		token := s.Token(label)
-		enqueue(s, fakemodel.Text(answerFor(token)))
+		testOK(t, s.Model.Enqueue(fakemodel.Reply{
+			Steps:     []fakemodel.Step{fakemodel.Text(answerFor(token))},
+			ChatUsage: fakemodel.ChatUsage{Input: 1200, Output: 80},
+		}))
 		post(s, chatID, "Please answer "+token)
 		_, ok := s.WaitSUTMessage(chatID, answerFor(token), commandLimit)
 		s.Check("the "+label+" turn is answered", ok && countPrompts(s, token) == 1, "answered", strings.Join(s.Transcript(chatID, 4), " | "))
@@ -73,7 +76,12 @@ func TestChatListsMostRecentLast(t *testing.T) {
 		rows = append(rows, l+" —")
 	}
 	s.Check("`list` uses the same order", inOrder(list, rows...), strings.Join(want, ", "), clip(list, 600))
-	stats := expectCommand(s, control.ID, "stats", "Scope: all Work chats")
-	s.Check("`stats` lists the chats with usage in the same order", inOrder(stats, "| s002 |", "| s001 |"),
-		"s002, then s001", fmt.Sprint(clip(stats, 1200)))
+	post(s, control.ID, "stats")
+	stats, ok := s.WaitSUTMessage(control.ID, "Scope: all Work chats", commandLimit)
+	if !ok {
+		t.Fatal("missing Control stats reply")
+	}
+	s.Check("`stats` lists the chats with usage in the same order",
+		inOrder(stats.Content, "<tr><td>s003</td>", "<tr><td>s002</td>", "<tr><td>s001</td>"),
+		"s003, then s002, then s001", fmt.Sprint(clip(stats.Content, 1200)))
 }

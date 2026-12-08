@@ -53,27 +53,28 @@ func TestCapacityContinuesAfterProviderRetryExhaustion(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "turns", "CAP-CONTINUE", harness.Options{
 		Guarantees: []string{"capacity-retries-continue"},
-		Title:      "capacity: refused turn/start resends the prompt; after Codex accepted the turn every retry sends `continue`",
+		Title:      "capacity: after Pi records the input, provider failures resume with `continue`",
 		Budget:     90 * time.Second,
 	})
 	modelCount(s, 3)
 	control := readyControlChat(s)
-	work, _ := newWorkChat(s, control, "cap-continue")
-	token := s.Token("capacity")
-	answer := "Recovered from capacity " + token
+	work, _ := newWorkChat(s, control, "capcontinue")
+	token := s.Token("capcont")
+	answer := "Answered after continuing " + token
 	testOK(t, s.Model.Enqueue(
 		fakemodel.Reply{Status: 529, Error: overloadedMessage},
 		fakemodel.Reply{Steps: []fakemodel.Step{fakemodel.StreamError(overloadedMessage)}},
 		fakemodel.Reply{Steps: []fakemodel.Step{fakemodel.Text(answer)}},
 	))
-	post(s, work.ID, "Task hit by capacity "+token)
+	post(s, work.ID, "Task refused then accepted at capacity "+token)
 	checkModelPrompt(s, 1, token)
-	checkModelPrompt(s, 2, token)
-	req := modelRequest(s, 3)
-	prompt := modelPrompt(s, req)
-	s.Check("after acceptance pih sends only the recovery instruction",
-		req.Path == "/v1/chat/completions" && strings.Contains(prompt, "continue") && !strings.Contains(prompt, token),
-		"continue without the original prompt in the last user message", clip(prompt, 500))
+	for _, seq := range []int{2, 3} {
+		req := modelRequest(s, seq)
+		prompt := modelPrompt(s, req)
+		s.Check(fmt.Sprintf("accepted input resumes with continue on attempt %d", seq),
+			req.Path == "/v1/chat/completions" && prompt == "continue" && strings.Count(req.Body, token) == 1,
+			"continue with the original prompt present once in the history", clip(prompt, 500))
+	}
 	checkCapacitySuccess(s, work.ID, answer)
 }
 

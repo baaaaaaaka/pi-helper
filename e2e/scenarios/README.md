@@ -53,3 +53,15 @@ H1 验证接管与停用、Graph 权限、默认模型、Skills、崩溃恢复�
 
 使用 `./scripts/e2e-container.sh /tmp/pih-research/H1/run -run '<测试名正则>' -v`
 运行 H1 场景。Go 包测试仍用 `go test -race -count=1`。
+
+## H4
+
+场景检查 fork 历史、容量恢复、聊天重建、附件、统计、标签和接管。
+容量恢复按 Pi 是否已写入原请求断言。崩溃用例等待 Graph 接受事件或
+SQLite 提交。恢复后仍检查投递次数和原消息引用。
+H4 清单在 /tmp/pih-research/e2e-run1-group4.txt。离线复跑命令如下。
+
+```sh
+cases=$(awk '/^Test/ {print}' /tmp/pih-research/e2e-run1-group4.txt | paste -sd'|')
+./scripts/e2e-container.sh /tmp/pih-research/H4/run -run "^($cases)$" -v -parallel 3 -timeout 8m
+```

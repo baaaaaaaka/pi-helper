@@ -86,6 +86,36 @@ func visitSession(s history.Session, visit func(history.Session) error, depth in
 	return nil
 }
 
+func resolveTeamSession(root string, target session.SessionID) (session.SessionID, error) {
+	rel, err := filepath.Rel(root, target.Path)
+	if err == nil && filepath.IsLocal(rel) {
+		return target, nil
+	}
+	project := filepath.Dir(target.Path)
+	if filepath.Base(filepath.Dir(project)) != "sessions" || !strings.HasPrefix(filepath.Base(project), "--") {
+		return target, nil
+	}
+	canonical, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return session.SessionID{}, err
+	}
+	if rel, err := filepath.Rel(canonical, target.Path); err == nil && filepath.IsLocal(rel) {
+		return target, nil
+	}
+	// Verify the copied header even when the old home is still mounted.
+	copied, err := filepath.EvalSymlinks(filepath.Join(canonical, filepath.Base(project), filepath.Base(target.Path)))
+	if err != nil {
+		return session.SessionID{}, err
+	}
+	rel, err = filepath.Rel(canonical, copied)
+	if err != nil || !filepath.IsLocal(rel) {
+		return session.SessionID{}, errors.New("Pi session copy resolves outside the sessions directory")
+	}
+	target.Path = copied
+	id, _, err := checkSession(target)
+	return id, err
+}
+
 func checkSession(target session.SessionID) (session.SessionID, string, error) {
 	actual, cwd, err := readSession(target.Path)
 	if err == nil && target.HeaderID != actual.HeaderID {

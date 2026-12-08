@@ -74,7 +74,7 @@ func (p *piTracker) open(path string) error {
 	if p.reader != nil {
 		return nil
 	}
-	r, err := session.Resume(path, p.safe)
+	r, err := session.ResumeMirror(path, p.safe)
 	p.reader = r
 	return err
 }

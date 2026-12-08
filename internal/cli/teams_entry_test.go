@@ -47,3 +47,15 @@ func TestTeamsRunRefusesUnsafeScopesBeforeStartingDaemon(t *testing.T) {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, &out, &stderr)
 	}
 }
+
+func TestTeamsRunRejectsNonpositivePollInterval(t *testing.T) {
+	for _, interval := range []string{"0s", "-1s"} {
+		t.Run(interval, func(t *testing.T) {
+			var out, stderr bytes.Buffer
+			code := Execute(t.Context(), []string{"teams", "run", "--interval", interval}, bytes.NewReader(nil), &out, &stderr)
+			if code != 1 || !strings.Contains(stderr.String(), "--interval must be positive") {
+				t.Fatalf("exit %d, stdout %q, stderr %q", code, &out, &stderr)
+			}
+		})
+	}
+}

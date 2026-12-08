@@ -32,8 +32,11 @@ func TestDiagnosticsAreReadOnly(t *testing.T) {
 
 	checkLiveDiagnostics(s)
 	tok2 := s.Token("during")
+	// Stop after Graph accepts the answer and before the helper can send a completion alert.
+	hold := s.Graph.AddFault(fakegraph.Fault{Name: "hold final receipt", Method: "POST",
+		ChatID: work.ID, Kind: fakegraph.FaultAcceptedHold, Times: 1, Match: answerPostMatcher(answerFor(tok2))})
 	answerPrompt(s, work.ID, "Still answering? "+tok2, tok2)
-	awaitMessage(s, control.ID, tok2)
+	s.Check("Graph accepted the second answer", hold.Fired() == 1, "one accepted answer", fmt.Sprint(hold.Fired()))
 	checkStoppedDiagnostics(s)
 }
 

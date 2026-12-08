@@ -75,10 +75,20 @@ func recreateWorkWithHistory(s *scenario, old, first string) fakegraph.ChatInfo 
 		"teams", "chat", "recreate", "s001", "--history", "full", "--yes")
 	awaitMessage(s, fresh.ID, "Work chat is ready.")
 	assertMoveNotice(s, old, fresh.ID, since, "Open the new Work chat for s001:")
-	for _, text := range []string{"Plan the cache", "Cache planned", "Add eviction", "Eviction added", first,
+	for _, text := range []string{"Cache planned", "Add eviction", "Eviction added", answerFor(first),
+		"Import complete",
 		"Full local Pi history is now up to date in this chat.", "Work chat recreated: s001.", "Work chat is ready."} {
 		n := countIn(s, fresh.ID, text)
 		s.Check("new work chat includes "+text, n == 1, "one occurrence", fmt.Sprint(n))
+	}
+	for _, text := range []string{"Session: Plan the cache", "Plan the cache", "Please answer " + first} {
+		n := 0
+		for _, msg := range s.SUTMessages(fresh.ID) {
+			if strings.Contains(msg.Content, "<p>"+text+"</p>") {
+				n++
+			}
+		}
+		s.Check("new work chat includes "+text, n == 1, "one paragraph", fmt.Sprint(n))
 	}
 	order := []string{"Eviction added", "Work chat recreated: s001.", "Work chat is ready."}
 	at := 0
@@ -99,13 +109,13 @@ func recreateRefused(s *scenario, want string, args ...string) {
 }
 
 func runRecreate(s *scenario, before map[string]bool, previous, announcement string, args ...string) fakegraph.ChatInfo {
-	result := s.RunCLIAs(commandLimit, harness.CLIAs{Poll: true}, args...)
+	result := s.RunCLIAs(commandLimit, harness.CLIAs{}, args...)
 	if result.Code != 0 {
 		s.T.Fatalf("pih %s: exit %d: %s", strings.Join(args, " "), result.Code, result.Combined)
 	}
 	for _, chat := range s.Graph.Chats() {
 		if !before[chat.ID] {
-			want := []string{announcement, chat.ID, "Previous Chat ID: " + previous}
+			want := []string{announcement, "Chat ID: " + chat.ID, "Previous Chat ID: " + previous}
 			for _, text := range want {
 				s.Check("recreate output includes "+text, strings.Contains(result.Stdout, text), text, result.Stdout)
 			}
@@ -126,7 +136,7 @@ func assertMoveNotice(s *scenario, old, fresh string, since int64, label string)
 	}
 	moved := notices[0]
 	s.Check("old chat gets one @mentioned link", moved.RequestSeq > since && len(moved.Mentions) == 1 &&
-		strings.Contains(moved.Content, fresh) && strings.Contains(moved.PlainText(), label), label, moved.PlainText())
+		containsTeamsChatLink(moved.Content, fresh) && strings.Contains(moved.PlainText(), label), label, moved.PlainText())
 	if messages := s.SUTMessages(fresh); len(messages) > 0 {
 		s.Check("old chat link is posted first", moved.RequestSeq < messages[0].RequestSeq,
 			"moved link before announcement", fmt.Sprintf("%d vs %d", moved.RequestSeq, messages[0].RequestSeq))
