@@ -6,7 +6,9 @@
 
 - `pih setup` 先选代理，再准备托管 Pi，随后借助 Pi SDK 配置凭据和默认模型。
   首次配置时可显式沿用现有 cxp SSH profile。配置源只读。
-- `pih history list` 用原生 Pi 会话目录更新历史缓存，并输出 JSON。
+- `pih`、`pih tui`、`pih history tui` 共用历史 TUI；`history list` 输出同源 JSON。
+  根命令先做首次配置。已有代理选择和 Pi 默认模型时从缓存画首帧。
+  按完整身份接入 pihd。Ctrl+Alt+Q 返回列表。pihd 未运行时提示 `pih daemon run`。
 - `pih run --` 默认启动 Pi。代理配置保存在 config.sqlite。显式命令继承代理环境。
 - `pih provider add <source>` 接受 HTTP(S) 清单或 HTTPS Git 仓库的
   `manifest.json`。Git 地址用 `git+https://` 或 `.git` 后缀。
@@ -46,5 +48,12 @@ go test -race -count=1 ./internal/cli/... ./internal/service/...
 ./scripts/check.sh
 ```
 
-真实终端脚本见 [setup](../setup/README.md)。离线 Teams 场景见
-[e2e/scenarios](../../e2e/scenarios/README.md)。
+离线容器使用与 [容器脚本](../../scripts/e2e-container.sh) 相同的环境和可写的 `/bench`（例如 `--tmpfs /bench:rw,mode=1777`）。
+
+```sh
+go build -buildvcs=false -o "$TMPDIR/pih" ./cmd/pih
+go build -o "$TMPDIR/pty" ./node/pi-launcher/test/pty
+python3 internal/cli/history_pty_test.py "$TMPDIR/pih" "$TMPDIR/pty"
+go run ./tools/bench generate -kind L-INDEX -out "$TMPDIR/index"
+python3 internal/cli/history_pty_test.py "$TMPDIR/pih" "$TMPDIR/pty" "$TMPDIR/index"
+```

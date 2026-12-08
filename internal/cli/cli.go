@@ -57,9 +57,9 @@ func newRootCmd() *cobra.Command {
 	cmd.AddCommand(
 		newInitCmd(opts), newSetupCmd(opts), newDoctorCmd(opts), newRunCmd(opts),
 		newProxyCmd(opts), newProviderCmd(opts), newSecretCmd(opts), newTeamsCmd(opts),
-		newUpgradeCmd(opts), newSelftestCmd(opts), newHistoryCmd(), newSkillsCmd(),
+		newUpgradeCmd(opts), newSelftestCmd(opts), newHistoryCmd(opts), newSkillsCmd(),
 		newDaemonCmd(opts), newOpenCmd(),
-		pending("tui", "Browse Pi history in a terminal UI", "history TUI (M17)"),
+		newTuiCmd(opts, "Browse Pi history in a terminal UI"),
 		newDelegateCmd(opts),
 	)
 	rejectUnknownSubcommands(cmd)
@@ -73,21 +73,7 @@ func (o *rootOptions) root(cmd *cobra.Command, args []string) error {
 	if o.upgradePi {
 		return o.runPiUpgrade(cmd, args)
 	}
-	profile := ""
-	if len(args) == 1 {
-		profile = args[0]
-		cfg, err := o.readConfig()
-		if err != nil {
-			return err
-		}
-		if _, found := cfg.FindProfile(profile); !found {
-			return fmt.Errorf("unknown command %q for %q", profile, cmd.Name())
-		}
-	}
-	if err := o.firstRun(cmd, profile); err != nil {
-		return err
-	}
-	return unavailable("history TUI (M17)")
+	return runDefaultTui(cmd, o)
 }
 
 // Cobra otherwise permits unknown actions in command groups with a help handler.
