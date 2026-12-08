@@ -379,6 +379,49 @@ H5	internal/e2e/scenarios/sharedhome/testdata/TAKEOVER-CRASH-MID.golden	73	"   |
 H5	internal/e2e/scenarios/sharedhome/testdata/TAKEOVER-CRASH-MID.golden	89	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
 H5	internal/e2e/scenarios/sharedhome/testdata/TAKEOVER-THAW-EARLY.golden	70	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
 H5	internal/e2e/scenarios/sharedhome/testdata/TAKEOVER-THAW-EARLY.golden	86	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/commands/testdata/CMD-FORK.golden	84	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/commands/testdata/CMD-FORK.golden	113	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/commands/testdata/CMD-FORK.golden	145	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/commands/testdata/FORK-CTL.golden	97	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/commands/testdata/FORK-CTL.golden	132	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/commands/testdata/FORK-CTL.golden	148	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/commands/testdata/FORK-RUNNING.golden	84	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/commands/testdata/FORK-RUNNING.golden	113	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/commands/testdata/FORK-RUNNING.golden	145	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/edits/testdata/EDIT-GENERATED-TITLE.golden	81	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/edits/testdata/EDIT-GENERATED-TITLE.golden	97	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/edits/testdata/EDIT-GENERATED-TITLE.golden	125	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/edits/testdata/EDIT-TITLE-HELD.golden	72	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/edits/testdata/EDIT-TITLE-HELD.golden	100	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/edits/testdata/EDIT-TITLE-RESTART.golden	70	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/edits/testdata/EDIT-TITLE-RESTART.golden	86	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/turns/testdata/CAP-CONTINUE.golden	65	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/turns/testdata/CHILD-GUARD.golden	70	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/turns/testdata/CHILD-GUARD.golden	86	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/dashboard/testdata/WORK-RECREATE.golden	85	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/dashboard/testdata/WORK-RECREATE.golden	160	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/chats/testdata/R-37-out.golden	54	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/chats/testdata/R-37-out.golden	80	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/faults/testdata/GRAPH-OUTAGE.golden	71	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/faults/testdata/GRAPH-OUTAGE.golden	86	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H5	internal/e2e/scenarios/faults/testdata/GRAPH-OUTAGE.golden	121	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+H3	internal/e2e/scenarios/turns/testdata/CAP-RETRY.golden	60	"   | <p>Codex is at capacity right now; the request will be retried automatically for up to 5 minutes.</p>\n"	"   | <p>Connection dropped. Pi is reconnecting.</p>\n   | <p>Selected model is at capacity. Please try a different model.</p>\n"
+H4	internal/e2e/scenarios/turns/testdata/CAP-CONTINUE.golden	1	"# CAP-CONTINUE: capacity: refused turn/start resends the prompt; after Codex accepted the turn every retry sends `continue`\n"	"# CAP-CONTINUE: capacity: after Pi records the input, provider failures resume with `continue`\n"
+A2	internal/e2e/scenarios/turns/testdata/CAP-CONTINUE.golden	60	"   | <p>Codex is at capacity right now; the request will be retried automatically for up to 5 minutes.</p>\n"	"   | <p>Pi is at capacity right now; the request will be retried automatically for up to 5 minutes.</p>\n"
+A3	internal/e2e/scenarios/dashboard/testdata/CONTROL-RECREATE.golden	116	"   stdout| Title: 🏠 Codex Control - e2ehost\n"	"   stdout| Title: 🏠 Pi Control - e2ehost\n"
+R9	internal/e2e/scenarios/edits/testdata/EDIT-LABEL.golden	111	"   | <p>s001 (active): idle, 0 queued. Directory: <code><root>/work/label</code>. Auto park: on. Native turn: none observed. Goal status: unconfirmed.</p>\n"	"   | <p>s001 (active): idle, 0 queued. Directory: <code><root>/work/label</code>. Auto park: on. Native turn: none observed.</p>\n"
+R9	internal/e2e/scenarios/turns/testdata/SILENCE.golden	93	"-- <msg:12> helper (html)\n"	"-- <msg:11> helper (html)\n"
+R9	internal/e2e/scenarios/turns/testdata/SILENCE.golden	96	"-- <msg:13> owner (html)\n"	"-- <msg:12> owner (html)\n"
+R9	internal/e2e/scenarios/turns/testdata/SILENCE.golden	102	"   | <p>Received at <a href=\"https://teams.microsoft.com/l/message/<chat:2>/<msg:13>?context=%7B%22contextType%22%3A%22chat%22%7D\"><event-time></a></p>\n"	"   | <p>Received at <a href=\"https://teams.microsoft.com/l/message/<chat:2>/<msg:12>?context=%7B%22contextType%22%3A%22chat%22%7D\"><event-time></a></p>\n"
+R9	internal/e2e/scenarios/turns/testdata/SILENCE.golden	106	"-- <msg:14> helper (html)\n"	"-- <msg:13> helper (html)\n"
+A2	internal/e2e/scenarios/dashboard/testdata/DASH-ORDER.golden	139	"   | <p><strong>STATS: Codex tokens</strong></p>\n"	"   | <p><strong>STATS: Pi tokens</strong></p>\n"
+H2	internal/e2e/scenarios/dashboard/testdata/DASH-ORDER.golden	144	"   | <tr><td><strong>input</strong></td><td>3,600</td></tr>\n"	"   | <tr><td><strong>input</strong></td><td>2,401</td></tr>\n"
+H2	internal/e2e/scenarios/dashboard/testdata/DASH-ORDER.golden	146	"   | <tr><td><strong>output</strong></td><td>240 (reasoning 60)</td></tr>\n   | <tr><td><strong>total</strong></td><td>3,840</td></tr>\n"	"   | <tr><td><strong>output</strong></td><td>161</td></tr>\n   | <tr><td><strong>total</strong></td><td>2,562</td></tr>\n"
+H2	internal/e2e/scenarios/dashboard/testdata/DASH-ORDER.golden	151	"   | <tr><td>gpt-5-codex</td><td>overall</td><td>3,600</td><td>N/A</td><td>240 (reasoning 60)</td><td>3,840</td></tr>\n   | <tr><td>gpt-5-codex</td><td>medium</td><td>3,600</td><td>N/A</td><td>240 (reasoning 60)</td><td>3,840</td></tr>\n"	"   | <tr><td>fake/probe</td><td>overall</td><td>2,401</td><td>N/A</td><td>161</td><td>2,562</td></tr>\n   | <tr><td>fake/probe</td><td>medium</td><td>2,400</td><td>N/A</td><td>160</td><td>2,560</td></tr>\n   | <tr><td>fake/probe</td><td>unknown</td><td>1</td><td>N/A</td><td>1</td><td>2</td></tr>\n"
+H2	internal/e2e/scenarios/dashboard/testdata/DASH-ORDER.golden	156	"   | <tr><td>s003</td><td>1,200</td><td>N/A</td><td>80 (reasoning 20)</td><td>1,280</td></tr>\n   | <tr><td>s002</td><td>1,200</td><td>N/A</td><td>80 (reasoning 20)</td><td>1,280</td></tr>\n   | <tr><td>s001</td><td>1,200</td><td>N/A</td><td>80 (reasoning 20)</td><td>1,280</td></tr>\n"	"   | <tr><td>s003</td><td>1</td><td>N/A</td><td>1</td><td>2</td></tr>\n   | <tr><td>s002</td><td>1,200</td><td>N/A</td><td>80</td><td>1,280</td></tr>\n   | <tr><td>s001</td><td>1,200</td><td>N/A</td><td>80</td><td>1,280</td></tr>\n"
+H2	internal/e2e/scenarios/dashboard/testdata/DASH-ORDER.golden	161	"   | <ul><li><strong>model/effort attribution:</strong> 1 model(s), 1 per-effort group(s)</li>\n"	"   | <ul><li><strong>model/effort attribution:</strong> 1 model(s), 2 per-effort group(s)</li>\n   | <li>1 model or effort group(s), 2 total, have missing metadata; they remain <code>unknown</code> instead of being guessed or merged</li>\n"
+C1	internal/e2e/scenarios/dashboard/testdata/DASH-ORDER.golden	284	"   | Effective: Codex Official (<code>gpt-5-codex</code>)<br>\n   | Selector: <code>default (dynamic Codex account default)</code><br>\n"	"   | Effective: Pi Official (<code>fake/probe</code>)<br>\n   | Selector: <code>default (dynamic Pi account default)</code><br>\n"
+C1	internal/e2e/scenarios/dashboard/testdata/DASH-ORDER.golden	289	"   | Global default for new chats: Codex Official (<code>gpt-5-codex</code>) (existing chats are unchanged)<br>\n   | Model profile: Codex Official (<code>gpt-5-codex</code>)<br>\n"	"   | Global default for new chats: Pi Official (<code>fake/probe</code>) (existing chats are unchanged)<br>\n   | Model profile: Pi Official (<code>fake/probe</code>)<br>\n"
 ```
 
 ## G5 核对依据
@@ -400,6 +443,15 @@ G5 逐行核对了 M25c 的 46 个场景。TSV 表末尾的 232 行为本次登�
 - **K2**（29 行）“pih 第一次启动时新建自己的 control chat，不接管 cxp 的 chat，也不导入 cxp 的会话。” 用于删除导入 cxp 数据才会产生的 rc.59 迁移报告及其消息外壳。
 - **R2**（11 行）“pih 对用户统一使用 pi 的级别名：off / minimal / low / medium / high / xhigh / max。” “`effort list` 只列当前模型实际可用的级别。” “`effort set <级别>` 遇到当前模型不支持的级别：明确拒绝，并列出可用的级别。” 用于模型的可用级别及拒绝提示。模型名依据 C1。
 - **R9**（15 行）“v1 不实现。” “`helper goal ...` 会回复"这个 helper 版本还没有 goal 功能"（沿用 cxp 对未开放命令的统一回复格式）。” 用于取消路径里检查和停止原生 goal 的专用提示及独立确认消息。
+
+## H4 核对依据
+
+- **C1 补充** “显示格式沿用 cxp，模型名写成 `provider/model`。” 用于 DASH-ORDER 的模型查询行。
+- **H2** “内容换成 pi 能提供的：按模型统计 token（输入、输出、缓存读、缓存写）和**费用**，以及上下文占用。” 用于 DASH-ORDER 的 Pi token 数值、归属及缺失元数据说明。聊天行保持原排序。
+- **A3** “`🏠 Pi Control - <机器名>`。” 用于 CLI 输出的 Control chat 标题。
+- **H3** “重试期间显示同样格式的 `Pi is reconnecting`，频率限制不变。” 用于 Pi 原生自动重试的状态行和同格式的诊断正文。
+- **H4** “具体次数改为‘pi 自己的重试 + pih 的续上’”。用于容量场景的标题，模型请求仍断言已接纳后只发送 `continue`。
+- **R9 补充** “v1 不实现。” 删除工作状态中的 goal 专用字段。SILENCE 中已删除的 goal 消息占用一个编号，后续三条消息及原请求的收据链接各向前移一个编号。
 
 ## Owner 裁定的 strict 清单撤销
 

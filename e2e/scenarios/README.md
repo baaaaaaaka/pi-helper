@@ -44,3 +44,15 @@ Graph 调用来源判断接管。入口恢复夹具在 daemon 停止时写入原
 重启后核对历史消息 ID、检查点和监督器版本。
 
 场景结果和失败定位见 [PORT-STATUS.md](PORT-STATUS.md)。
+
+## H4
+
+场景检查 fork 历史、容量恢复、聊天重建、附件、统计、标签和接管。
+容量恢复按 Pi 是否已写入原请求断言。崩溃用例等待 Graph 接受事件或
+SQLite 提交。恢复后仍检查投递次数和原消息引用。
+H4 清单在 /tmp/pih-research/e2e-run1-group4.txt。离线复跑命令如下。
+
+```sh
+cases=$(awk '/^Test/ {print}' /tmp/pih-research/e2e-run1-group4.txt | paste -sd'|')
+./scripts/e2e-container.sh /tmp/pih-research/H4/run -run "^($cases)$" -v -parallel 3 -timeout 8m
+```
