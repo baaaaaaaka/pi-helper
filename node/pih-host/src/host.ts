@@ -56,7 +56,10 @@ function controls(barrier: Barrier, submissions: Submissions, terminal: VirtualT
         });
         pi.on("ui_prompt_start", (event) => {
             const target = submissions.target;
-            if (target) report({ type: "session_event", target, event: { type: event.type, kind: event.kind } });
+            if (target) {
+                pi.appendEntry("pih.dialog");
+                report({ type: "session_event", target, event: { type: event.type, kind: event.kind } });
+            }
         });
         pi.on("ui_prompt_end", (event) => {
             const target = submissions.target;

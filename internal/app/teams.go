@@ -18,6 +18,7 @@ import (
 	"github.com/baaaaaaaka/pi-helper/internal/core/engine"
 	"github.com/baaaaaaaka/pi-helper/internal/core/exchange"
 	"github.com/baaaaaaaka/pi-helper/internal/core/lease"
+	"github.com/baaaaaaaka/pi-helper/internal/core/skillcmd"
 	"github.com/baaaaaaaka/pi-helper/internal/core/store"
 	"github.com/baaaaaaaka/pi-helper/internal/core/voice"
 	pihmath "github.com/baaaaaaaka/pi-helper/internal/math"
@@ -68,6 +69,8 @@ type teamsRuntime struct {
 	cfg                      *TeamsConfig
 	self                     lease.Ident
 	sessions, cache, version string
+	home, skillsConfigDir    string
+	start                    TeamsStartMode
 	now                      func() time.Time
 	http                     *http.Client
 	assets                   *assets.Manager
@@ -81,7 +84,7 @@ func (r teamsRuntime) run(ctx context.Context) error {
 	if err := os.MkdirAll(filepath.Dir(r.cfg.Anchor), 0700); err != nil {
 		return err
 	}
-	leaseCfg := lease.Config{Anchor: r.cfg.Anchor, Self: r.self, Timing: leaseTiming(r.seam), Wait: true, Clock: r.now,
+	leaseCfg := lease.Config{Anchor: r.cfg.Anchor, Self: r.self, Timing: leaseTiming(r.seam), Wait: r.start != TeamsForeground, Clock: r.now,
 		Report: r.reportStandby}
 	for ctx.Err() == nil {
 		holder, err := lease.Acquire(ctx, leaseCfg)
@@ -93,7 +96,7 @@ func (r teamsRuntime) run(ctx context.Context) error {
 		if release != nil {
 			return errors.Join(err, release)
 		}
-		if !lostOwnership(err) {
+		if r.start == TeamsForeground || !lostOwnership(err) {
 			return err
 		}
 		r.observe(Standby, 0)
@@ -177,7 +180,7 @@ func (r teamsRuntime) owned(ctx context.Context, holder *lease.Holder, st *store
 		return err
 	}
 	defer func() { err = errors.Join(err, mail.Close()) }()
-	tr := voice.New(asr.NewManaged(asr.ManagedConfig{
+	tr := voice.New(asr.New(os.Getenv("PIH_TEAMS_ASR_COMMAND"), nil, asr.ManagedConfig{
 		CacheDir: filepath.Join(r.cache, "asr"), Hostname: r.self.Host, HTTPClient: r.http,
 		Logf: func(string, ...any) { r.log.failure("ASR maintenance") },
 	}), "")
@@ -188,6 +191,9 @@ func (r teamsRuntime) owned(ctx context.Context, holder *lease.Holder, st *store
 	}
 	config := r.engineConfig(st, ch, ag, tr, holder.Plan())
 	config.Notifier = teamsWorkflowNotifier{st: st, client: fenced, log: r.log}
+	commands := skillcmd.New(skillcmd.Options{ConfigDir: r.skillsConfigDir, HomeDir: r.home, Now: r.now})
+	defer func() { err = errors.Join(err, commands.Close()) }()
+	config.Skills = commands
 	e, err := engine.New(config)
 	if err != nil {
 		return err

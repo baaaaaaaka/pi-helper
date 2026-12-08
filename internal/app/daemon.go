@@ -26,11 +26,16 @@ type Network struct {
 	Close  func() error
 }
 
+type TeamsStartMode string
+
+const TeamsForeground TeamsStartMode = "foreground"
+
 type Config struct {
 	RuntimeDir, StateDir, AgentDir, CacheDir, Home string
 	Host, HostEntry, Version                       string
 	TeamsPathConfig                                string
 	Teams                                          *TeamsConfig
+	TeamsStart                                     TeamsStartMode
 	Seam                                           *testseam.Seam
 	Now                                            func() time.Time
 	Log                                            io.Writer
@@ -103,11 +108,12 @@ func runDaemon(parent context.Context, cfg Config, network Network, self lease.I
 	local := &localReport{cfg: cfg, self: self, mode: LocalOnly}
 	brokerDone := make(chan error, 1)
 	workers.Go(func() { brokerDone <- broker.run(ctx) })
-	restart := make(chan error, 1)
+	teamsExit := make(chan error, 1)
 	if cfg.Teams != nil {
 		local.observe(Standby, 0)
 		teams := teamsRuntime{cfg: cfg.Teams, self: self, now: cfg.Now, http: network.HTTP, assets: network.Assets,
 			log: log, seam: cfg.Seam, sessions: cfg.SessionsDir(), cache: cfg.CacheDir, version: cfg.Version,
+			home: cfg.Home, skillsConfigDir: filepath.Dir(cfg.TeamsPathConfig), start: cfg.TeamsStart,
 			observe: local.observe, agent: func(ctx context.Context) (engine.Agent, error) {
 				models, err := hosts.models(ctx)
 				if err != nil {
@@ -117,12 +123,15 @@ func runDaemon(parent context.Context, cfg Config, network Network, self lease.I
 			}}
 		workers.Go(func() {
 			err := teams.run(ctx)
-			if errors.Is(err, engine.ErrRestart) {
-				restart <- err
-			} else if ctx.Err() == nil {
-				local.observe(Stopped, 0)
-				log.failure("Teams engine")
+			if ctx.Err() != nil {
+				return
 			}
+			if errors.Is(err, engine.ErrRestart) || cfg.TeamsStart == TeamsForeground {
+				teamsExit <- err
+				return
+			}
+			local.observe(Stopped, 0)
+			log.failure("Teams engine")
 		})
 	}
 	workers.Go(func() { local.run(ctx, hosts, log) })
@@ -130,7 +139,7 @@ func runDaemon(parent context.Context, cfg Config, network Network, self lease.I
 	select {
 	case <-parent.Done():
 		return nil
-	case err := <-restart:
+	case err := <-teamsExit:
 		return err
 	case err := <-brokerDone:
 		if parent.Err() != nil {

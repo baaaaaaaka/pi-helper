@@ -18,18 +18,19 @@ func TestInterruptionNoticeText(t *testing.T) {
 		Guarantees: []string{"R-33", "B-5", "interrupt-notice-once-no-internal-ids"},
 		Title:      "interruption notice: one per interrupted turn, at restart, before the next turn, without internal ids",
 		Budget:     150 * time.Second,
+		Golden:     harness.GoldenOptions{FinishedNotices: "several chats finish together after the restart"},
 	})
 	modelCount(s, 6)
 	control := readyControlChat(s)
 	a, _ := newWorkChat(s, control, "int-a")
 	b, _ := newWorkChat(s, control, "int-b")
 	c, _ := newWorkChat(s, control, "int-c")
+	running := [...]string{s.Token("runa"), s.Token("runb")}
 	quick := s.Token("idlec")
 	answerPrompt(s, c.ID, "Quick task "+quick, quick)
 	awaitMessage(s, control.ID, quick)
 	for i, work := range [...]string{a.ID, b.ID} {
-		label := [...]string{"runa", "runb"}[i]
-		token := s.Token(label)
+		token := running[i]
 		gate := fakemodel.NewBarrier()
 		defer gate.Release()
 		enqueue(s, gate)

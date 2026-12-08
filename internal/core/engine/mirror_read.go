@@ -119,6 +119,9 @@ type mirrorDelivery struct {
 func (e *Engine) renderMirrorBatch(ctx context.Context, f *mirrorFile, thread string, outs []transcript.Output) ([]mirrorDelivery, error) {
 	var records []mirrorDelivery
 	for _, o := range outs {
+		if o.Kind == transcript.OutputDialog && f.catchingUp(o) {
+			continue
+		}
 		if o.Kind == transcript.OutputEnd {
 			records = append(records, mirrorDelivery{o: o})
 			continue
@@ -288,6 +291,8 @@ func (e *Engine) renderMirrorMode(ctx context.Context, conv int64, thread string
 	switch {
 	case o.User || o.Kind == transcript.OutputPrompt:
 		doc = userDoc(strings.TrimSpace(o.Text))
+	case o.Kind == transcript.OutputDialog:
+		doc = statusDoc("Pi is waiting for TUI input.")
 	case o.Kind == transcript.OutputStatus || o.Kind == transcript.OutputCompact:
 		doc = statusDoc(o.Text) // commentary, compaction: Pi status
 	default:

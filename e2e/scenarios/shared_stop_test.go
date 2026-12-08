@@ -2,6 +2,8 @@ package scenarios
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -15,31 +17,31 @@ func TestStoppedAcrossAHelperRestart(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "sharedhome", "STOP-RESTART", harness.Options{
 		Guarantees: []string{"F-XM-4"}, Budget: leaseScenarioLimit, Seam: stopSeam(),
-		Title: "a persistent stop survives both a foreground run and a service restart",
+		Title: "stopped across a restart: a foreground start exits and a service-run helper stands by, with no Graph traffic, until `cxp teams start`",
 	})
 	modelCount(s, 2)
 	control := readyControlChat(s)
-	chat := warmOwner(s, control, "stop-restart")
+	chat := warmOwnerWithPrompt(s, control, "stoprestart", "Before the stop")
 	stopOwnerWithCLI(s)
 	run := s.RunCLIAs(commandLimit, harness.CLIAs{Poll: true}, "teams", "run")
 	s.Check("a foreground start refuses a stopped installation", run.Code != 0 && strings.Contains(run.Combined, "pih teams start"), "refused with start instructions", run.Combined)
 	standby := startStandby(s, "B", "host-b")
-	checkStoppedStandby(s, standby, chat)
+	checkStoppedStandby(s, standby, chat, "While stopped", func() { startFromHostC(s) })
 }
 
 func TestStopOnASharedHomeKeepsTheStandbyIdle(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "sharedhome", "STOP-SHARED", harness.Options{
 		Guarantees: []string{"F-XM-4", "F-XM-1"}, Budget: leaseScenarioLimit, Seam: stopSeam(),
-		Title: "a standby stays idle after the owner is stopped and starts only when a third host reenables Teams",
+		Title: "shared home: `cxp teams stop` stops the owner and the other host's standby does not take over; after `cxp teams start` it does, and answers once",
 	})
 	modelCount(s, 2)
 	control := readyControlChat(s)
-	chat := warmOwner(s, control, "stop-shared")
+	chat := warmOwner(s, control, "stopshared")
 	b := startStandby(s, "B", "host-b")
 	stopOwnerWithCLI(s)
-	checkStoppedStatus(s, "pih teams stop")
-	checkStoppedStandby(s, b, chat)
+	checkStoppedStatus(s, "`pih teams stop`")
+	checkStoppedStandby(s, b, chat, "While stopped", func() { startFromHostC(s) })
 	checkOwnerNotice(s, control.ID, "host-b")
 }
 
@@ -48,15 +50,23 @@ func TestServiceChildStandsByInsteadOfRestarting(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "sharedhome", "SERVICE-STANDBY", harness.Options{
 		Guarantees: []string{"F-XM-4", "F-XM-1"}, Budget: leaseScenarioLimit, Seam: stopSeam(),
-		Title: "the same service process waits for a live owner and a kill switch before taking over",
+		Title: "a service-run helper refused by a live owner or the kill-switch file stands by in-process with no Graph traffic, and takes over once the refusal is gone",
 	})
 	modelCount(s, 2)
 	control := readyControlChat(s)
-	chat := warmOwner(s, control, "service-standby")
+	chat := warmOwner(s, control, "svcstandby")
 	b := startStandby(s, "B", "host-b")
 	initial := b.Instance()
-	stopOwnerWithCLI(s)
-	checkStoppedStandby(s, b, chat)
+	disabled := filepath.Join(filepath.Dir(entryStore(s)), "DISABLED")
+	testOK(t, os.WriteFile(disabled, nil, 0o600))
+	waitTeamsDisabled(s)
+	s.Require("the same service child observes the stop file", commandLimit, func() (bool, string) {
+		return b.Running() && strings.Contains(b.Output(), "Teams lease: disabled"), b.Output()
+	})
+	run := s.RunCLIAs(commandLimit, harness.CLIAs{Hostname: "host-c", Poll: true}, "teams", "run")
+	s.Check("a foreground helper on another host also refuses to run while disabled",
+		run.Code != 0 && strings.Contains(run.Combined, "pih teams start"), "refused with start instructions", run.Combined)
+	checkStoppedStandby(s, b, chat, "While disabled", func() { testOK(t, os.Remove(disabled)) })
 	s.Check("the same service child takes over", b.Running() && initial == b.Instance(), initial, b.Instance())
 	checkOwnerNotice(s, control.ID, "host-b")
 }
@@ -68,19 +78,24 @@ func stopOwnerWithCLI(s *scenario) {
 	waitTeamsDisabled(s)
 }
 
-func checkStoppedStandby(s *scenario, peer harness.SUT, chat string) {
+func checkStoppedStandby(s *scenario, peer harness.SUT, chat, prompt string, resume func()) {
 	s.T.Helper()
 	token := s.Token("held")
-	post(s, chat, "While stopped "+token)
+	post(s, chat, prompt+" "+token)
 	s.Check("service process remains on standby with no model call", peer.Running() && !servesTeams(peer) && countPrompts(s, token) == 0,
 		"running, not owner, 0 calls", peer.Output())
 	assertPeerQuiet(s, peer, 0)
 	enqueue(s, fakemodel.Text(answerFor(token)))
 	from := s.Graph.LastSeq()
-	run := s.RunCLIAs(commandLimit, harness.CLIAs{Hostname: "host-c"}, "teams", "start")
-	s.Check("another host removes the stop", run.Code == 0, "exit 0", run.Combined)
+	resume()
 	awaitMessage(s, chat, answerFor(token))
 	sent := s.Graph.Requests(fakegraph.RequestFilter{Since: from, Method: "POST", ChatID: chat, Instance: peer.Instance()})
 	s.Check("the waiting service sends the held answer once", len(sent) > 0 && countPrompts(s, token) == 1, "one execution by standby", fmt.Sprint(sent))
 	assertSingleFinal(s, chat, token)
+}
+
+func startFromHostC(s *scenario) {
+	s.T.Helper()
+	run := s.RunCLIAs(commandLimit, harness.CLIAs{Hostname: "host-c"}, "teams", "start")
+	s.Check("another host removes the stop", run.Code == 0, "exit 0", run.Combined)
 }

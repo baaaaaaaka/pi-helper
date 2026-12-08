@@ -61,6 +61,7 @@ func (o *rootOptions) runTeams(cmd *cobra.Command, _ []string) error {
 	if desc != "" {
 		return errors.New(desc)
 	}
+	cfg.TeamsStart = app.TeamsForeground
 	return launchDaemon(cmd, cfg)
 }
 
