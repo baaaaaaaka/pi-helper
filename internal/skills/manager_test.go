@@ -240,7 +240,7 @@ func TestManagerNormalizesLegacyGitLabSSHRemoteForGitOperations(t *testing.T) {
 	source := Source{
 		ID:         "legacy-gitlab",
 		Name:       "legacy",
-		RemoteURL:  "ssh://gitlab-master.nvidia.com:12051/jawei/fgx_tin_skill.git",
+		RemoteURL:  "ssh://gitlab.corp.example:12051/team/sample_skill.git",
 		Ref:        "main",
 		TargetKind: TargetAgents,
 		TargetRoot: filepath.Join(mgr.HomeDir, ".agents", "skills"),
@@ -260,7 +260,7 @@ func TestManagerNormalizesLegacyGitLabSSHRemoteForGitOperations(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sync legacy source: %v", err)
 	}
-	wantRemote := "ssh://git@gitlab-master.nvidia.com:12051/jawei/fgx_tin_skill.git"
+	wantRemote := "ssh://git@gitlab.corp.example:12051/team/sample_skill.git"
 	if runner.fetchRemote != wantRemote {
 		t.Fatalf("fetch remote = %q, want %q", runner.fetchRemote, wantRemote)
 	}

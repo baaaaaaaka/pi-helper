@@ -81,9 +81,9 @@ func TestRedactURLSecretsKeepsSSHUserAndRedactsPassword(t *testing.T) {
 func TestAuthHintGitLabSSHIncludesPortAndMissingUserNote(t *testing.T) {
 	hint := authHint(Source{
 		Provider:  "gitlab",
-		RemoteURL: "ssh://gitlab-master.nvidia.com:12051/jawei/fgx_tin_skill.git",
+		RemoteURL: "ssh://gitlab.corp.example:12051/team/sample_skill.git",
 	})
-	if !strings.Contains(hint, "`ssh -T -p 12051 git@gitlab-master.nvidia.com`") {
+	if !strings.Contains(hint, "`ssh -T -p 12051 git@gitlab.corp.example`") {
 		t.Fatalf("auth hint missing port-aware SSH check:\n%s", hint)
 	}
 	if !strings.Contains(hint, "SSH URL has no user") {
@@ -106,12 +106,12 @@ func TestAuthHintSSHKeepsExplicitUser(t *testing.T) {
 
 func TestAuthHintRedactsGenericHTTPRemoteSecrets(t *testing.T) {
 	hint := authHint(Source{
-		RemoteURL: "https://token:secret@git.example.com/acme/private.git",
+		RemoteURL: "https://token:secret@gitlab.corp.example/acme/private.git",
 	})
 	if strings.Contains(hint, "token:secret") {
 		t.Fatalf("auth hint leaked credential:\n%s", hint)
 	}
-	if !strings.Contains(hint, "https://<redacted>@git.example.com/acme/private.git") {
+	if !strings.Contains(hint, "https://<redacted>@gitlab.corp.example/acme/private.git") {
 		t.Fatalf("auth hint missing redacted remote:\n%s", hint)
 	}
 }

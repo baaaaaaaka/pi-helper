@@ -50,14 +50,14 @@ func TestParseURLGitLabFolder(t *testing.T) {
 }
 
 func TestParseURLGitLabCustomHostFolderWithQuery(t *testing.T) {
-	info, err := ParseURL("https://gitlab-master.nvidia.com/mmplex-video/agentic-skills/-/tree/main/skill-submit?ref_type=heads", URLParseOptions{})
+	info, err := ParseURL("https://gitlab.corp.example/team/agentic-skills/-/tree/main/skill-submit?ref_type=heads", URLParseOptions{})
 	if err != nil {
 		t.Fatalf("ParseURL: %v", err)
 	}
 	if info.Provider != "gitlab" {
 		t.Fatalf("provider = %q", info.Provider)
 	}
-	if info.RemoteURL != "https://gitlab-master.nvidia.com/mmplex-video/agentic-skills.git" {
+	if info.RemoteURL != "https://gitlab.corp.example/team/agentic-skills.git" {
 		t.Fatalf("remote = %q", info.RemoteURL)
 	}
 	if info.Name != "mmplex-video-agentic-skills" {
@@ -74,12 +74,12 @@ func TestParseURLGitLabSSHRemotePreservesOrDefaultsUser(t *testing.T) {
 		want string
 	}{
 		{
-			raw:  "ssh://git@gitlab-master.nvidia.com:12051/jawei/fgx_tin_skill.git",
-			want: "ssh://git@gitlab-master.nvidia.com:12051/jawei/fgx_tin_skill.git",
+			raw:  "ssh://git@gitlab.corp.example:12051/team/sample_skill.git",
+			want: "ssh://git@gitlab.corp.example:12051/team/sample_skill.git",
 		},
 		{
-			raw:  "ssh://gitlab-master.nvidia.com:12051/jawei/fgx_tin_skill.git",
-			want: "ssh://git@gitlab-master.nvidia.com:12051/jawei/fgx_tin_skill.git",
+			raw:  "ssh://gitlab.corp.example:12051/team/sample_skill.git",
+			want: "ssh://git@gitlab.corp.example:12051/team/sample_skill.git",
 		},
 	} {
 		info, err := ParseURL(tc.raw, URLParseOptions{})

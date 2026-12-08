@@ -75,7 +75,7 @@ func TestTeamsServiceWSLArgumentsUseExecToBypassLoginShell(t *testing.T) {
 		WorkingDir: "/home/baka",
 		Environment: map[string]string{
 			"PIH_TEAMS_SERVICE": "1",
-			"NO_PROXY":          "*.nvidia.com,nvidia.com,<local>",
+			"NO_PROXY":          "*.corp.example,corp.example,<local>",
 		},
 	}
 	args := m.taskCommand(spec).args
@@ -86,7 +86,7 @@ func TestTeamsServiceWSLArgumentsUseExecToBypassLoginShell(t *testing.T) {
 	if !strings.Contains(joined, "\x00--exec\x00env\x00") {
 		t.Fatalf("WSL service args should use --exec env to preserve glob proxy values: %#v", args)
 	}
-	if !slices.Contains(args, "NO_PROXY=*.nvidia.com,nvidia.com,<local>") {
+	if !slices.Contains(args, "NO_PROXY=*.corp.example,corp.example,<local>") {
 		t.Fatalf("WSL service args should preserve raw NO_PROXY value for env: %#v", args)
 	}
 }
