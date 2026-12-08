@@ -1,0 +1,147 @@
+package pi
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/gofrs/flock"
+)
+
+type Gate interface {
+	// Drain waits for active tasks after pausing new input. It returns the resume action.
+	Drain(context.Context) (resume func(), err error)
+}
+
+type Manager struct {
+	Root string
+	Node NodeResolver
+	NPM  NPM
+	Gate Gate
+}
+
+type Launch struct {
+	Version string
+	Node    string
+	Entry   string
+	runtime Runtime
+	lock    *flock.Flock
+}
+
+func (l *Launch) Close() error {
+	return errors.Join(l.runtime.Close(), l.lock.Close())
+}
+
+// Upgrade is the common installer action. An empty version selects npm's latest version.
+func (m *Manager) Upgrade(ctx context.Context, version string) (_ string, err error) {
+	if m.NPM == nil {
+		return "", errors.New("npm is required")
+	}
+	if version != "" && !validVersion(version) {
+		return "", invalidVersion(version)
+	}
+	lock, err := m.updateLock()
+	if err != nil {
+		return "", err
+	}
+	defer func() { err = errors.Join(err, lock.Close()) }()
+	r, err := m.Node.Acquire(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer func() { err = errors.Join(err, r.Close()) }()
+	if version == "" {
+		version, err = m.NPM.Latest(ctx, r)
+		if err != nil {
+			return "", fmt.Errorf("resolve Pi version: %w", err)
+		}
+		if !validVersion(version) {
+			return "", invalidVersion(version)
+		}
+	}
+	current, err := m.current()
+	if err != nil {
+		return "", err
+	}
+	if current == version {
+		return version, regular(entryPath(m.versionDir(version)))
+	}
+	if err := m.install(ctx, r, version); err != nil {
+		return "", err
+	}
+	if err := m.activate(ctx, version); err != nil {
+		return "", err
+	}
+	return version, nil
+}
+
+func (m *Manager) activate(ctx context.Context, version string) error {
+	if m.Gate != nil {
+		resume, err := m.Gate.Drain(ctx)
+		if err != nil {
+			return err
+		}
+		defer resume()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return m.switchCurrent(version)
+}
+
+func (m *Manager) install(ctx context.Context, r Runtime, version string) (err error) {
+	dir := m.versionDir(version)
+	ready := filepath.Join(dir, ".ready")
+	if err := regular(ready); err == nil {
+		return regular(entryPath(dir))
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	// The updater owns this version until it writes .ready. A killed
+	// installer leaves current unchanged and the next attempt rebuilds it.
+	if err := os.RemoveAll(dir); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, os.RemoveAll(dir))
+		}
+	}()
+	if err := m.NPM.Install(ctx, r, dir, version); err != nil {
+		return fmt.Errorf("install Pi %s: %w", version, err)
+	}
+	if err := regular(entryPath(dir)); err != nil {
+		return fmt.Errorf("Pi %s entrypoint: %w", version, err)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return atomicFile(ready, nil)
+}
+
+func (m *Manager) AcquireCurrent(ctx context.Context) (_ *Launch, err error) {
+	version, lock, err := m.retainCurrent()
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, lock.Close())
+		}
+	}()
+	r, err := m.Node.Acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &Launch{Version: version, Node: r.Node, Entry: entryPath(m.versionDir(version)), runtime: r, lock: lock}, nil
+}
+
+// SelfUpdateCommand uses the version found by Pi's own update check.
+func SelfUpdateCommand() []string {
+	return []string{"pih", "--upgrade-pi", "{version}"}
+}
