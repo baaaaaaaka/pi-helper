@@ -130,6 +130,20 @@ func (e *Engine) chatReadSpacing() time.Duration {
 	return min(e.t.Tick, time.Duration(float64(time.Second)/e.cfg.ReadRate))
 }
 
+func (e *Engine) chatReadDelay(now time.Time) time.Duration {
+	if now.Before(e.nextChatRead) {
+		return e.nextChatRead.Sub(now)
+	}
+	if e.readSchedule == nil || e.liveRun < liveReadsInARow || e.readWaiters.Load() == 0 {
+		return 0
+	}
+	// With one poll per slice, hot chats can take every token before
+	// an edit's reader wakes. Leave one slice for waiting readers.
+	e.liveRun = 0
+	e.nextChatRead = now.Add(e.t.Tick)
+	return e.t.Tick
+}
+
 func (e *Engine) readDispatchBatch(now time.Time) ([]int64, []bool) {
 	if e.readSchedule == nil {
 		return e.orderReads(now)
