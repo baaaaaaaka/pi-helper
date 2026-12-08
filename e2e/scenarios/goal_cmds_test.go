@@ -187,12 +187,33 @@ func checkForkArtifact(s *scenario, child, parent, dir string) {
 	testOK(s.T, os.WriteFile(filepath.Join(dir, report.file), report.data, 0o600))
 	waitOutboxSettled(s, entryStore(s))
 	checkpoint := nativeWorkPath(s, child)
-	appendToPiLeaf(s, checkpoint, "Check today's report", "Scheduled report is ready.\n\n```codex-helper-artifacts\n"+manifest+"\n```")
+	appendScheduledPiTurn(s, checkpoint, "Check today's report", "Scheduled report is ready.\n\n```codex-helper-artifacts\n"+manifest+"\n```")
 	awaitMessage(s, child, "Scheduled report is ready.")
+	onceEach(s, child, "scheduled child input", "Scheduled task started")
 	checkArtifact(s, child, report, report.name, "put")
 	s.Check("the local child turn uploads nothing to the parent", len(s.Graph.OutboundFiles(parent)) == 0, "0 uploads", fmt.Sprint(s.Graph.OutboundFiles(parent)))
 	for _, chat := range [...]string{child, parent} {
 		leaks := countIn(s, chat, manifest) + countIn(s, chat, "Some files could not be attached")
 		s.Check("the attachment manifest and failures stay out of Teams", leaks == 0, "0 visible messages", fmt.Sprint(leaks))
 	}
+}
+
+func appendScheduledPiTurn(s *scenario, path, prompt, answer string) {
+	s.T.Helper()
+	at := s.Opts.Now()
+	base := uint32(at.UnixNano())
+	promptID, markID, finalID := fmt.Sprintf("%08x", base), fmt.Sprintf("%08x", base+1), fmt.Sprintf("%08x", base+2)
+	input, kind := seedLocalMessage(at, promptID, piLeafID(s, path), prompt, 0)
+	marker := map[string]any{
+		"type": "custom", "customType": "pih.input", "id": markID, "parentId": promptID, "timestamp": at,
+		"data": map[string]string{"source": "scheduled", "entryId": promptID, "inputId": markID},
+	}
+	output, finalKind := seedLocalMessage(at, finalID, markID, answer, 1)
+	var records []byte
+	for _, row := range [...]map[string]any{input, marker, output} {
+		records = append(records, encodePiEntry(s, row)...)
+	}
+	appendPiBytes(s, path, records)
+	s.TrackHistory(path, harness.HistoryRecord{At: at, Kind: kind, Text: prompt},
+		harness.HistoryRecord{At: at, Kind: finalKind, Text: answer})
 }

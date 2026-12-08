@@ -129,6 +129,13 @@ func (t *Tracker) piInput(out []Output, r pitranscript.Output) []Output {
 	if p.prompt == nil || r.Input.EntryID != p.prompt.RecordID || r.ParentID != p.prompt.RecordID {
 		return out
 	}
+	// A scheduled Pi input is still native during final selection.
+	if r.Input.Source == "scheduled" && (p.origin == "" || p.origin == piNative) {
+		p.prompt.Schedule = &Schedule{}
+		out = append(out, *p.prompt)
+		p.prompt = nil
+		return out
+	}
 	origin := piOrigin(r.Input.Source)
 	switch origin {
 	case piTUI, piTeams:
