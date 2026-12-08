@@ -17,6 +17,8 @@ estimate. A caller can receive `KindPreparing` while setup continues.
 M13 checks pinned bytes, resumes downloads and atomically publishes assets.
 The backend holds the asset references while it can use their paths.
 The pinned llama-server and ffmpeg are probed before downloading the models.
+On Windows, the process launcher uses extended executable paths so the
+loader can find app-local DLLs in the content-addressed cache.
 
 The server uses a private key and binds to IPv4 loopback. The managed
 backend serializes requests, caps inference at four threads, uses CPU on
@@ -29,6 +31,11 @@ Run the offline checks with fake executables and loopback asset servers.
 GOPROXY=off GOSUMDB=off go test -race -count=1 ./internal/asr/...
 GOPROXY=off GOSUMDB=off go test -race -count=1 ./internal/assets/...
 ```
+
+For a native Windows speech test, set ASR_REAL_DIR to the directory with
+the runtime and ffmpeg archives, the two pinned GGUF files and the voice
+samples. Set ASR_REAL_PUBLISHED=0 and run
+`go test ./internal/asr -run '^TestRealModel$' -count=1 -v`.
 
 The `llama-asr-assets` workflow builds, verifies and can publish six platform
 archives. Nightly jobs use the published pins and real speech in five media
