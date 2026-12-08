@@ -1,101 +1,167 @@
-# M25 移植状态
+# M25c 移植状态
 
-M25 尚未达到完整验收。已登记 39 个有冻结 golden 的场景和 3 个直接断言场景。
-`LINKS` 和 `TEAMS-READ` 沿用 cxp 源测试的直接断言。
-`COEXISTENCE` 是覆盖 K1、K2 的 pih 专属场景。
-strict 覆盖检查报告 53/74 个 UX-DIFF 条目和 123/162 份场景 golden 没有映射。
+合并基点是 master `5fd263c8`，合并提交为 `1049249`。
+strict 清点为 **154/154** 个适用冻结场景和 **74/74** 个 UX 条目。
+8 个旧迁移场景按既有 owner 裁定撤销。三项原生 SQLite 入口场景保留在清点中。
+合并后 master 继续推进到 F4。该批生产代码及其待解冲突不属于本报告的运行基点。
 
-最终离线容器运行了 42 个真实场景，3 个通过，39 个失败。
-`WAKE-SYNTAX` 匹配冻结 golden，`LINKS` 和 `COEXISTENCE` 的直接断言通过。
-38 个场景报告字面差分，`TEAMS-READ` 在直接断言阶段失败。
+## 移植变化
 
-## 移植变更
+- F1 的原生 Pi transcript、F3 的接管与中断断言和 M25b 的模型请求次数及用户可见行为共同保留。
+- 在 M25b 的 112 项之外新增 42 项冻结场景。另有 5 个 F1 与 M25b 重复登记的既有场景，合并项为 `IMPORT-AGAIN`、`IMPORT-CRASH`、`R-9-10`、`MIR-PROGRESS-CATCHUP`、`MIR-REWRITE`。重复定义与未再使用的旧 fixture helper 已删除。
+- cxp fake app-server、Codex rollout、rc.59 JSON/legacy owner launcher 改为真实 Pi、fake model、Pi v3 JSONL、SQLite、Teams lease 和本地监督器。事件检查保留 Graph 请求、模型次数、进程切换与持久化证据。
+- `ENTRY-OLDANSWER` 将已送达的 final 置为 SQLite 的 sending 状态。`ENTRY-RESUMECHECK` 插入原生 transcript 检查点及 Graph 历史。`ENTRY-WATCHDOG-LEGACY` 直接安装并运行本地 SQLite 监督器，以 Graph 请求和子进程版本验证接管与升级。
+- 冻结 golden 继续做 SHA-256 校验。场景标题、输入文本、原生启动顺序和标记有夹具差分，仍保留于原始日志。这些差分未追加到批准登记。
 
-- cxp 的 fake app-server 改成 Pi 的 OpenAI 兼容测试 provider。用实际 HTTP 请求、流屏障和 Graph 可见事件代替 Codex 调用记录、脚本延迟和固定休眠。
-- `cxp teams run` 改成 `pih daemon run`。停止 Teams 的场景观察 daemon 中 Teams lease 停用，daemon 仍服务本地会话。
-- 首次启动场景用只读 SQLite 查询等待 outbox 清空，用文件身份检查重启前后是否为同一个 store。
-- 工作区场景写入 Pi v3 JSONL，保留固定时间、原始父链和历史前缀。分页场景放入 50 条系统消息以跨越 pih 请求的 50 条一页。
-- 原场景中的 Codex 原生 goal 执行和目标状态检查改为 R9 的未开放回复及零模型调用。排队场景沿用 cxp 对第二条回执的归一化。
-- `APPROVED-DIFFS.md` 登记 H5 的模型附加行和 R9 的首条 goal 回复。其余 H5、R9 差异尚未逐行登记。冻结 MANIFEST 与 cxp golden 原样保留。
+## 离线结果
 
-## 已定位的非格式失败
+用 README 的容器方式运行，挂载本地 Go 1.26.3、Node 22.21.1、Pi 1.8.0。首次全包命令遇到 Go 默认 10 分钟超时，其余场景分两批用 `-timeout=30m` 补跑。收紧断言的场景单独复跑。下表使用每个场景最近一次完整结果。缺少前置事件的场景可能还有断言尚未执行。
 
-| 场景 | 实际差异和原因 |
-|---|---|
-| `DASH-FLOW` | `p` 显示没有本地工作区。生产 `internal/core/engine/transcript/discover.go` 的扫描只接受 `rollout-*.jsonl`，原生 Pi 会话文件因此未进入列表。后续的编号选择、导入和续接未执行到。 |
-| `TAKEOVER-KILLED` | B 接管后读到了等待任务。聊天收到 `Pi did not start this request (host exited unexpectedly exit status 1)`，没有 final。Pi host 的退出原因待查。 |
-| `R-4-29` | 队列中的 B、C 均完成。A 收到 `Pi reported an error … unknown error`，缺少一次明确的中断提示。 |
-| `PARK-POLICY` | `pih teams service park` 返回 unknown command。Teams 聊天入口与 CLI 路径分开验证。 |
-| `NOTIFY-WH`、`NOTIFY-WH500`、`NOTIFY-WHDOWN` | `pih teams workflow enable` 返回 M24 配置入口未实现。卡片投递和回退断言尚未执行到。 |
-| `TEAMS-READ` | 第一个 `pih teams read` 返回结构化读取错误，fake Graph 收到 0 请求。独立 CLI 的 Graph reader 未接到 daemon 使用的离线 HTTP 接缝。 |
-| `DELETED-CLI` | Teams path 返回 M24 未实现。设备码登录尝试外部 URL 并被容器内不可达代理阻断。read-status 的前缀与基准不同。 |
-| `CMD-CONTROL-FORMS` | `pi p` 返回工作区列表，cxp 的 `cx p` 返回 continue 用法。G2 批准工作区数据源的变化，该命令别名语义差异仍在差分中。 |
-| `SHUTDOWN-FORMS`、`STOP-START` | stop 与 start 的输出是 `Teams is stopped.` 和 `Teams is enabled.`。缺少冻结输出中的停用来源、执行主机、重启指引和重复操作提示。 |
-| `CMD-MODEL-CTL` | Control 的真实模型请求使用 `quick` 和 `low`。本次运行的进程树 CPU 为 5.64 s，超过 M20 的 5 s 场景预算。 |
-| `R-4-paging` | Pi 按顺序得到两页任务。最终运行的 M20 `no-loop` 检查发现一秒内读取同一聊天 12 次，上限为 10。 |
+适用冻结场景共 **154** 个场景中 **32 通过，122 失败**。pih 补充场景共 **13** 个场景中 **6 通过，7 失败**。合计 **167** 个场景中 **38 通过，129 失败**。冻结失败中 76 项归为生产缺陷，46 项涉及已批准差异。
 
-## Golden 差分
+通过的冻结场景为 `CMD-CLOSE`、`CMD-CONTROL-FORMS`、`CTL-QA-RESTART`、`DASH-FLOW`、`DUP`、`IDLE`、`IMPORT-AGAIN`、`IMPORT-CRASH`、`KILL-SWITCH`、`NEW-CRASH`、`NOTIFY-BURST`、`NOTIFY-NOWH`、`NOTIFY-WH`、`NOTIFY-WH500`、`NOTIFY-WHDOWN`、`PARK-CTL`、`PARK-POLICY`、`R-1-2-3`、`R-11`、`R-12`、`R-36`、`R-43`、`R-5`、`R-5a-crash`、`R-6`、`RESTART`、`TAKEOVER-KILLED`、`TAKEOVER-SAME-HOST`、`TAKEOVER-SIMULTANEOUS`、`THROTTLE-CRASH`、`WAKE-SYNTAX`、`WORKFLOW-LIVE`。
 
-离线容器使用 Node 22.21.1 和 Pi 1.8.0。以下表补充具体格式差异。
-上表的故障场景也保留完整比较输出。逐行差分见验收日志的 `GOLDEN <ID>`。
-多个成功发出答案的场景共同缺少两项内容。回答末尾缺少 H5 的
-`model - fake/probe` 附加行，M20 transcript 缺少 cxp 的调用诊断段。
+通过的 pih 补充场景为 `COEXISTENCE`、`LINKS`、`RUN-DEFAULT-PI`、`TEAMS-READ`、`TERMINAL-CTRL-A`、`TERMINAL-QUIT`。
 
-| 场景 | 差分中可见的内容 |
-|---|---|
-| `R-1-2-3` | 原消息 ACK、一次模型请求和一次 final 的断言通过。差分为 H5 分隔线、`model - fake/probe` 及调用诊断段。 |
-| `CMD-CLOSE`、`DUP`、`ENTRY-FRESH`、`PARK-CTL`、`RESTART`、`R-5`、`R-5a-crash`、`R-11`、`R-12`、`R-36`、`R-43`、`NOTIFY-BURST`、`NOTIFY-NOWH` | 回答的分隔线、模型附加行和 cxp 调用诊断段缺失。相关投递、重试、停用、分片和通知断言由各场景独立检查。 |
-| `R-5b` | 上述回答差异之外，status 多出 `Auto park: on.`。 |
-| `R-6` | 上述回答差异之外，第三条排队回执的文案及展示时序不同。第二条使用 cxp 的既有归一化。 |
-| `R-7` | 上述回答差异之外，回声 fixture 中的 agent 标签和隐藏 marker 与冻结文本不同。 |
-| `R-4-paging` | 上述回答差异之外，跨页所需的 20 条额外系统消息出现在实际 transcript 中。 |
-| `R-20-33` | 基准中的 goal 检查通知及目标状态行缺失。若干回复的消息编号和正文位置随之变化。 |
-| `CMD-HELP`、`DELETED-CMDS`、`CMD-WORK-FORMS` | 帮助中的 stats 摘要、goal/skills 命令项、Control cancel 提示及错误指引有文字变化。部分 Work 状态回复多出 auto park 字段。 |
-| `CTL-ATTACH` | 附件拒绝说明中的支持范围、命令和路径文字不同。 |
-| `CMD-MODEL-CTL` | 模型列表、设置摘要及内部调用段从 cxp 的模型和 effort 文本变化为 Pi 实际结果或缺失。 |
-| `CMD-GOAL` | 首条未开放回复已按 R9 调整。被冻结的原生 goal 创建、激活、暂停、自动执行和相关回复仍在差分中。 |
-| `EDIT-LABEL` | 原消息标签、原附件和图片、每条消息一次 PATCH 的断言通过。差分包括模型附加行、Work 状态及文件资产记录。 |
-| `GROUP-CMDS` | 群聊用 `@pi` 触发并获得引用回执。Work 标题保留初始名称，基准使用首条群聊请求标题。 |
+### 生产缺陷
 
-## 尚未移植的冻结场景
+下表记录合并树的行为和定位。涉及事件次序的条目保留了复现疑问。
 
-以下 ID 对应 MANIFEST 的 `internal/e2e/scenarios/<目录>/testdata/<ID>.golden`。
-它们尚未运行，具体故障状态未知。其中 `ENTRY-MIGRATE*`、`ENTRY-AUTOMIGRATE`
-和 `ENTRY-CONTROLSEEN` 依赖 cxp 旧版状态迁移。保留这些 ID 的缺项，供裁定哪些旧数据场景应撤销登记。
+| 场景 | 定位 | 现象 |
+|---|---|---|
+| `ACTIVE-WRITER` | internal/core/piagent/run.go `Adapter.Run` 与 internal/core/engine/runner.go `failureRetry` | 原生 Pi 写入期间未给出单次只读排队说明，释放写权后未执行已排队的 Teams 请求。 |
+| `ACTIVE-WRITER-RESUME` | internal/core/piagent/run.go `Adapter.Run` 与 internal/core/engine/runner.go `failureRetry` | 原生 Pi 写入期间未给出单次只读排队说明，释放写权后未执行已排队的 Teams 请求。 |
+| `AUTH-SCOPES` | internal/cli/teams.go `newTeamsAuthConfigCmd` | 拒绝超范围 Graph 权限，但配置入口的拒绝答复与冻结格式不同。 |
+| `B-5` | node/pih-control/src/submission.ts `Submissions` 与 internal/core/piagent/run.go `awaitRun` | Pi 在两次模型请求之间处理工具调用，Teams 没有收到中间文本。合并 POST、429 与宕机回读依赖这些文本。 |
+| `CAP-CONTINUE` | internal/core/engine/runner.go `failureRetry` 与 internal/core/piagent/run.go `awaitRun` | 529 后的原生运行结束没有进入要求的续上阶段，未收到后续 provider 调用。 |
+| `CAP-WINDOW` | internal/core/engine/runner.go `failureRetry` 与 internal/core/piagent/run.go `awaitRun` | 529 后的原生运行结束没有进入要求的续上阶段，未收到后续 provider 调用。 |
+| `CATCHUP-CRASH` | internal/core/engine/mirror.go `mirrorRead`、internal/core/engine/announce.go `announcePass` | 中断后验证了回读和逐条去重。追平期间另有 1 次 owner mention；上限为 0。两次宕机后观察到 2 条格式有效且去重的投递不确定通知，符合上限 4 条。 |
+| `CHILD-GUARD` | internal/app/hostprocess.go `hostPool.spawn`、internal/cli/teams_stop.go `teamsStop` | Pi 子进程没有 CLI 环境或身份标记。工具调用 teams stop 和 pause 返回 0，stop 创建了 DISABLED，首个回合的最终答案和后续回合都未出现在 Teams。 |
+| `CLI-READONLY` | internal/cli/teams.go `newTeamsDoctorCmd` | doctor --live 验证了 /me，但未读控制聊天的 messages 路由。 |
+| `CMD-DEFAULT` | internal/core/engine/defaults.go `defaultModelSet`、`newChatThread` | 全局 selector 或 thinking 默认值与原生 Pi 配置不一致。新 Work 实际使用的模型及 thinking level 见结果。 |
+| `CMD-DEFAULT-CONFIG` | internal/core/engine/defaults.go `defaultModelSet`、`newChatThread` | 全局 selector 或 thinking 默认值与原生 Pi 配置不一致。新 Work 实际使用的模型及 thinking level 见结果。 |
+| `CMD-FORK` | internal/core/engine/fork.go `forkPrepare` 与 internal/core/engine/import.go `importFinish` | 子聊天已创建，但导入完成标记缺失，或前置历史没有完整出现，后续请求受阻。 |
+| `CMD-MODEL` | internal/core/engine/modelcmds.go `modelAndEffort` | 把 fake/quick:low 整体作为模型查找并报未知，未切换配置。 |
+| `CMD-SKILLS` | internal/core/engine/commands_ext.go `cmdSkills` | 真实 Teams 运行答复 Skills are not available，未走订阅、安装和手工修改保护。 |
+| `CMD-STATS` | internal/core/engine/stats.go `usageOf` | 原生会话已有 assistant usage，统计仍通过 Codex usage cache 读取，Work 和 Control 报无 usage。 |
+| `CODEX-CONFIG` | node/pih-host/src/host.ts `createHost`、`makeRuntime` | 用原生 APPEND_SYSTEM.md 验证改动：首次与进行中的请求有旧指令，下个新请求仍用旧指令。 |
+| `CODEX-UPGRADE` | internal/core/engine/upgrade.go `cmdCodexUpdate` | 外部安装的 Pi 已被拒绝升级，但答复仍建议 Codex 专属参数 `--codex-path`，与 I2 不符。 |
+| `CONTROL-RECREATE` | internal/cli/teams.go `newTeamsCmd` | 子命令保留为 M24 占位；确认、目标或历史参数无法进入冻结的 CLI 流程。 |
+| `CTL-QA-VOICE` | internal/core/engine/annotations.go `labelVoice`、internal/core/engine/runner.go `voiceFailure` | 语音消息未进入预期模型调用，部分场景有原始回执但缺少转录文本和语音问答。 |
+| `DASH-ORDER` | internal/core/engine/stats.go `usageOf` | 原生会话已有 assistant usage，统计仍通过 Codex usage cache 读取，Work 和 Control 报无 usage。 |
+| `DELEG-RESTART` | internal/cli/teams.go `newTeamsCmd` | `teams run --machine-registry` 拒绝参数，注册、SDK 委派和机器 inbox 验证在启动处结束。 |
+| `DELEG-RT` | internal/cli/teams.go `newTeamsCmd` | `teams run --machine-registry` 拒绝参数，注册、SDK 委派和机器 inbox 验证在启动处结束。 |
+| `EDIT-GENERATED-TITLE` | internal/core/piagent/run.go `Adapter.Run` | 普通答复已发布，但没有消费生成标题请求。标题的持久化、手工改名及恢复窗口无法进入。 |
+| `EDIT-TITLE-HELD` | internal/core/piagent/run.go `Adapter.Run` | 普通答复已发布，但没有消费生成标题请求。标题的持久化、手工改名及恢复窗口无法进入。 |
+| `EDIT-TITLE-RESTART` | internal/core/piagent/run.go `Adapter.Run` | 普通答复已发布，但没有消费生成标题请求。标题的持久化、手工改名及恢复窗口无法进入。 |
+| `EDIT-UNREAD` | internal/core/engine/mirror.go `mirrorRead`、internal/core/engine/notify.go `notifyLoop` | 在线通知及未读编辑断言通过。冻结记录里的探测会话新增通知和本地完成通知未单独发出。 |
+| `EDIT-VOICE` | internal/core/engine/annotations.go `labelVoice`、internal/core/engine/runner.go `voiceFailure` | 语音消息未进入预期模型调用，部分场景有原始回执但缺少转录文本和语音问答。 |
+| `ENTRY-OLDANSWER` | internal/core/engine/sender.go `reportUnknown`、internal/core/engine/receive.go `classify` | 两次重启保留同一 Graph 消息 ID，只有 1 次最终 POST 和 1 次模型调用。首次恢复已投递的答案期间仍发出了 Delivery unconfirmed。 |
+| `ENTRY-WATCHDOG-LEGACY` | internal/service/local_linux.go `serveLocal`、internal/cli/selfupdate.go `activeExecutable` | local-supervisor 与 v9.9.0 子 daemon 正常启动。运行中激活 v9.9.1 后同一监督器的子 daemon 仍是 v9.9.0。 |
+| `ENTRY-WATCHDOG-RUNTIME` | internal/service/local_linux.go `serveLocal`、internal/cli/selfupdate.go `activeExecutable` | local-supervisor 与 v9.9.0 子 daemon 正常启动。运行中激活 v9.9.1 后同一监督器的子 daemon 仍是 v9.9.0。 |
+| `F-MIR-8` | internal/core/engine/mirror.go `renderMirrorMode`、internal/core/engine/transcript/pi_tracker.go `Tracker.ReadPi` | 本地 Pi JSONL 里的 citation canary 和 citation_entries 传到了 Teams。 |
+| `F-TRN-14` | internal/core/engine/envelope.go `codexInput` | 提交给 Pi 的提示还引用 `cxp skill` 和 `cxp delegate`，应使用 pih 对应名称。 |
+| `FORK-CRASH` | internal/core/engine/fork.go `forkPrepare` 与 internal/core/engine/import.go `importFinish` | 子聊天已创建，但导入完成标记缺失，或前置历史没有完整出现，后续请求受阻。 |
+| `FORK-CTL` | internal/core/engine/fork.go `forkPrepare` 与 internal/core/engine/import.go `importFinish` | 子聊天已创建，但导入完成标记缺失，或前置历史没有完整出现，后续请求受阻。 |
+| `FORK-RUNNING` | internal/core/engine/fork.go `forkPrepare` 与 internal/core/engine/import.go `importFinish` | 子聊天已创建，但导入完成标记缺失，或前置历史没有完整出现，后续请求受阻。 |
+| `GRAPH-OUTAGE` | internal/core/engine/mirror.go `mirrorRead`、internal/core/engine/notify.go `notifyLoop` | Graph 故障前，探测会话回答已镜像，预期的独立完成通知未到。测试因此未进入后续恢复断言。 |
+| `HISTORY-PI` | internal/cli/commands_pending.go `newHistoryCmd` | CLI 返回 history index (M17) is unavailable，原生历史列表不可用。 |
+| `INBOX` | internal/cli/teams.go `newTeamsCmd` | `teams run --machine-registry` 拒绝参数，注册、SDK 委派和机器 inbox 验证在启动处结束。 |
+| `INSTALL-ENTRYPOINTS` | 仓库根目录 `install.sh`、`install.ps1` 安装入口 | 合并树没有这两个入口，无法验证冻结安装脚本的行为。 |
+| `MIR-BAD-RECORDS` | internal/core/engine/transcript/pi_tracker.go `Tracker.ReadPi` | 带大图、工具记录和未知记录的 Pi JSONL 之后，下一条有效回答未镜像。 |
+| `MIR-REWRITE` | internal/core/engine/rename.go `autoName` | 原生文件替换后未重建聊天或重复旧记录，但完成通知的聊天标题改成了替换记录的请求标题。 |
+| `MODEL-SWITCH-BUSY` | internal/core/engine/receive.go `ackHeld`、internal/core/engine/silence.go `textQueuedAck` | 忙碌时后续请求未得到冻结的排队确认，模型切换流程因前置条件缺失而终止。 |
+| `MOVED-HOME` | internal/core/engine/takeover.go `supersededBy`、`standDown` 与 internal/app/hosts.go `hostPool.acquire` | 复制或迁移后的新节点取得 Teams 权限，未继续回答原会话，或旧节点未发布预期退让与已处理提示。 |
+| `MOVED-LIVE-BOTH` | internal/core/engine/takeover.go `supersededBy`、`standDown` 与 internal/app/hosts.go `hostPool.acquire` | 复制或迁移后的新节点取得 Teams 权限，未继续回答原会话，或旧节点未发布预期退让与已处理提示。 |
+| `MOVED-LIVE-STOPPED` | internal/core/engine/takeover.go `supersededBy`、`standDown` 与 internal/app/hosts.go `hostPool.acquire` | 复制或迁移后的新节点取得 Teams 权限，未继续回答原会话，或旧节点未发布预期退让与已处理提示。 |
+| `NO-WINDOW` | internal/core/engine/mirror.go `mirrorLoop` | 冻结场景没有新聊天追平通知，合并树在相同测试路径发出了这条通知。 |
+| `PAUSE-ALIAS` | internal/cli/teams_stop.go `teamsStopDescription` | 停止或 alias 运行后，状态输出与冻结格式不同。多节点 held 请求结果见各场景原始输出。 |
+| `PI-UPDATE-ENTRYPOINTS` | node/pi-launcher/src/main.ts `launch` | 原生 Pi 的更新动作未调用 pih --upgrade-pi，违反 R7。 |
+| `PUBLISH-HISTORY-CLI` | internal/cli/teams.go `newTeamsCmd` | teams chat 仍是 M24 占位命令，拒绝 --full 和 --yes。 |
+| `R-37-out` | internal/core/engine/outbound.go `manifestBlocks` | 文件清单场景有模型调用，答案和附件没有作为冻结 final 发出。 |
+| `R-4-paging` | internal/channel/teams/receive.go `messagesURL`、internal/channel/teams/adapter.go `pageSize` | 两条请求均按顺序各执行一次，nextLink 已实测。冻结夹具放入 30 条系统事件，移植为跨越生产 50 条页边界放入 50 条，golden 的系统事件数和消息编号因此变化。暂列为生产分页配置差异，功能缺陷待裁定。 |
+| `REMOTE-TERMINAL` | internal/app/hosts.go `hostPool.terminal` | 共享会话的另一台主机打开终端得到通用 host exited，未得到拥有端与 SSH 提示。 |
+| `RETRY-CMDS` | internal/core/engine/runner.go `failureRetry` | 重试答复直接暴露 provider 400 错误包装，冻结文案只含诊断正文。 |
+| `RETRY-STATUS` | internal/core/engine/runner.go `progressRecord`、internal/core/piagent/run.go `awaitRun` | 原生 529 重试的分窗口状态、脱敏诊断和最终结果未满足冻结约束。 |
+| `RUN-INTERVAL` | internal/cli/teams.go `newTeamsCmd` | `teams run` 拒绝 `--interval` 或 `--once`，无法测试节奏及一次轮询退出。 |
+| `RUN-ONCE` | internal/cli/teams.go `newTeamsCmd` | `teams run` 拒绝 `--interval` 或 `--once`，无法测试节奏及一次轮询退出。 |
+| `SEND-FILE-CLI` | internal/cli/teams.go `newTeamsCmd` | 子命令保留为 M24 占位；确认、目标或历史参数无法进入冻结的 CLI 流程。 |
+| `SERVICE-STANDBY` | internal/app/teams.go `teamsRuntime.run`、internal/core/piagent/run.go `Adapter.Run` | 开关移除后待机节点取得 Teams lease，但未继续原 Work 的等待请求。 |
+| `SETUP-CXP-PROXY` | internal/cli/setup.go `firstRun` | 显式提供了既有 cxp 代理夹具，pih setup 无复用选项。 |
+| `SETUP-ERR` | internal/core/piagent/agent.go `notStarted`、internal/core/engine/runner.go `failureRetry` | 主机启动失败未回报可操作的 Node 诊断和明确的重试提示。 |
+| `SHARED-INPUT` | node/pih-control/src/submission.ts `Submissions` | 共享 Pi 会话没有按预期镜像 TUI 入站，或跟进请求额外进入 provider 调用。 |
+| `SHARED-LOCAL-FIRST` | node/pih-control/src/submission.ts `Submissions` | 共享 Pi 会话没有按预期镜像 TUI 入站，或跟进请求额外进入 provider 调用。 |
+| `SHARED-NEW-TUI` | node/pih-control/src/submission.ts `Submissions` | 共享 Pi 会话没有按预期镜像 TUI 入站，或跟进请求额外进入 provider 调用。 |
+| `SHUTDOWN` | internal/cli/teams_stop.go `teamsStopDescription` | 停止或 alias 运行后，状态输出与冻结格式不同。多节点 held 请求结果见各场景原始输出。 |
+| `SHUTDOWN-FORMS` | internal/cli/teams_stop.go `teamsStopDescription` | 停止或 alias 运行后，状态输出与冻结格式不同。多节点 held 请求结果见各场景原始输出。 |
+| `SKILLS-PUSH` | internal/core/engine/commands_ext.go `cmdSkills` | 真实 Teams 运行答复 Skills are not available，未走订阅、安装和手工修改保护。 |
+| `STANDBY-LOCKED` | internal/app/teams.go `teamsRuntime.run`、internal/app/hosts.go `hostPool.acquire` | B 取得 Teams lease，仍没有执行原会话的等候请求，旧 owner 仅冻结或还占用会话。 |
+| `STANDBY-TAKEOVER` | internal/app/teams.go `teamsRuntime.run`、internal/app/hosts.go `hostPool.acquire` | B 取得 Teams lease，仍没有执行原会话的等候请求，旧 owner 仅冻结或还占用会话。 |
+| `STATS-RESETS` | internal/core/engine/stats.go `usageOf` | 原生 assistant usage 跨重启与会话变更后未计入预期的用量统计。 |
+| `STATUS-SOURCE` | internal/cli/daemon.go `teamsStatus` | 输出不含运行、安装、待启用版本与最近轮询的冻结状态行。 |
+| `STATUS-VERSIONS` | internal/cli/daemon.go `teamsStatus` | 输出不含运行、安装、待启用版本与最近轮询的冻结状态行。 |
+| `STOP-RESTART` | internal/cli/daemon.go `runDaemon` | 已停 Teams 后前台入口返回同机 daemon 锁冲突，缺少全机停止原因和启动指令；另主机恢复后待办没有最终答案。 |
+| `STOP-SHARED` | internal/cli/teams_stop.go `teamsStopDescription`、internal/app/teams.go `teamsRuntime.run` | 全机停止的状态格式不同。B 启动后，停机期间的 held 请求仍无最终答案。 |
+| `STOP-START` | internal/cli/teams_stop.go `teamsStopDescription` | 停止或 alias 运行后，状态输出与冻结格式不同。多节点 held 请求结果见各场景原始输出。 |
+| `TAKEOVER-LEFTOVER` | internal/core/engine/takeover.go `announceTakeover` | 接管后缺少一次带新主机名的 control 提示。 |
+| `TERMINAL-EXTENSION-QUESTIONS` | node/pih-host/src/host.ts `startInteractive` | 第三方对话可由 Pi 终端回答，无 Teams 等待 TUI 输入通用说明。 |
+| `TERMINAL-NO-BRIDGE` | internal/core/piagent/run.go `Adapter.Run` 与 internal/core/engine/runner.go `failureRetry` | 原生 Pi 写入期间未给出单次只读排队说明，释放写权后未执行已排队的 Teams 请求。 |
+| `TURN-PROGRESS-BATCH-CRASH` | node/pih-control/src/submission.ts `Submissions` 与 internal/core/piagent/run.go `awaitRun` | Pi 在两次模型请求之间处理工具调用，Teams 没有收到中间文本。合并 POST、429 与宕机回读依赖这些文本。 |
+| `TURN-PROGRESS-INTEGRITY` | node/pih-control/src/submission.ts `Submissions` 与 internal/core/piagent/run.go `awaitRun` | Pi 在两次模型请求之间处理工具调用，Teams 没有收到中间文本。合并 POST、429 与宕机回读依赖这些文本。 |
+| `TURN-UNPHASED` | node/pih-control/src/submission.ts `Submissions` 与 internal/core/piagent/run.go `awaitRun` | Pi 在两次模型请求之间处理工具调用，Teams 没有收到中间文本。合并 POST、429 与宕机回读依赖这些文本。 |
+| `VOICE` | internal/core/engine/annotations.go `labelVoice`、internal/core/engine/runner.go `voiceFailure` | 语音消息未进入预期模型调用，部分场景有原始回执但缺少转录文本和语音问答。 |
+| `WEBHOOK-CTL` | internal/core/engine/webhook.go `cmdWebhook` | 命令被拒为 Workflow webhooks are not available，未返回 setup 与 test 指令。 |
+| `WORK-RECREATE` | internal/cli/teams.go `newTeamsCmd` | 子命令保留为 M24 占位；确认、目标或历史参数无法进入冻结的 CLI 流程。 |
 
-- `chats`（10） `DUP-EDGE`, `F-MIR-8`, `F-RND-8`, `F-RND-9`, `F-TRN-14`, `R-26`, `R-37`, `R-37-out`, `SEND-FILE`, `VOICE`
-- `commands`（19） `CMD-DEFAULT`, `CMD-DEFAULT-CONFIG`, `CMD-EFFORT`, `CMD-FORK`, `CMD-MODEL`, `CMD-SKILLS`, `CMD-STATS`, `CTL-QA`, `CTL-QA-RESTART`, `CTL-QA-VOICE`, `FORK-CRASH`, `FORK-CTL`, `FORK-RUNNING`, `GOAL-ARTIFACTS`, `MODEL-SHOWN`, `MODEL-SWITCH-BUSY`, `SKILLS-PUSH`, `STATS-RESETS`, `WEBHOOK-CTL`
-- `cost`（2） `IDLE`, `INBOX`
-- `crash`（5） `B-5`, `CATCHUP-CRASH`, `INT-NOTICE`, `NEW-CRASH`, `THROTTLE-CRASH`
-- `dashboard`（8） `CONTROL-RECREATE`, `DASH-ORDER`, `IMPORT-AGAIN`, `IMPORT-CRASH`, `NEW-MKDIR`, `PUBLISH-HISTORY-CLI`, `SEND-FILE-CLI`, `WORK-RECREATE`
-- `delegation`（2） `DELEG-RESTART`, `DELEG-RT`
-- `edits`（8） `EDIT-FREEZE`, `EDIT-GENERATED-TITLE`, `EDIT-RENAME`, `EDIT-TITLE`, `EDIT-TITLE-HELD`, `EDIT-TITLE-RESTART`, `EDIT-UNREAD`, `EDIT-VOICE`
-- `entry`（20） `AUTH-SCOPES`, `BREAKER-BACKLOG`, `CATCHUP-LIVE`, `CLI-READONLY`, `ENTRY-AUTOMIGRATE`, `ENTRY-CONTROLSEEN`, `ENTRY-MIGRATE`, `ENTRY-MIGRATE-FENCED-IMPORT`, `ENTRY-MIGRATE-IMPORT-CRASH`, `ENTRY-MIGRATE-MISSING-DB`, `ENTRY-MIGRATE-RESTART`, `ENTRY-MIGRATE-TAKEOVER`, `ENTRY-OLDANSWER`, `ENTRY-RESUMECHECK`, `ENTRY-WATCHDOG-LEGACY`, `ENTRY-WATCHDOG-RUNTIME`, `RUN-INTERVAL`, `RUN-ONCE`, `STATUS-SOURCE`, `STATUS-VERSIONS`
-- `faults`（2） `GRAPH-OUTAGE`, `SETUP-ERR`
-- `lifecycle`（6） `BREAKER`, `CODEX-MANAGED`, `CODEX-UPGRADE`, `NO-WINDOW`, `PARK`, `RESTART-DRAIN`
-- `notify`（1） `WORKFLOW-LIVE`
-- `restart`（4） `MIR-BAD-RECORDS`, `MIR-PROGRESS-CATCHUP`, `MIR-REWRITE`, `R-9-10`
-- `sharedhome`（17） `KILL-SWITCH`, `MOVED-HOME`, `MOVED-LIVE-BOTH`, `MOVED-LIVE-STOPPED`, `PAUSE-ALIAS`, `SERVICE-STANDBY`, `SHUTDOWN`, `STANDBY-LOCKED`, `STANDBY-TAKEOVER`, `STOP-RESTART`, `STOP-SHARED`, `TAKEOVER-BATCH`, `TAKEOVER-CRASH-MID`, `TAKEOVER-LEFTOVER`, `TAKEOVER-SAME-HOST`, `TAKEOVER-SIMULTANEOUS`, `TAKEOVER-THAW-EARLY`
-- `turns`（19） `ACTIVE-WRITER`, `ACTIVE-WRITER-RESUME`, `CANCEL-CMDS`, `CAP-CONTINUE`, `CAP-RETRY`, `CAP-WINDOW`, `CHILD-GUARD`, `CODEX-CONFIG`, `CODEX-LOST`, `FORMULA`, `RETRY-CMDS`, `RETRY-STATUS`, `SHARED-INPUT`, `SHARED-LOCAL-FIRST`, `SHARED-NEW-TUI`, `SILENCE`, `TURN-PROGRESS-BATCH-CRASH`, `TURN-PROGRESS-INTEGRITY`, `TURN-UNPHASED`
+### 未登记的已批准差异
 
-### cxp 无 golden 的源场景
+这些场景的可见差分涉及既有 UX-DIFF 条目。其余 fixture 差分也仍交由 golden 检查。
 
-静态 ID 清点中还有以下场景没有 golden，也没有对应移植。源目录中由参数组合生成
-的测试仍需逐项对照，静态 ID 清点无法覆盖它们。
-
-- `commands` `SKILLS-SQLITE-UPGRADE`
-- `delegation` `DELEG-SQLITE-UPGRADE`
-- `entry` `AGENT-RUNTIME`、`ENTRY-MIGRATION-STOPPED-WATCHDOG`、`ACCEPT-REALSTORE`、`SHADOW-REALDATA`、`TEAMS-READ-PROXY`、`ENTRY-TYPED-SQLITE-UPGRADE`
-- `faults` `UNKNOWN-PROGRESS`、`UNKNOWN-READBACK`
-- `lifecycle` `CODEX-AUTO-UPGRADE`、`CODEX-AUTO-UPGRADE-FAIL`、`CODEX-MANUAL-UPGRADE`
-- `notify` `NOTIFY-SQLITE-BACKLOG`、`NOTIFY-SQLITE-CARD-CRASH`
-- `restart` `MIR-RECOVERY-BATCH`
-- `turns` `TURN-UNKNOWN-BATCH`、`NATIVE-GOAL-QUIET`、`QUESTIONS-CANCEL`、`QUESTIONS-ASYNC-CANCEL`、`QUESTIONS-RESTART`、`QUESTIONS-ROUTING`、`QUESTIONS-SYNC`、`QUESTIONS-MARKER-MOVE`、`QUESTIONS-ASYNC`、`QUESTIONS-TUI`
-
-### 待裁定
-
-- M20 的 transcript 包含 Teams 和 CLI 内容。cxp golden 还记录 `== codex turns`
-  诊断，包括 Codex 模型、努力级别和 prompt。已独立检查真实 Pi 模型请求。
-  是否需要 M20 输出 Pi 诊断，以及历史诊断如何参加字面差分，需要确定。
-- 旧 cxp 存储迁移、原生 goal、Codex 自更新测试仍保留在冻结清单。
-  它们的适用范围需要单独裁定。
+| 场景 | UX-DIFF | 现象 |
+|---|---|---|
+| `BREAKER` | A2、H5 | 原生 Pi 提示和回答附行尚有可见差分。原生回显夹具使用其实际聊天和通知，见移植变化。 |
+| `BREAKER-BACKLOG` | A2、H5 | 原生 Pi 提示和回答附行尚有可见差分。原生回显夹具使用其实际聊天和通知，见移植变化。 |
+| `CANCEL-CMDS` | A2、H1、H5、R9 | 取消及状态中的 goal 检查和状态行被移除，Pi 停顿提示和回答使用原生词汇及模型行。 |
+| `CAP-RETRY` | H3、H4、H5 | Pi 529 触发自动重连提示和续上，通知与冻结 Codex 重试记录不同。 |
+| `CATCHUP-LIVE` | A2、H5 | 16 个本地会话追平时，4 个在线请求按实时路径答复。Pi 的汇总和完成文案仍有行级差分；汇总与在线回复的相对顺序也与冻结记录不同。 |
+| `CMD-EFFORT` | C1、C2、R2、H5 | 模型列表、选择器和回答模型行采用 Pi 的 provider/model 及可用 thinking level。 |
+| `CMD-GOAL` | H1、H5、R9 | goal 命令回复未开放。没有 goal 模型调用及产物；冻结记录仍包含 Codex goal 的回答和通知。 |
+| `CMD-HELP` | A2、H2、J2 | 命令帮助及 stats 描述换为 Pi，部分描述未登记。已删除命令的断言保留。 |
+| `CMD-MODEL-CTL` | C1、C2、R2、H5 | 模型列表、选择器和回答模型行采用 Pi 的 provider/model 及可用 thinking level。 |
+| `CMD-WORK-FORMS` | A2、H1、H5、R9 | 取消及状态中的 goal 检查和状态行被移除，Pi 停顿提示和回答使用原生词汇及模型行。 |
+| `CODEX-LOST` | A2、H5 | 已完成和中断的 Pi 回合按 SQLite 与 transcript 事件区分。完成与中断通知仍有可见差分；app-server 丢回调夹具已换为原生检查点。 |
+| `CODEX-MANAGED` | A2、B2、I2、H5 | 托管 agent 已接入并完成问答。原生 Pi 的可见回答、模型行和升级文案尚有冻结差分。 |
+| `CTL-ATTACH` | A2、H5 | 拒绝、请求收据或恢复提示仍有 Codex → Pi 的未登记行级差分。 |
+| `CTL-QA` | A2、G3、H5 | 原生 Pi 问答的标签和模型行有差分，夹具 token 与顺序变化单列。 |
+| `DELETED-CLI` | A1、J2 | 删除的入口全部被拒，保留入口可用。冻结场景标题仍写 cxp 命令。 |
+| `DELETED-CMDS` | A2、H2、J2 | 命令帮助及 stats 描述换为 Pi，部分描述未登记。已删除命令的断言保留。 |
+| `DUP-EDGE` | H5 | 各重复过滤边界断言通过，回答附行使用 fake/probe。目录和请求文本差分来自夹具。 |
+| `EDIT-FREEZE` | A2 | 冻结通知仍有 Codex → Pi 文案差分；同一通知锚点的内部标记和时间占位也产生了差分。 |
+| `EDIT-LABEL` | A2、H5 | 同一条请求上的收据与状态更新断言通过。进度和答案模型附行使用原生 Pi。 |
+| `EDIT-RENAME` | A3 | 控制聊天能手工改名。冻结记录使用 Codex Control 标题。 |
+| `EDIT-TITLE` | H5 | Teams 改名的行为断言通过；回答尾部仍比较 Codex 模型、effort 和 tier。 |
+| `ENTRY-FRESH` | A2、A3、H5 | 新建及续跑均使用同一 SQLite 文件，Pi 可见标签和模型行保留差分。 |
+| `ENTRY-RESUMECHECK` | A2、A3、K2 | 原生 SQLite 历史判断确认检查点，旧前缀不重发，后缀各一次。原 cxp 迁移聊天夹具和迁移报告缺席。 |
+| `F-RND-8` | A2、H5 | 拒绝、请求收据或恢复提示仍有 Codex → Pi 的未登记行级差分。 |
+| `F-RND-9` | A2、H5 | 引用或转发回答的 Pi 模型行有差分。冻结 transcript 中答案文本和顺序的夹具差异见输出。 |
+| `FORMULA` | H5 | 三项公式行为通过，包括安装期间代码、成功渲染的图及 413 回退。冻结记录还有冷启动夹具额外请求。 |
+| `GOAL-ARTIFACTS` | H1、H5、R9 | goal 命令回复未开放。没有 goal 模型调用及产物；冻结记录仍包含 Codex goal 的回答和通知。 |
+| `GROUP-CMDS` | A2、H1、H5、R9 | 取消及状态中的 goal 检查和状态行被移除，Pi 停顿提示和回答使用原生词汇及模型行。 |
+| `INT-NOTICE` | A2、H5 | 拒绝、请求收据或恢复提示仍有 Codex → Pi 的未登记行级差分。 |
+| `MIR-PROGRESS-CATCHUP` | A2、H5 | Pi 追平和回复断言通过，压缩提示及模型附行仍有冻结差分。 |
+| `MODEL-SHOWN` | C1、C2、R2、H5 | 模型列表、选择器和回答模型行采用 Pi 的 provider/model 及可用 thinking level。 |
+| `NEW-MKDIR` | C1、C2、R2、H5 | 模型列表、选择器和回答模型行采用 Pi 的 provider/model 及可用 thinking level。 |
+| `PARK` | A2、H5 | 原生本地会话唤醒时的完成文案及回答附行未登记。 |
+| `R-20-33` | A2、H1、H5、R9 | 取消及状态中的 goal 检查和状态行被移除，Pi 停顿提示和回答使用原生词汇及模型行。 |
+| `R-26` | A2、H5 | 拒绝、请求收据或恢复提示仍有 Codex → Pi 的未登记行级差分。 |
+| `R-37` | A2、H5 | 拒绝、请求收据或恢复提示仍有 Codex → Pi 的未登记行级差分。 |
+| `R-4-29` | A2、H5 | 拒绝、请求收据或恢复提示仍有 Codex → Pi 的未登记行级差分。 |
+| `R-5b` | H1、R9 | 未确认发件状态和文本仍在；Native turn 和 Goal status 行与冻结记录不同。 |
+| `R-7` | A2、H5 | 工作提示、中断通知和后续回答使用 Pi 文案；行为断言通过。 |
+| `R-9-10` | A2、H5 | Pi 追平和回复断言通过，压缩提示及模型附行仍有冻结差分。 |
+| `RESTART-DRAIN` | A2、H5 | 工作提示、中断通知和后续回答使用 Pi 文案；行为断言通过。 |
+| `SEND-FILE` | A1、A2、K1、H5 | 可见出站根目录搬到原生 pih 账户域，答案模型附行变化。 |
+| `SILENCE` | A2、H1、H5、R9 | 取消及状态中的 goal 检查和状态行被移除，Pi 停顿提示和回答使用原生词汇及模型行。 |
+| `TAKEOVER-BATCH` | A2、H5 | 接管或回暖行为中的 Pi 回答模型行缺行级登记。不同故障和请求夹具另见日志。 |
+| `TAKEOVER-CRASH-MID` | A2、H5 | 接管或回暖行为中的 Pi 回答模型行缺行级登记。不同故障和请求夹具另见日志。 |
+| `TAKEOVER-THAW-EARLY` | A2、H5 | 接管或回暖行为中的 Pi 回答模型行缺行级登记。不同故障和请求夹具另见日志。 |

@@ -30,13 +30,15 @@ func TestUXCatalog(t *testing.T) {
 	testOK(t, err)
 	entries, err := uxEntries(doc)
 	testOK(t, err)
-	claims := make(map[string][]string)
+	claims := integrationClaims(t)
 	for _, d := range declarations(t) {
 		for _, id := range d.ux {
-			if _, exists := entries[id]; !exists {
-				t.Errorf("%s cites unknown UX item %s", d.test, id)
-			}
 			claims[id] = append(claims[id], d.test)
+		}
+	}
+	for id, tests := range claims {
+		if _, exists := entries[id]; !exists {
+			t.Errorf("%s cite unknown UX item %s", strings.Join(tests, ", "), id)
 		}
 	}
 	var missing []string
@@ -51,8 +53,12 @@ func TestUXCatalog(t *testing.T) {
 func TestFrozenScenarioInventory(t *testing.T) {
 	m := readManifest(t)
 	readApprovals(t, m)
+	withdrawn := readWithdrawals(t, m)
 	seen := make(map[string]struct{})
 	for _, d := range declarations(t) {
+		if _, ok := withdrawn[d.path]; ok {
+			t.Errorf("%s registers withdrawn scenario %s", d.test, d.path)
+		}
 		_, frozen := m[d.path]
 		if d.skipGolden == frozen {
 			t.Errorf("%s golden registration disagrees with MANIFEST for %s", d.test, d.path)
@@ -65,7 +71,7 @@ func TestFrozenScenarioInventory(t *testing.T) {
 	var missing []string
 	total := 0
 	for _, path := range m.Goldens() {
-		if scenarioGolden(path) {
+		if _, ok := withdrawn[path]; scenarioGolden(path) && !ok {
 			total++
 			if _, ok := seen[path]; !ok {
 				missing = append(missing, path)

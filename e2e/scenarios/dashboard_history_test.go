@@ -129,7 +129,7 @@ func seedLocalSessionWithProgress(s *scenario, index int, cwd string, start time
 
 func createLocalSession(s *scenario, index int, cwd string, start time.Time, progress string, texts ...string) (localSession, []harness.HistoryRecord) {
 	s.T.Helper()
-	if len(texts) == 0 || len(texts)%2 != 0 || len(texts) > maxFixtureMessages {
+	if (len(texts) == 0 && progress != "") || len(texts)%2 != 0 || len(texts) > maxFixtureMessages {
 		s.T.Fatalf("invalid local session fixture message count %d", len(texts))
 	}
 	id := fmt.Sprintf("e2500000-0000-4000-8000-%012d", index)

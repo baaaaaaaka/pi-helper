@@ -19,6 +19,7 @@ func TestR11_BadChatDoesNotBlockOthers(t *testing.T) {
 		Title:      "persistent 503 on one chat's message list does not delay another chat",
 		Budget:     120 * time.Second,
 	})
+	modelCount(s, 2)
 	control := readyControlChat(s)
 	bad, _ := newWorkChat(s, control, "r11-bad")
 	good, _ := newWorkChat(s, control, "r11-good")
@@ -39,7 +40,6 @@ func TestR11_BadChatDoesNotBlockOthers(t *testing.T) {
 	answerPrompt(s, good.ID, "Healthy chat message "+goodTok, goodTok)
 	awaitMessage(s, control.ID, goodTok)
 	s.Check("R-11 broken chat does not submit its message", countPrompts(s, badTok) == 0, "0 model calls", fmt.Sprint(countPrompts(s, badTok)))
-	modelCount(s, 2)
 }
 
 func TestR12_Read429DoesNotBlockWrites(t *testing.T) {
@@ -53,6 +53,7 @@ func TestR12_Read429DoesNotBlockWrites(t *testing.T) {
 			Reason: "independent answers can finish in either order",
 		}}},
 	})
+	modelCount(s, 2)
 	control := readyControlChat(s)
 	a, _ := newWorkChat(s, control, "r12-a")
 	b, _ := newWorkChat(s, control, "r12-b")
@@ -77,7 +78,6 @@ func TestR12_Read429DoesNotBlockWrites(t *testing.T) {
 	awaitMessage(s, b.ID, answerFor(tokB))
 	awaitMessage(s, control.ID, tokA)
 	awaitMessage(s, control.ID, tokB)
-	modelCount(s, 2)
 }
 
 func holdAnswer(s *scenario, chat, token string, gate *fakemodel.Barrier) {

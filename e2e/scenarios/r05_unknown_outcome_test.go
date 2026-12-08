@@ -17,6 +17,7 @@ func TestR05_LostResponseNeverReposted(t *testing.T) {
 		Title:      "final POST with unknown outcome is not auto-replayed; turn state visible",
 		Budget:     120 * time.Second,
 	})
+	modelCount(s, 2)
 
 	control := readyControlChat(s)
 	work, _ := newWorkChat(s, control, "r05-lost")
@@ -35,7 +36,6 @@ func TestR05_LostResponseNeverReposted(t *testing.T) {
 	tok2 := s.Token("after")
 	answerPrompt(s, work.ID, "Next question "+tok2, tok2)
 	awaitMessage(s, control.ID, tok2)
-	modelCount(s, 2)
 	copies := len(s.SUTMessagesContaining(work.ID, answerFor(tok)))
 	posts := answerPosts(s, work.ID, tok)
 	var postEvidence []string

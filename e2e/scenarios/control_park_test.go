@@ -18,6 +18,7 @@ func TestControlChatPark(t *testing.T) {
 		Title:      "`park <id>` from the control chat: acknowledged, no reads, no turns until `r <id>`",
 		Budget:     120 * time.Second,
 	})
+	modelCount(s, 2)
 	control := readyControlChat(s)
 	work, _ := newWorkChat(s, control, "park-ctl")
 	warm := s.Token("warm")
@@ -44,5 +45,4 @@ func TestControlChatPark(t *testing.T) {
 	awaitMessage(s, work.ID, answerFor(held))
 	awaitMessage(s, control.ID, held)
 	assertAnswerOrder(s, work.ID, []string{warm, held})
-	modelCount(s, 2)
 }

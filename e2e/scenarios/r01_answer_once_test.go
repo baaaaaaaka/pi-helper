@@ -17,6 +17,7 @@ func TestR01_R02_R03_AnswerExactlyOnce(t *testing.T) {
 		Guarantees: []string{"R-1", "R-2", "R-3", "F-CTL-1", "F-CTL-4", "UX:A2", "UX:A3", "UX:C6", "UX:H5", "UX:附录A/消息"},
 		Title:      "one prompt -> one Codex call -> one final answer; control chat basics",
 	})
+	modelCount(s, 1)
 	control := readyControlChat(s)
 	controlChats := 0
 	for _, c := range s.Graph.Chats() {
@@ -35,7 +36,6 @@ func TestR01_R02_R03_AnswerExactlyOnce(t *testing.T) {
 	s.Check("Pi received the Teams prompt", strings.Contains(modelPrompt(s, req), token), token, modelPrompt(s, req))
 	awaitMessage(s, work.ID, answer)
 	awaitMessage(s, control.ID, "Request: Please reply to "+token)
-	modelCount(s, 1)
 
 	finals := s.SUTMessagesContaining(work.ID, answer)
 	transcript := s.Transcript(work.ID, 30)

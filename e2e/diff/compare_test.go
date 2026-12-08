@@ -98,6 +98,32 @@ func TestVolatileIdentityAndOneCharacterDiff(t *testing.T) {
 	}
 }
 
+func TestFrozenCallDiagnosticsExcluded(t *testing.T) {
+	const chat = "== chat <chat:1> \"title\"\n   | == codex turns\n   | user text\n"
+	const calls = "\n== codex turns (per thread; threads by kind, directory and first prompt; turns in start order)\n" +
+		"-- thread <uuid:1> (work)\n   turn model=gpt-5-codex effort=medium: answered\n" +
+		"   prompt| user text\n"
+	const upload = "\n== uploads\nfile: report.txt\n"
+	const cli = "\n== cli\n$ cxp teams status\n   stdout| active\n"
+	for _, tail := range []string{"", cli, upload + cli} {
+		if report := compare(t, chat+calls+tail, chat+tail); report != "" {
+			t.Fatal(report)
+		}
+	}
+	for _, edit := range []struct{ before, after string }{
+		{"user text", "user test"},
+		{"   | == codex turns", "   | == codex turn"},
+		{"stdout| active", "stdout| activE"},
+		{"file: report.txt", "file: report.txT"},
+	} {
+		actual := strings.Replace(chat+upload+cli, edit.before, edit.after, 1)
+		report := compare(t, chat+calls+upload+cli, actual)
+		if !strings.Contains(report, edit.after) || strings.Contains(report, "prompt|") {
+			t.Errorf("edit %q -> %q: %q", edit.before, edit.after, report)
+		}
+	}
+}
+
 func TestFrozenBaseline(t *testing.T) {
 	repo := os.Getenv("PIH_CXP_BASELINE_REPO")
 	if repo == "" {

@@ -22,6 +22,7 @@ func TestR07_NoSelfEchoNoPingPong(t *testing.T) {
 		Title:      "own posts never trigger Codex; look-alike user text does; another instance causes no loop",
 		Budget:     120 * time.Second,
 	})
+	modelCount(s, 2)
 
 	control := readyControlChat(s)
 	work, _ := newWorkChat(s, control, "r07")

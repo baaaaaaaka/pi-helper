@@ -1,6 +1,7 @@
 package scenarios
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -16,16 +17,16 @@ func TestGoalCommands(t *testing.T) {
 		Title:      "`helper goal [<objective>|active|pause]`; a divider separates message bodies from the active goal; `helper cancel` pauses the goal",
 		Budget:     90 * time.Second,
 	})
+	modelCount(s, 0)
 	control := readyControlChat(s)
 	work, _ := newWorkChat(s, control, "goal")
 	checkGoalReply(s, work.ID, "helper goal")
 	if _, ok := command(s, control.ID, "helper goal", "Wrong chat"); !ok {
 		t.FailNow()
 	}
-	for _, suffix := range [...]string{" Ship the quarterly report", " active", " pause"} {
+	for _, suffix := range [...]string{" Ship the quarterly report", " active", " pause", " resume"} {
 		checkGoalReply(s, work.ID, "helper goal"+suffix)
 	}
-	modelCount(s, 0)
 }
 
 func checkGoalReply(s *scenario, chat, input string) {
@@ -41,4 +42,23 @@ func checkGoalReply(s *scenario, chat, input string) {
 		}
 		return false, "no reply"
 	})
+}
+
+// cxp commands/goal_artifacts_test.go
+func TestGoalArtifactsUnavailable(t *testing.T) {
+	harness.Parallel(t)
+	s := newScenario(t, "commands", "GOAL-ARTIFACTS", harness.Options{
+		Guarantees: []string{"UX:R9"},
+		Title:      "native goal uploads survive restart, and a scheduled turn after fork uploads only to the child",
+		Budget:     120 * time.Second,
+	})
+	modelCount(s, 0)
+	control := readyControlChat(s)
+	work, _ := newWorkChat(s, control, "goal-artifacts")
+	checkGoalReply(s, work.ID, "helper goal Prepare a report")
+	s.StopSUT()
+	s.StartSUT()
+	pollAfter(s, work.ID)
+	checkGoalReply(s, work.ID, "helper goal active")
+	s.Check("goal requests produce no uploaded artifacts", len(s.Graph.DriveItems()) == 0, "0 uploads", fmt.Sprint(len(s.Graph.DriveItems())))
 }

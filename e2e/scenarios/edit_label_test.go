@@ -20,6 +20,7 @@ func TestUserLabel(t *testing.T) {
 		Title:      "owner messages retain their content and receive label and initial receipt in one edit",
 		Budget:     120 * time.Second,
 	})
+	modelCount(s, 3)
 	control := readyControlChat(s)
 	from := s.Graph.LastSeq()
 	status := post(s, control.ID, "status")
@@ -36,7 +37,6 @@ func TestUserLabel(t *testing.T) {
 	checkLabel(s, cmd, "helper status")
 	checkAttachmentLabels(s, control.ID, work.ID)
 	checkLabelEdits(s, from, control.ID, work.ID)
-	modelCount(s, 3)
 }
 
 func checkAttachmentLabels(s *scenario, control, work string) {

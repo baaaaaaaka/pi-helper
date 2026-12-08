@@ -17,6 +17,7 @@ func TestRemovedTeamsCommands(t *testing.T) {
 		Title:      "`helper restore-thread`, `helper reload`, `helper model provider|catalog`, control `reload`: refused with a pointer to help, no Codex turn",
 		Budget:     90 * time.Second,
 	})
+	modelCount(s, 0)
 	control := readyControlChat(s)
 	work, _ := newWorkChat(s, control, "removed")
 
@@ -32,7 +33,6 @@ func TestRemovedTeamsCommands(t *testing.T) {
 		s.Check(fmt.Sprintf("`%s` is refused", c.text), ok, c.want, clip(got, 160))
 	}
 
-	modelCount(s, 0)
 }
 
 func TestRemovedCLICommands(t *testing.T) {

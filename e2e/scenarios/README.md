@@ -1,32 +1,33 @@
-# M25 端到端场景
+# M25c 端到端场景
 
-本包用生产 CLI `pih daemon run` 启动 pihd，连接真实 Pi、fake model 和
-fake Graph。每个场景使用独立的 HOME、SQLite、Pi 设置和运行时目录。
-测试用 harness 的消息、Graph 请求和模型流屏障等待可见事件。
+本模块用生产 CLI 启动 pihd，连接真实 Pi、fake model 和 fake Graph。
+每个场景使用独立的 HOME、SQLite、Pi 设置和运行时目录。测试等待
+消息、Graph 请求和模型流事件。M20 检查进程、消息和预算不变量。
 
-`newScenario` 接入 M20 地基，场景登记使用 cxp 的目录和 ID。
-`Guarantees` 中的 `UX:<条目>` 关联 UX-DIFF。strict 模式检查全部 UX
-编号、附录 A 项目和场景 golden 的登记，也拒绝未知 ID 和重复登记。
-场景 teardown 检查 M20 全局不变量。最终通过状态以 Go 测试结果为准。
+`newScenario` 接入 M20。参数指定冻结 cxp 的场景目录和 ID。
+`Guarantees` 中的 `UX:<条目>` 关联 UX-DIFF。strict 模式检查 UX
+编号、附录 A 和适用的冻结场景，拒绝未知 ID 和重复登记。其他模块
+已经覆盖的 UX 行为在 `ux_integration_test.go` 关联到源场景。
 
-差分从本地 cxp 的 `origin/main` 读 frozen golden，核对 MANIFEST 的
-SHA-256，再用 M20 进行字面差分。行为调整取自
-`../baseline/APPROVED-DIFFS.md` 中带 UX 审批 ID 的完整行规则。
-每条规则只作用于其 golden 的一个唯一文本块，内存中的预期文本用于比较。
+差分先校验冻结 SHA-256，再应用批准的完整行修改和既有字面替换。
+差分排除 cxp app-server 调用诊断段。测试单独核对 fake model
+的请求次数、API 路径和关键参数。批准项及撤销的场景登记见
+[APPROVED-DIFFS.md](../baseline/APPROVED-DIFFS.md)。
 
 ## 测试
 
-宿主机运行差分和登记检查。
+在宿主机运行差分与登记检查。设置本地 cxp 路径以校验冻结样本。
 
 ```sh
-go test -race -count=1 ./e2e/scenarios/...
+export PIH_CXP_BASELINE_REPO=/home/baka/project/codex-helper
+go test -race -count=1 ./e2e/scenarios/... ./e2e/diff/...
 PIH_CATALOG_STRICT=1 go test -race -count=1 -v ./e2e/scenarios/... \
   -run '^(TestUXCatalog|TestFrozenScenarioInventory)$'
 ```
 
-真实进程场景须在一次性 Docker 或 Podman 容器中运行。用 `--network none`
+真实进程场景使用一次性 Docker 或 Podman 容器。用 `--network none`
 并只读挂载 pih 和 cxp 仓库、Go 依赖和已安装的 Node/Pi。设置
-`GOPROXY=off`、`GOSUMDB=off`，并将 `GOCACHE` 设为容器内可写目录。
+`GOPROXY=off`、`GOSUMDB=off`，将 `GOCACHE` 指向容器内可写目录。
 
 ```sh
 go build -buildvcs=false -o /scratch/bin/pih ./cmd/pih
@@ -35,7 +36,11 @@ export PIH_SCENARIO_BINARY=/scratch/bin/pih
 export PIH_CXP_BASELINE_REPO=/cxp
 export PIH_HOST_ENTRY=/repo/node/pih-host/src/main.ts
 export PIH_PI_ENTRY=/absolute/path/to/pi-coding-agent/dist/index.js
-go test -race -count=1 -parallel=4 -v ./e2e/scenarios/...
+go test -race -count=1 -timeout=30m -parallel=4 -v ./e2e/scenarios/...
 ```
 
-未移植项目、当前失败和已知原因见 [PORT-STATUS.md](PORT-STATUS.md)。
+每个场景有独立预算。接管夹具使用共享 SQLite 和 Teams lease，并按
+Graph 调用来源判断接管。入口恢复夹具在 daemon 停止时写入原生 SQLite，
+重启后核对历史消息 ID、检查点和监督器版本。
+
+场景结果和失败定位见 [PORT-STATUS.md](PORT-STATUS.md)。

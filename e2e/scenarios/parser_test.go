@@ -18,6 +18,7 @@ func TestWorkChatCommandForms(t *testing.T) {
 		Title:      "work chat: `!x` `/x` `cx x` `codex x` `helper: x`, short names and bare `help/model/effort/default` run as commands; unknown `!x` is answered, unknown `/x` goes to Codex",
 		Budget:     150 * time.Second,
 	})
+	modelCount(s, 1)
 	control := readyControlChat(s)
 	work, _ := newWorkChat(s, control, "forms")
 
@@ -52,7 +53,6 @@ func TestWorkChatCommandForms(t *testing.T) {
 	answerPrompt(s, work.ID, "/explain Please answer "+token, token)
 	awaitMessage(s, control.ID, token)
 	s.Check("an unknown /x is a prompt for Pi", countPrompts(s, token) == 1, "answered once", fmt.Sprint(countPrompts(s, token)))
-	modelCount(s, 1)
 }
 
 func TestControlChatCommandForms(t *testing.T) {
@@ -62,6 +62,7 @@ func TestControlChatCommandForms(t *testing.T) {
 		Title:      "control chat: `!st` `/status` `helper st` run; `helper close|retry|file` get ⚠️ Wrong chat; `!frobnicate` gets the unknown-command help",
 		Budget:     120 * time.Second,
 	})
+	modelCount(s, 0)
 	control := readyControlChat(s)
 
 	for _, c := range []struct{ text, want string }{
@@ -79,7 +80,6 @@ func TestControlChatCommandForms(t *testing.T) {
 		s.Check(fmt.Sprintf("`%s` is answered", c.text), ok, c.want, clip(got, 200))
 	}
 
-	modelCount(s, 0)
 }
 
 func TestHelperClose(t *testing.T) {
@@ -89,11 +89,11 @@ func TestHelperClose(t *testing.T) {
 		Title:      "`helper close` answers with v0.1.20's text; the chat is no longer read and leaves `list`",
 		Budget:     120 * time.Second,
 	})
+	modelCount(s, 1)
 	control := readyControlChat(s)
 	work, _ := newWorkChat(s, control, "close")
 	token := s.Token("before")
 	answerPrompt(s, work.ID, "Please answer "+token, token)
-	modelCount(s, 1)
 	awaitMessage(s, control.ID, token)
 	// The title follows the first answer; close only after it, or the
 	// retitle may be dropped with the closed chat (a golden race).

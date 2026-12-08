@@ -3,6 +3,7 @@ package scenarios
 import (
 	"encoding/json"
 	"fmt"
+	"html"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ func TestControlModelCommands(t *testing.T) {
 		Title:      "Control model commands select the model used by control questions",
 		Budget:     120 * time.Second,
 	})
+	modelCount(s, 1)
 	control := readyControlChat(s)
 	expectCommand(s, control.ID, "model", "Chat: Control", "Effective effort:", "fake/probe")
 	expectCommand(s, control.ID, "model list", "Verified models", "Current chat model (Control)", "fake/quick")
@@ -37,18 +39,21 @@ func TestControlModelCommands(t *testing.T) {
 	expectCommand(s, control.ID, "model default", "Global defaults moved to the Control-only")
 	expectCommand(s, control.ID, "model fork fake/quick", "Model commands:")
 	expectCommand(s, control.ID, "model reset", "Model profile switched for this Control chat", "Selection: global default")
-	modelCount(s, 1)
 }
 
 func expectCommand(s *scenario, chat, text, first string, rest ...string) string {
 	s.T.Helper()
-	got, ok := command(s, chat, text, first)
+	got, ok := command(s, chat, text, plainCommandPart(first))
 	if !ok {
 		s.T.FailNow()
 	}
-	norm := harness.NormalizeSpace(got)
+	norm := html.UnescapeString(harness.NormalizeSpace(got))
 	for _, part := range rest {
-		s.Check("reply to "+text+" contains "+part, strings.Contains(norm, part), part, clip(norm, 400))
+		s.Check("reply to "+text+" contains "+part, strings.Contains(norm, plainCommandPart(part)), part, clip(norm, 400))
 	}
 	return norm
+}
+
+func plainCommandPart(text string) string {
+	return harness.NormalizeSpace(strings.TrimPrefix(strings.ReplaceAll(text, "`", ""), "- "))
 }

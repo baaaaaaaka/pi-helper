@@ -18,6 +18,7 @@ func TestR04_R29_RestartPreservesWork(t *testing.T) {
 		Title:      "queued and down-time messages survive a restart exactly once; running turn not re-run",
 		Budget:     120 * time.Second,
 	})
+	modelCount(s, 3)
 	tokA, tokB, tokC := s.Token("running"), s.Token("queued"), s.Token("whiledown")
 	control := readyControlChat(s)
 	work, _ := newWorkChat(s, control, "r04")
@@ -47,7 +48,6 @@ func TestR04_R29_RestartPreservesWork(t *testing.T) {
 	s.StopSUT()
 	s.StartSUT()
 	pollAfter(s, work.ID)
-	modelCount(s, 3)
 	assertAnswerOrder(s, work.ID, []string{tokB, tokC})
 	s.Check("the interrupted turn has no final", len(s.SUTMessagesContaining(work.ID, answerFor(tokA))) == 0, "no final for A", fmt.Sprint(s.Transcript(work.ID, 15)))
 	assertInterrupted(s, work.ID)

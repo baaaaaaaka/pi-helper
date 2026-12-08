@@ -17,6 +17,7 @@ func TestNamedHyperlinksReachPi(t *testing.T) {
 		Title: "named hyperlinks survive Teams admission into Pi input", Budget: 90 * time.Second,
 		Golden: harness.GoldenOptions{Skip: "assert the exact named destination and queue prefix removal in model request; existing inbound goldens cover chat rendering"},
 	})
+	modelCount(s, 2)
 	control := readyControlChat(s)
 	work, _ := newWorkChat(s, control, "links")
 	for seq, queued := range []bool{false, true} {
@@ -38,5 +39,4 @@ func TestNamedHyperlinksReachPi(t *testing.T) {
 		}
 		s.Check("Pi sees the named destination", good, "one call containing the label and URL, without the queue command", fmt.Sprintf("expected input=%t", good))
 	}
-	modelCount(s, 2)
 }

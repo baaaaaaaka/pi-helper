@@ -1,0 +1,211 @@
+package scenarios
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/baaaaaaaka/pi-helper/e2e/fakegraph"
+	"github.com/baaaaaaaka/pi-helper/e2e/fakemodel"
+	"github.com/baaaaaaaka/pi-helper/e2e/harness"
+)
+
+const takeoverNoticeText = "The helper now runs on"
+const leaseScenarioLimit = 90 * time.Second
+
+// cxp sharedhome/takeover_test.go
+func TestOwnerThawedBeforeStaleKeepsTheState(t *testing.T) {
+	harness.Parallel(t)
+	s := newScenario(t, "sharedhome", "TAKEOVER-THAW-EARLY", harness.Options{
+		Guarantees: []string{"F-XM-1", "R-1"}, Budget: leaseScenarioLimit,
+		Seam:  harness.Seam{Hostname: "host-a", Knobs: map[string]string{"Takeover": "30s"}},
+		Title: "an owner resumed before lease expiry answers; the standby stays silent",
+	})
+	modelCount(s, 2)
+	control := readyControlChat(s)
+	chat := warmOwner(s, control, "thaw")
+	b := startStandby(s, "B", "host-b")
+	freezeOwner(s)
+	token := s.Token("held")
+	enqueue(s, fakemodel.Text(answerFor(token)))
+	post(s, chat, "While owner A is frozen "+token)
+	testThaw(s)
+	awaitMessage(s, chat, answerFor(token))
+	awaitMessage(s, control.ID, token)
+	s.Check("the resumed owner keeps the lease", s.SUT.Running() && b.Running() && !servesTeams(b), "A serving, B standing by", b.Output())
+	assertPeerQuiet(s, b, 0)
+	s.Check("no takeover notice", countIn(s, control.ID, takeoverNoticeText) == 0, "0", lastSUT(s, control.ID))
+	assertSingleFinal(s, chat, token)
+}
+
+func TestBatchHostDefersToInteractive(t *testing.T) {
+	harness.Parallel(t)
+	s := newScenario(t, "sharedhome", "TAKEOVER-BATCH", harness.Options{
+		Guarantees: []string{"F-XM-1"}, Budget: leaseScenarioLimit, Seam: sharedLeaseSeam("host-a"),
+		Title: "a batch-job standby defers to an interactive host during takeover",
+	})
+	modelCount(s, 2)
+	control := readyControlChat(s)
+	chat := warmOwner(s, control, "batch")
+	b := s.NewPeer("batch", harness.PeerOptions{Seam: sharedLeaseSeam("host-b"), UserEnv: map[string]string{"SLURM_JOB_ID": "42"}})
+	testOK(t, b.Start(s.Ctx()))
+	waitLeaseReport(s, b)
+	c := startStandby(s, "C", "host-c")
+	s.CrashSUT()
+	s.Require("interactive host C owns the lease", commandLimit, func() (bool, string) { return servesTeams(c), c.Output() })
+	s.Check("batch host remains on standby", b.Running() && !servesTeams(b), "B running without ownership", b.Output())
+	assertPeerQuiet(s, b, 0)
+	token := s.Token("held")
+	answerByPeer(s, c, chat, "Interactive owner answers "+token, token)
+	checkOwnerNotice(s, control.ID, "host-c")
+}
+
+func TestCrashMidTakeover(t *testing.T) {
+	harness.Parallel(t)
+	s := newScenario(t, "sharedhome", "TAKEOVER-CRASH-MID", harness.Options{
+		Guarantees: []string{"F-XM-1", "R-13"}, Budget: leaseScenarioLimit, Seam: sharedLeaseSeam("host-a"),
+		Title: "a second standby recovers the same chats after the successor crashes during takeover",
+	})
+	modelCount(s, 2)
+	control := readyControlChat(s)
+	chat := warmOwner(s, control, "crash-mid")
+	b := startStandby(s, "B", "host-b")
+	s.CrashSUT()
+	hold := s.Graph.AddFault(fakegraph.Fault{Name: "successor-start-held", Method: "GET", Kind: fakegraph.FaultLatency, Latency: commandLimit, Times: 1,
+		Match: func(r fakegraph.Request) bool { return r.Instance == b.Instance() }})
+	s.Require("B claims the lease while its first Graph read is held", commandLimit, func() (bool, string) {
+		return hold.Fired() == 1, b.Output()
+	})
+	testOK(t, b.Crash(s.Ctx()))
+	c := sharedPeer(s, "C", "host-c")
+	testOK(t, c.Start(s.Ctx()))
+	s.Require("host C owns the lease", commandLimit, func() (bool, string) { return servesTeams(c), c.Output() })
+	token := s.Token("held")
+	answerByPeer(s, c, chat, "After interrupted takeover "+token, token)
+	checkOwnerNotice(s, control.ID, "host-c")
+}
+
+// cxp sharedhome/standby_test.go and standby_locked_test.go
+func TestStandbyTakeoverOnStaleOwner(t *testing.T) {
+	harness.Parallel(t)
+	s := newScenario(t, "sharedhome", "STANDBY-TAKEOVER", harness.Options{
+		Guarantees: []string{"F-XM-1", "R-13"}, Budget: leaseScenarioLimit, Seam: sharedLeaseSeam("host-a"),
+		Title: "a hung owner stops serving; a standby takes over and the old owner is fenced",
+	})
+	modelCount(s, 3)
+	control := readyControlChat(s)
+	chat := warmOwner(s, control, "standby")
+	refused := sharedPeer(s, "foreground", "host-refused")
+	testOK(t, refused.Start(s.Ctx()))
+	waitLeaseReport(s, refused)
+	s.Check("foreground start with a live owner is refused", !servesTeams(refused), "no ownership", refused.Output())
+	assertPeerQuiet(s, refused, 0)
+	testOK(t, refused.Stop(s.Ctx()))
+	b := startStandby(s, "B", "host-b")
+	freezeOwner(s)
+	checkStaleTakeover(s, b, control.ID, chat)
+	token := s.Token("next")
+	answerByPeer(s, b, chat, "After the fence "+token, token)
+	chats := 0
+	for _, current := range s.Graph.Chats() {
+		if strings.HasPrefix(current.Topic, "🏠") {
+			chats++
+		}
+	}
+	s.Check("both hosts share one control chat", chats == 1, "1", fmt.Sprint(chats))
+}
+
+func TestStandbyWaitsOutAFrozenWriter(t *testing.T) {
+	harness.Parallel(t)
+	s := newScenario(t, "sharedhome", "STANDBY-LOCKED", harness.Options{
+		Guarantees: []string{"F-XM-1", "R-13", "R-1"}, Budget: leaseScenarioLimit, Seam: sharedLeaseSeam("host-a"),
+		Title: "a SQLite write lock held by the frozen owner does not block takeover",
+	})
+	modelCount(s, 2)
+	control := readyControlChat(s)
+	chat := warmOwner(s, control, "locked")
+	b := startStandby(s, "B", "host-b")
+	path := entryStore(s)
+	release, err := harness.HoldStoreWriteLock(path, commandLimit)
+	testOK(t, err)
+	defer release()
+	freezeOwner(s)
+	checkStaleTakeover(s, b, control.ID, chat)
+}
+
+func warmOwner(s *scenario, control fakegraph.ChatInfo, dir string) string {
+	s.T.Helper()
+	work, _ := newWorkChat(s, control, dir)
+	token := s.Token("first")
+	answerPrompt(s, work.ID, "Owner A answers "+token, token)
+	awaitMessage(s, control.ID, token)
+	waitOutboxSettled(s, entryStore(s))
+	return work.ID
+}
+
+func startStandby(s *scenario, name, host string) harness.SUT {
+	s.T.Helper()
+	peer := sharedPeer(s, name, host)
+	testOK(s.T, peer.Start(s.Ctx()))
+	waitLeaseReport(s, peer)
+	s.Check("standby waits while the owner is live", peer.Running() && !servesTeams(peer), "running on standby", peer.Output())
+	assertPeerQuiet(s, peer, 0)
+	return peer
+}
+
+func freezeOwner(s *scenario) {
+	s.T.Helper()
+	if !harness.Freeze(s.SUT) {
+		s.T.Fatal("cannot freeze owner")
+	}
+	s.T.Cleanup(func() {
+		if s.SUT.Running() {
+			harness.Thaw(s.SUT)
+		}
+	})
+}
+
+func testThaw(s *scenario) {
+	s.T.Helper()
+	if !harness.Thaw(s.SUT) {
+		s.T.Fatal("cannot thaw owner")
+	}
+}
+
+func checkStaleTakeover(s *scenario, next harness.SUT, control, chat string) {
+	s.T.Helper()
+	token := s.Token("held")
+	enqueue(s, fakemodel.Text(answerFor(token)))
+	post(s, chat, "While A is frozen "+token)
+	s.Require("standby obtains the stale lease", commandLimit, func() (bool, string) { return servesTeams(next), next.Output() })
+	answer := answerFor(token)
+	_, _ = s.WaitSUTMessage(chat, answer, commandLimit)
+	finals := s.SUTMessagesContaining(chat, answer)
+	s.Check("standby answers exactly once in the existing chat", len(finals) == 1 && finals[0].Instance == next.Instance(), next.Instance(), fmt.Sprint(finals))
+	checkOwnerNotice(s, control, "host-b")
+	from, before := s.Graph.LastSeq(), s.SUT.Output()
+	testThaw(s)
+	s.Require("old owner stops serving Teams after the fence", commandLimit, func() (bool, string) {
+		out := s.SUT.Output()
+		return !s.SUT.Running() || strings.Contains(strings.TrimPrefix(out, before), "Teams lease: live"), out
+	})
+	s.Check("the fenced owner makes no Graph write", countGraphWrites(s, s.SUT.Instance(), from) == 0, "0", fmt.Sprint(s.RequestTail(8)))
+}
+
+func checkOwnerNotice(s *scenario, chat, host string) {
+	s.T.Helper()
+	_, seen := s.WaitSUTMessage(chat, takeoverNoticeText+" "+host, commandLimit)
+	pollAfter(s, chat)
+	s.Check("one takeover notice names "+host, seen && countIn(s, chat, takeoverNoticeText) == 1, "1", lastSUT(s, chat))
+}
+
+func countGraphWrites(s *scenario, instance string, from int64) int {
+	n := 0
+	for _, req := range s.Graph.Requests(fakegraph.RequestFilter{Since: from, Instance: instance}) {
+		if req.Host == "graph.microsoft.com" && (req.Method == "POST" || req.Method == "PATCH" || req.Method == "PUT" || req.Method == "DELETE") {
+			n++
+		}
+	}
+	return n
+}
