@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { processIdentity } from "../../pih-control/src/identity.ts";
 import { createHost } from "../src/host.ts";
 import { DEADLINE, fixture, native, pi } from "./fixture.ts";
+import { piEntry } from "./paths.ts";
 import type { HostEvent, Request, TerminalEvent } from "../src/protocol.ts";
 
 const MAX_EVENTS = 4096;
@@ -44,7 +45,7 @@ async function hosted(t, setup = async (_f) => {}) {
     const tty = eventLog<TerminalEvent>();
     const host = await createHost({
         ...processIdentity("pih-test", process.pid), now: () => 1, nonce: randomUUID,
-        piEntry: process.env.PIH_PI_ENTRY!, agentDir: f.agentDir,
+        piEntry, agentDir: f.agentDir,
         cwd: f.cwd, sessionRoot: dirname(f.path), sessionFile: f.path, report: out.add,
     });
     f.cleanup(() => host.close());
