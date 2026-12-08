@@ -19,14 +19,15 @@ func TestDuplicateGuardEdges(t *testing.T) {
 	const window = 40 * time.Second
 	advance.Store(-int64(window + time.Second))
 	s := newScenario(t, "chats", "DUP-EDGE", harness.Options{
-		Guarantees: []string{"F-WRK-dup", "R-3"}, Budget: 100 * time.Second, Graph: fakegraph.Options{Now: now},
+		Guarantees: []string{"F-WRK-dup", "R-3", "R-1"}, Budget: 100 * time.Second, Graph: fakegraph.Options{Now: now},
 		Seam:  harness.Seam{Knobs: map[string]string{"DuplicateFor": window.String()}},
-		Title: "duplicates are scoped by age, chat, outcome and image contents",
+		Title: "duplicate guard: repeat after the window runs; repeat of a failed prompt runs; same caption with a different image runs; other chat runs; plain repeat is ignored",
 	})
 	modelCount(s, 7)
+	failed := s.Token("fails")
 	control := readyControlChat(s)
-	work, _ := newWorkChat(s, control, "dup-edge")
-	other, _ := newWorkChat(s, control, "dup-other")
+	work, _ := newWorkChat(s, control, "dupedge")
+	other, _ := newWorkChat(s, control, "dupother")
 	plain := s.Token("plain")
 	prompt := "Plain repeat " + plain
 	answerPrompt(s, work.ID, prompt, plain)
@@ -38,30 +39,36 @@ func TestDuplicateGuardEdges(t *testing.T) {
 	answerPrompt(s, other.ID, prompt, plain)
 	s.Check("the same text in another chat runs", countPrompts(s, plain) == 2, "2 turns", fmt.Sprint(countPrompts(s, plain)))
 	advance.Store(0)
-	enqueue(s, fakemodel.Text("Repeated after window "+plain))
+	repeated := "E2EANSWER-2 answer for " + plain
+	enqueue(s, fakemodel.Text(repeated))
 	post(s, work.ID, prompt)
-	awaitMessage(s, work.ID, "Repeated after window "+plain)
+	s.Require("the repeated answer is posted", commandLimit, func() (bool, string) {
+		n := countIn(s, work.ID, repeated)
+		return n == 1, fmt.Sprint(n)
+	})
 	s.Check("the repeat after the window runs", countPrompts(s, plain) == 3, "3 turns", fmt.Sprint(countPrompts(s, plain)))
-	checkDuplicateFailureAndImage(s, work.ID)
+	checkDuplicateFailureAndImage(s, work.ID, failed)
 }
 
-func checkDuplicateFailureAndImage(s *scenario, chat string) {
+func checkDuplicateFailureAndImage(s *scenario, chat, failed string) {
 	s.T.Helper()
 	count := func() int { return len(promptConfirmations(s, chat, "Duplicate request ignored")) }
 	before := count()
-	failed := s.Token("failed")
-	testOK(s.T, s.Model.Enqueue(fakemodel.Reply{Status: 400, Error: "fixture rejected this request"}))
+	testOK(s.T, s.Model.Enqueue(fakemodel.Reply{Status: 400, Error: "scripted failure"}))
 	post(s, chat, "This one fails first "+failed)
-	awaitMessage(s, chat, "fixture rejected this request")
+	awaitMessage(s, chat, "scripted failure")
 	answerPrompt(s, chat, "This one fails first "+failed, failed)
 	s.Check("resending a failed prompt runs within the window", countPrompts(s, failed) == 2 && count() == before, "2 turns, no new duplicate notice", lastSUT(s, chat))
 	token := s.Token("image")
-	for i, image := range [][]byte{tinyPNG(), append(tinyPNG(), 0)} {
-		answer := fmt.Sprintf("Image %d %s", i, token)
+	for i, image := range [...][]byte{tinyPNG(), append(tinyPNG(), "second screenshot"...)} {
+		answer := fmt.Sprintf("E2EANSWER-%d answer for %s", i+1, token)
 		enqueue(s, fakemodel.Text(answer))
-		_, err := s.Graph.PostImageAsUser(chat, "Same image caption "+token, image)
+		_, err := s.Graph.PostImageAsUser(chat, "Look at this "+token, image)
 		testOK(s.T, err)
-		awaitMessage(s, chat, answer)
+		s.Require("the image answer is posted", commandLimit, func() (bool, string) {
+			n := countIn(s, chat, answer)
+			return n == 1, fmt.Sprint(n)
+		})
 	}
 	s.Check("a different image with the same caption runs", countPrompts(s, token) == 2 && count() == before, "2 image turns, no new duplicate notice", lastSUT(s, chat))
 }

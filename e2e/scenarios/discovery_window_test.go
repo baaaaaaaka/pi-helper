@@ -18,8 +18,18 @@ func TestDiscoveryHasNoWindow(t *testing.T) {
 		Budget:     120 * time.Second,
 	})
 	control := readyControlChat(s)
-	seedLocalSession(s, 10, s.Env.WorkDir(t, "watch-probe"), dashboardFixtureTime(), "Watcher probe", "Watcher ready")
-	s.Require("local history watcher ready", commandLimit, func() (bool, string) { return len(chatsWithSUTText(s, "Watcher ready")) == 1, "no mirrored probe" })
+	waitMirrorReady(s)
+	probe := "Probe answer " + s.Token("probe")
+	at := time.Now().UTC()
+	local, records := createLocalSession(s, 10, s.Env.WorkDir(t, "probe-1"), at, "", "Probe session", probe)
+	// Both records are written in the same batch while the helper is running.
+	for i := range records {
+		records[i].At = at
+	}
+	s.TrackHistory(local.path, records...)
+	s.Require("local history watcher ready", commandLimit, func() (bool, string) {
+		return len(chatsWithSUTText(s, probe)) == 1, "no mirrored probe"
+	})
 	pollAfter(s, control.ID)
 	s.StopSUT()
 	now := dashboardFixtureTime()

@@ -54,6 +54,18 @@ H1 验证接管与停用、Graph 权限、默认模型、Skills、崩溃恢复�
 使用 `./scripts/e2e-container.sh /tmp/pih-research/H1/run -run '<测试名正则>' -v`
 运行 H1 场景。Go 包测试仍用 `go test -race -count=1`。
 
+## H3 场景验收
+
+分组清单为 `/tmp/pih-research/e2e-run1-group3.txt`。使用场景名限制运行范围，工作目录放在 `/tmp/pih-research/H3/`。
+
+```sh
+tests=$(awk '/^Test/{print}' /tmp/pih-research/e2e-run1-group3.txt | paste -sd '|')
+./scripts/e2e-container.sh /tmp/pih-research/H3 -run "^($tests)$" -v
+```
+
+断言分别核对模型请求、Graph 消息和冻结 transcript。历史发布按记录计数，导入标题单独核对。
+启动扫描按批优先处理近期会话，用 `go test -run '^$' -bench PrioritizeRecentPiSessions -benchmem ./internal/core/engine` 测量排序开销。
+
 ## H4
 
 场景检查 fork 历史、容量恢复、聊天重建、附件、统计、标签和接管。

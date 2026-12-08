@@ -20,14 +20,15 @@ func TestSelfEchoBreaker(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "lifecycle", "BREAKER", harness.Options{
 		Guarantees: []string{"F-WRK-14", "R-7", "R-11", "R-22", "R-4"}, Budget: 150 * time.Second,
-		Title: "three echoes pause one chat, allow the running turn to finish and require manual unpause after restart",
+		Title:  "3 marker-less helper echoes in 60 s: pause auto-start only, running turn survives, one notice, survives restart, `helper unpause` lifts it",
+		Golden: harness.GoldenOptions{FinishedNotices: "the s002 burst finishes concurrently with the s001 pause notice in the control chat"},
 	})
 	modelCount(s, 5)
+	running := s.Token("running")
 	control := readyControlChat(s)
 	work, _ := newWorkChat(s, control, "breaker")
 	burst, _ := newWorkChat(s, control, "burst")
 	checkGenuineBurst(s, burst.ID)
-	running := s.Token("running")
 	final := "Final of the running turn " + running
 	gate := fakemodel.NewBarrier()
 	defer gate.Release()
@@ -37,7 +38,14 @@ func TestSelfEchoBreaker(t *testing.T) {
 	if !waitPromptConfirmation(s, work.ID, "Request accepted", commandLimit) {
 		t.FailNow()
 	}
-	sendHelperEchoes(s, work.ID)
+	posts := s.SUTMessages(work.ID)
+	for _, receipt := range promptConfirmations(s, work.ID, "Request accepted") {
+		if _, body, ok := strings.Cut(receipt.Content, "<hr/>"); receipt.Origin == fakegraph.OriginUser && ok {
+			receipt.Content = body
+			posts = append(posts, receipt)
+		}
+	}
+	sendHelperEchoes(s, work.ID, posts)
 	checkBreakerNotices(s, control.ID, work.ID)
 	s.Check("the breaker does not interrupt the running turn", s.Model.InFlight() == 1, "1 model request streaming", fmt.Sprint(s.Model.InFlight()))
 	held := holdPausedPrompt(s, work.ID, "held")
@@ -69,11 +77,11 @@ func checkGenuineBurst(s *scenario, chat string) {
 	s.Check("three genuine prompts do not trip the breaker", countIn(s, chat, breakerNotice) == 0, "0 breaker notices", lastSUT(s, chat))
 }
 
-func sendHelperEchoes(s *scenario, chat string) {
+func sendHelperEchoes(s *scenario, chat string, posts []fakegraph.Message) {
 	s.T.Helper()
 	marker := regexp.MustCompile("<!--.*?-->")
 	var messages []string
-	for _, m := range s.SUTMessages(chat) {
+	for _, m := range posts {
 		if strings.Contains(m.Content, "Helper") {
 			messages = append(messages, m.Content)
 		}
@@ -98,7 +106,11 @@ func checkBreakerNotices(s *scenario, control, work string) {
 func holdPausedPrompt(s *scenario, chat, suffix string) string {
 	s.T.Helper()
 	token := s.Token(suffix)
-	post(s, chat, "Prompt while paused "+token)
+	lead := "Prompt while paused "
+	if suffix == "afterrestart" {
+		lead = "Prompt after restart "
+	}
+	post(s, chat, lead+token)
 	pollAfter(s, chat)
 	s.Check("paused chat still reads without running "+suffix, countPrompts(s, token) == 0, "0 model calls", fmt.Sprint(countPrompts(s, token)))
 	return token
@@ -154,7 +166,7 @@ func TestBreakerIgnoresBacklogAfterGap(t *testing.T) {
 		checkModelOrder(s, tokens)
 		s.Check("the backlog does not trip this chat's breaker", countIn(s, chat, breakerNotice) == 0, "0", lastSUT(s, chat))
 	}
-	sendHelperEchoes(s, work[0])
+	sendHelperEchoes(s, work[0], s.SUTMessages(work[0]))
 	checkBreakerNotices(s, control.ID, work[0])
 	holdPausedPrompt(s, work[0], "held")
 	next := s.Token("other")
@@ -197,18 +209,19 @@ func TestParkedChat_NoPollingAndWake(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "lifecycle", "PARK", harness.Options{
 		Guarantees: []string{"F-MIR-2", "R-22"}, Budget: 150 * time.Second,
-		Title: "parked chats get no reads until a control command or local Pi activity wakes them",
+		Title:  "parked chat: no Graph reads; `r` wakes it and runs the parked prompt once; local TUI update reactivates it",
+		Golden: harness.GoldenOptions{FinishedNotices: "several chats finish close together"},
 	})
 	modelCount(s, 6)
 	control := readyControlChat(s)
 	waitMirrorReady(s)
-	a := warmOwner(s, control, "park-a")
-	b := warmOwner(s, control, "park-b")
-	c := warmOwner(s, control, "park-c")
+	a := warmParkChat(s, control, "park-a", "warma")
+	b := warmParkChat(s, control, "park-b", "warmb")
+	c := warmParkChat(s, control, "park-c", "warmc")
 	aID, bID := sessionID(s, a), sessionID(s, b)
-	expectCommand(s, control.ID, "park "+aID, "Parked "+aID)
-	expectCommand(s, control.ID, "park "+bID, "Parked "+bID)
-	aToken, bToken := s.Token("heldA"), s.Token("heldB")
+	expectCommand(s, a, "helper park", "Parked "+aID)
+	expectCommand(s, b, "helper park", "Parked "+bID)
+	aToken, bToken := s.Token("whileparked"), s.Token("whileparkedb")
 	from := s.Graph.LastSeq()
 	post(s, a, "Typed while parked "+aToken)
 	post(s, b, "Typed while parked "+bToken)
@@ -227,19 +240,29 @@ func TestParkedChat_NoPollingAndWake(t *testing.T) {
 	checkLocalParkWake(s, c, b, bToken)
 }
 
+func warmParkChat(s *scenario, control fakegraph.ChatInfo, dir, label string) string {
+	s.T.Helper()
+	chat, _ := newWorkChat(s, control, dir)
+	token := s.Token(label)
+	answerPrompt(s, chat.ID, "First task "+token, token)
+	awaitMessage(s, control.ID, token)
+	return chat.ID
+}
+
 func checkLocalParkWake(s *scenario, active, parked, held string) {
 	s.T.Helper()
-	for _, chat := range [...]string{active, parked} {
+	for _, chat := range [...]string{parked, active} {
 		path := nativeWorkPath(s, chat)
 		if chat == parked {
 			enqueue(s, fakemodel.Text(answerFor(held)))
 		}
-		answer := "Local answer " + s.Token("tuifinal")
-		appendToPiLeaf(s, path, "Local TUI task", answer)
+		prompt := "Continued in the TUI " + s.Token("tuiprompt")
+		answer := "Local answer " + s.Token("tuianswer")
+		appendToPiLeaf(s, path, prompt, answer)
 		awaitMessage(s, chat, answer)
 	}
 	awaitMessage(s, parked, answerFor(held))
 	assertSingleFinal(s, parked, held)
-	next := s.Token("after")
-	answerPrompt(s, parked, "Follow-up after local work "+next, next)
+	next := s.Token("afterlocal")
+	answerPrompt(s, parked, "Follow-up after the local work "+next, next)
 }

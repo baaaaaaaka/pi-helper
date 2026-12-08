@@ -2,8 +2,6 @@ package scenarios
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -18,33 +16,26 @@ func TestModelShownIsTheModelRun(t *testing.T) {
 		Guarantees: []string{"F-TRN-7", "UX:H5", "UX:C3", "UX:C6"},
 		Title:      "with another model in Codex's config.toml, a chat's turns run with the model and effort `model status` shows, and the footer names them",
 		Budget:     120 * time.Second,
-		NoStart:    true,
 	})
 	modelCount(s, 3)
-	settings, err := readDocument(filepath.Join(s.Env.PiHome, "settings.json"))
-	testOK(t, err)
-	settings = strings.Replace(settings, `"defaultThinkingLevel":"medium"`, `"defaultThinkingLevel":"high"`, 1)
-	testOK(t, os.WriteFile(filepath.Join(s.Env.PiHome, "settings.json"), []byte(settings), 0o600))
-
-	s.StartSUT()
 	control := readyControlChat(s)
 	work, _ := newWorkChat(s, control, "shown")
 
-	expectCommand(s, work.ID, "model", "Chat: Work", "fake/probe", "high")
-	checkShownModel(s, work.ID, "work", 1, "probe", "high")
+	expectCommand(s, work.ID, "model", "Chat: Work", "fake/probe", "Effective effort: medium (Pi runtime default)")
+	checkShownModel(s, work.ID, "work", 1, "probe", "medium")
 	awaitMessage(s, control.ID, "Request: Please answer")
 
 	expectCommand(s, work.ID, "helper model switch fake/quick", "Model profile switched for this Work chat", "fake/quick")
-	expectCommand(s, work.ID, "model", "fake/quick", "low")
+	expectCommand(s, work.ID, "model", "fake/quick", "Effective effort: low")
 	checkShownModel(s, work.ID, "mini", 2, "quick", "low")
 	s.Require("both Work completion notices are delivered", commandLimit, func() (bool, string) {
 		n := len(s.SUTMessagesContaining(control.ID, "✅ Pi finished"))
 		return n == 2, fmt.Sprint(n)
 	})
-	expectCommand(s, control.ID, "model", "Chat: Control", "fake/probe")
+	expectCommand(s, control.ID, "model", "Chat: Control", "fake/probe", "Effective effort: low (helper fallback)")
 	token := s.Token("ctl")
 	answerPrompt(s, control.ID, "ask what is "+token+"?", token)
-	checkModelProfile(s, 3, "probe", "high")
+	checkModelProfile(s, 3, "probe", "low")
 }
 
 func checkShownModel(s *scenario, chat, label string, seq int, model, effort string) {

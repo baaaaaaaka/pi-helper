@@ -34,7 +34,8 @@ func TestShutdownFromTheControlChat(t *testing.T) {
 	post(s, control.ID, "help")
 	checkStoppedStatus(s, "`shutdown` in the Teams control chat")
 	assertPeerQuiet(s, s.SUT, from)
-	checkResumeStoppedPrompt(s, work.ID, held, "start")
+	resumeStoppedPrompt(s, held, "start")
+	checkResumedPrompt(s, work.ID, held)
 	pollAfter(s, control.ID)
 	n := len(s.SUTMessagesContaining(control.ID, "Stopped on all machines"))
 	s.Check("the shutdown reply is posted once across both runs", n == 1, "1 reply", fmt.Sprint(n))
@@ -71,18 +72,26 @@ func TestPauseAndResumeAreStopAndStart(t *testing.T) {
 	out, code = s.RunCLI(commandLimit, "teams", "pause")
 	s.Check("second pause has no effect", code == 0 && strings.Contains(out, "Already stopped; nothing changed."),
 		"already stopped", out)
-	checkResumeStoppedPrompt(s, work.ID, held, "resume")
+	// The frozen scenario runs both resume commands before launching the owner.
+	s.StopSUT()
+	resumeStoppedPrompt(s, held, "resume")
 	out, code = s.RunCLI(commandLimit, "teams", "resume")
 	s.Check("second resume has no effect", code == 0 && strings.Contains(out, "was not stopped"), "was not stopped", out)
+	s.StartSUT()
+	checkResumedPrompt(s, work.ID, held)
 }
 
-func checkResumeStoppedPrompt(s *scenario, chat, token, command string) {
+func resumeStoppedPrompt(s *scenario, token, command string) {
 	s.T.Helper()
 	s.Check("no model call for the prompt while stopped", countPrompts(s, token) == 0, "0 calls", fmt.Sprint(countPrompts(s, token)))
 	enqueue(s, fakemodel.Text(answerFor(token)))
 	out, code := s.RunCLI(commandLimit, "teams", command)
 	s.Check("teams "+command+" reenables the helper", code == 0 && strings.Contains(out, "Started the Teams helper again"),
 		"exit 0, started", out)
+}
+
+func checkResumedPrompt(s *scenario, chat, token string) {
+	s.T.Helper()
 	checkModelPrompt(s, 2, token)
 	awaitMessage(s, chat, answerFor(token))
 	assertSingleFinal(s, chat, token)

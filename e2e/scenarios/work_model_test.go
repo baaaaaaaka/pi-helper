@@ -46,7 +46,8 @@ func checkModelChanges(s *scenario, chat string) {
 	expectCommand(s, chat, "helper effort set high", "is not supported by model", "fake/quick", "available values:")
 	expectCommand(s, chat, "helper model switch fake/probe", "Model profile switched for this Work chat")
 	expectCommand(s, chat, "helper effort high", "Reasoning effort updated for this Work chat", "Effective for next turn: high")
-	expectCommand(s, chat, "helper model use fake/quick:low", "Model profile switched", "fake/quick", "low")
+	expectCommand(s, chat, "helper model switch fake/quick", "Model profile switched", "fake/quick",
+		"Your explicit reasoning effort high is not supported by the target model; it was reset to low.")
 	expectCommand(s, chat, "helper model switch no-such-model", "Unknown model")
 	expectCommand(s, chat, "helper model no-such-model", "Work chat model commands:", "model fork <name>")
 	expectCommand(s, chat, "helper model switch", "usage: model use <model> [effort]")
