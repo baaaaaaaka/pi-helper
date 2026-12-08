@@ -79,8 +79,9 @@ type convState struct {
 	scanLive uint64
 	// ownPosts are the ids of the messages this helper sent last (S7): a
 	// scan whose newest message is one of them shows no new message.
-	ownPosts []string
-	nextRead time.Time
+	ownPosts      []string
+	nextRead      time.Time
+	pageReadAfter time.Time
 	// safeAt is the safety read nextReadLocked scheduled (scan mode, idle
 	// chat): a read that starts with nextRead still at it, and no scan
 	// mark, is that safety read.
@@ -172,4 +173,22 @@ func plural(n int, one, many string) string {
 		return fmt.Sprintf("%d %s", n, one)
 	}
 	return fmt.Sprintf("%d %s", n, many)
+}
+
+const chatPageReadInterval = time.Second / 10
+
+// Charge a multi-page walk for each request. A scan can still mark the chat
+// immediately, but it cannot start a second walk before the budget refills.
+func afterPagedRead(end time.Time, pages int) time.Time {
+	if pages <= 1 {
+		return time.Time{}
+	}
+	return end.Add(time.Duration(pages) * chatPageReadInterval)
+}
+
+func (cs *convState) readDue() time.Time {
+	if cs.pageReadAfter.After(cs.nextRead) {
+		return cs.pageReadAfter
+	}
+	return cs.nextRead
 }

@@ -146,7 +146,7 @@ func (e *Engine) untilNextRead(now time.Time) time.Duration {
 		if !e.readableLocked(cs) {
 			continue
 		}
-		d = min(d, cs.nextRead.Sub(now))
+		d = min(d, cs.readDue().Sub(now))
 	}
 	return d
 }
@@ -209,7 +209,7 @@ func (e *Engine) orderReads(now time.Time) ([]int64, []bool) {
 	defer e.mu.Unlock()
 	var live, bg []int64
 	for id, cs := range e.convs {
-		if !e.readableLocked(cs) || now.Before(cs.nextRead) {
+		if !e.readableLocked(cs) || now.Before(cs.readDue()) {
 			continue
 		}
 		cs.reading = true
@@ -395,11 +395,12 @@ func (e *Engine) read(ctx context.Context, id int64) {
 		// least every max(Tick, Hot) and then looks at this chat again,
 		// so only a sooner next read needs a wake: an idle chat's safety
 		// read does not wake the loop for a read ten minutes away.
-		if cs.nextRead.Before(now.Add(max(e.t.Tick, e.t.Hot))) {
+		if cs.readDue().Before(now.Add(max(e.t.Tick, e.t.Hot))) {
 			e.wakeReader()
 		}
 	}()
 	if err == nil {
+		cs.pageReadAfter = afterPagedRead(now, w.Requests)
 		cs.failures = 0
 		if !cs.readOnce && cs.firstRead != nil {
 			cs.readOnce = true

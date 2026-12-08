@@ -147,7 +147,7 @@ func inputOutcome(ctx context.Context, r *attempt, status string) (engine.TurnOu
 
 func (a *Adapter) settled(ctx context.Context, r *attempt, ev event, hooks engine.TurnHooks) (engine.TurnOutcome, error) {
 	out, found, err := a.Lookup(ctx, 0, ThreadID(r.target.session()), r.key)
-	if err == nil && found && out.CodexTurnID == ev.RunID && out.Status != engine.StatusUnknown {
+	if err == nil && found && out.CodexTurnID == ev.RunID && out.Status != engine.StatusUnknown && out.Status != engine.StatusInProgress {
 		r.started(hooks, out.CodexTurnID)
 		return out, nil
 	}

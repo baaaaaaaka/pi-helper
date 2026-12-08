@@ -126,7 +126,7 @@ func TestRealPiInterruptAndCrash(t *testing.T) {
 				t.Fatalf("crash outcome = %+v, %v", got.out, got.err)
 			}
 			out, found, err := f.agent.Lookup(t.Context(), 1, thread, "all")
-			if err != nil || !found || out.Status != engine.StatusUnknown || !out.Unconfirmed {
+			if err != nil || !found || out.Status != engine.StatusInProgress || !out.Unconfirmed {
 				t.Fatalf("crash lookup = %+v %v %v", out, found, err)
 			}
 		})

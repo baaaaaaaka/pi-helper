@@ -22,6 +22,11 @@ header ID together.
   Pi installation. The host does not yet expose Teams questions. An optional
   `QuestionAgent` supplies delivery and answering when wired by the owner.
 
+Lookup reports a mapped input with no end record as in progress.
+An aborted end maps to the engine's interrupted result, with no final.
+The engine reconciles an unfinished run after restart using its
+existing interruption rules.
+
 Run unit tests with `go test -race -count=1 ./internal/core/piagent/...`.
 In an offline disposable container with Node 22 on PATH, set
 `PIH_M07B_REAL=1`, `PIH_PI_ENTRY` to Pi 1.8.0's `dist/index.js`,
