@@ -17,4 +17,4 @@ docker run --pull=never --rm --network none --user "$(id -u):$(id -g)" --workdir
   --env PIH_SCENARIO_CONTAINER=1 --env PIH_SCENARIO_BINARY=/scratch/pih \
   --env PIH_CXP_BASELINE_REPO=/cxp --env PIH_HOST_ENTRY=/repo/node/pih-host/src/main.ts \
   --env PIH_PI_ENTRY=/pi/lib/node_modules/@earendil-works/pi-coding-agent/dist/index.js \
-  golang:1.25.11-bookworm sh -ec 'export PATH=/pih-go/bin:/pih-node/bin:$PATH; go build -buildvcs=false -o /scratch/pih ./cmd/pih; go test -race -count=1 "$@" ./e2e/scenarios/...' sh "$@"
+  "${PIH_E2E_IMAGE:-pih-e2e:tmux}" sh -ec 'export PATH=/pih-go/bin:/pih-node/bin:$PATH; go build -buildvcs=false -o /scratch/pih ./cmd/pih; go test -race -count=1 "$@" ./e2e/scenarios/...' sh "$@"
