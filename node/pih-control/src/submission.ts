@@ -316,7 +316,7 @@ export class Submissions {
         if (result.running) {
             await current.session.abort();
             if (this.state === "open" && this.current === current) {
-                void Promise.resolve(continueQueue(current.session)).catch((error) =>
+                void continueQueue(current.session, this.report).catch((error) =>
                     this.report({ type: "fault", message: String(error) }));
             }
         }

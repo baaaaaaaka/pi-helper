@@ -6,7 +6,7 @@ import { installWriteBarrier } from "../../pih-control/src/write-barrier.ts";
 import type { LeaseOptions } from "../../pih-control/src/session-lease.ts";
 import type { HostEvent, Request, SessionTarget } from "./protocol.ts";
 import { latestForkPoint } from "./fork-point.ts";
-import { controlInteractiveMode } from "./pi-tui.ts";
+import { controlInteractiveMode, initialTuiMode } from "./pi-tui.ts";
 import { VirtualTerminal } from "./virtual-terminal.ts";
 import type { TerminalClient } from "./virtual-terminal.ts";
 
@@ -162,10 +162,10 @@ export async function createHost(options: HostOptions) {
 async function startInteractive(pi: Pi, runtime: AgentSessionRuntime, barrier: Barrier, submissions: Submissions,
     terminal: VirtualTerminal, report: HostOptions["report"]) {
     pi.initTheme(runtime.services.settingsManager.getTheme(), false);
-    const mode = new pi.InteractiveMode(runtime, { terminal, tuiMode: "fullscreen",
+    const mode = new pi.InteractiveMode(runtime, { terminal, tuiMode: initialTuiMode(pi.InteractiveMode.prototype),
         startupDiagnostics: runtime.takeUnreportedDiagnostics() });
     try {
-        const redraw = controlInteractiveMode(mode, () => terminal.detach("detach"));
+        const redraw = controlInteractiveMode(mode, () => terminal.detach("detach"), report);
         await mode.init();
         void mode.run().catch((error) => report({ type: "fault", message: String(error) }));
         return new HostedSession(runtime, mode, barrier, submissions, terminal, redraw);
@@ -185,10 +185,10 @@ class HostedSession {
     private readonly barrier: Barrier;
     private readonly submissions: Submissions;
     readonly terminal: VirtualTerminal;
-    private readonly redraw: () => void;
+    private readonly redraw?: () => void;
 
     constructor(runtime: AgentSessionRuntime, mode: InstanceType<Pi["InteractiveMode"]>, barrier: Barrier,
-        submissions: Submissions, terminal: VirtualTerminal, redraw: () => void) {
+        submissions: Submissions, terminal: VirtualTerminal, redraw?: () => void) {
         this.runtime = runtime;
         this.mode = mode;
         this.barrier = barrier;
@@ -212,7 +212,8 @@ class HostedSession {
                 return { entryId: latestForkPoint(this.runtime.session.sessionManager), target: this.target };
             case "attach":
                 this.terminal.attach(client, request.columns, request.rows);
-                this.redraw();
+                if (this.redraw) this.redraw();
+                else if (this.terminal.isAttached(client)) this.terminal.resize(client, request.columns, request.rows);
                 return {};
             case "detach":
                 if (this.terminal.isAttached(client)) this.terminal.detach("detach");
