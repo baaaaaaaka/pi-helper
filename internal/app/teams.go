@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/baaaaaaaka/pi-helper/internal/agent/session"
 	"github.com/baaaaaaaka/pi-helper/internal/asr"
 	"github.com/baaaaaaaka/pi-helper/internal/assets"
 	"github.com/baaaaaaaka/pi-helper/internal/channel"
@@ -18,6 +19,7 @@ import (
 	"github.com/baaaaaaaka/pi-helper/internal/core/engine"
 	"github.com/baaaaaaaka/pi-helper/internal/core/exchange"
 	"github.com/baaaaaaaka/pi-helper/internal/core/lease"
+	"github.com/baaaaaaaka/pi-helper/internal/core/piagent"
 	"github.com/baaaaaaaka/pi-helper/internal/core/skillcmd"
 	"github.com/baaaaaaaka/pi-helper/internal/core/store"
 	"github.com/baaaaaaaka/pi-helper/internal/core/voice"
@@ -194,19 +196,49 @@ func (r teamsRuntime) owned(ctx context.Context, holder *lease.Holder, st *store
 	if err != nil {
 		return err
 	}
+	if err := r.relocateTeamSources(st); err != nil {
+		return err
+	}
 	config := r.engineConfig(st, ch, ag, tr, holder.Plan())
 	config.Skills = skills
-	config.Notifier = teamsWorkflowNotifier{st: st, client: fenced, log: r.log}
+	notifier := &teamsWorkflowNotifier{st: st, mail: mail, client: fenced, log: r.log, dir: filepath.Dir(r.cfg.Anchor)}
+	config.Notifier = notifier
 	e, err := engine.New(config)
 	if err != nil {
 		return err
 	}
-	if err := applyWorkflowRequest(st, mail); err != nil {
+	if err := notifier.applyPending(); err != nil {
 		r.log.failure("Teams Workflow request")
 	}
 	r.observe(Owner, holder.Gen())
 	r.log.event("Teams lease: owner")
-	return r.runEngine(ctx, e, st, mail, holder.Gen(), progress)
+	return r.runEngine(ctx, e, notifier, holder.Gen(), progress)
+}
+
+func (r teamsRuntime) relocateTeamSources(st *store.Store) error {
+	sources, err := st.SourcesOutside(r.sessions)
+	if err != nil {
+		return err
+	}
+	for _, src := range sources {
+		thread, err := piagent.ParseThreadID(src.ThreadID)
+		if err != nil || thread.HeaderID == "" {
+			continue
+		}
+		id, err := resolveTeamSession(r.sessions, session.SessionID{Path: src.Path, HeaderID: thread.HeaderID})
+		if err != nil {
+			if !errors.Is(err, os.ErrNotExist) {
+				r.log.failure("Teams mirror source relocation")
+			}
+			continue
+		}
+		if id.Path != src.Path {
+			if err := st.Update(func(tx *store.Tx) error { return tx.RelocateSource(src.ID, src.Path, id.Path) }); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func newTeamsChannel(client *http.Client, cfg *TeamsConfig, renderer chteams.MathRenderer, now func() time.Time) (*chteams.Adapter, error) {
@@ -257,18 +289,18 @@ func (r teamsRuntime) engineConfig(st *store.Store, ch *chteams.Adapter, ag engi
 		FilesDir: filepath.Join(filepath.Dir(r.cfg.Anchor), "core-files"), ActivityScan: true}
 }
 
-func (r teamsRuntime) runEngine(ctx context.Context, e *engine.Engine, st *store.Store, mail *exchange.Store, gen int64, progress *channelProgress) error {
+func (r teamsRuntime) runEngine(ctx context.Context, e *engine.Engine, notifier *teamsWorkflowNotifier, gen int64, progress *channelProgress) error {
 	ctx, cancel := context.WithCancel(ctx)
 	workerDone := make(chan struct{})
 	go func() {
 		defer close(workerDone)
-		r.runMailbox(ctx, mail, mailboxOwner{e, st})
+		r.runMailbox(ctx, notifier, mailboxOwner{e, notifier.st})
 	}()
 	defer func() {
 		cancel()
 		<-workerDone
 	}()
-	return r.publishEngine(ctx, e, st, gen, progress)
+	return r.publishEngine(ctx, e, notifier.st, gen, progress)
 }
 
 // Keep the status reader outside the business database and the Teams loops.
@@ -320,7 +352,7 @@ func (r teamsRuntime) teamsStatus(st *store.Store, gen int64, now time.Time) (St
 	if err != nil {
 		return status, err
 	}
-	status.Workflow, err = readWorkflow(st)
+	status.Workflow, err = ReadWorkflow(st)
 	if err != nil {
 		return status, err
 	}

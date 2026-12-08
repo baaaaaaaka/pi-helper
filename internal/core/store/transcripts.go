@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"path/filepath"
 )
 
 // Source reads a transcript source by path.
@@ -14,6 +15,23 @@ func (t *Tx) Source(path string) (TranscriptSource, bool, error) {
 // SourceByID reads a transcript source by id.
 func (t *Tx) SourceByID(id int64) (TranscriptSource, bool, error) {
 	return one(t.row(`SELECT `+sourceCols+` FROM transcript_sources WHERE id = ?`, id), scanSource)
+}
+
+// RelocateSource keeps the source and delivery IDs when a home was moved.
+func (t *Tx) RelocateSource(id int64, from, to string) error {
+	res, err := t.exec(`UPDATE transcript_sources SET path=?, updated_at=? WHERE id=? AND path=?`, to, t.now, id, from)
+	n, err := affected(res, err)
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return fmt.Errorf("%w: transcript source %d at %s", ErrNotFound, id, from)
+	}
+	if _, err := t.exec(`UPDATE history_checks SET path=? WHERE path=?`, to, from); err != nil {
+		return err
+	}
+	_, err = t.exec(`UPDATE import_jobs SET path=? WHERE source_id=? AND path=?`, to, id, from)
+	return err
 }
 
 // UpsertSource inserts a source (with its initial offset) or updates the
@@ -152,6 +170,19 @@ func (t *Tx) ThreadConvs(threadID string) ([]int64, error) {
 // files are then detected by stat against this copy, without DB access).
 func (s *Store) Sources() ([]TranscriptSource, error) {
 	return collect(scanSource)(s.r.QueryContext(context.Background(), `SELECT `+sourceCols+` FROM transcript_sources ORDER BY id`))
+}
+
+// SourcesOutside lists candidates for reattaching saved transcripts to a copied home.
+func (s *Store) SourcesOutside(root string) ([]TranscriptSource, error) {
+	const maxRelocationSources = 1 << 20
+	// Files below root occupy one contiguous range in the path index.
+	lower, upper := root+string(filepath.Separator), root+string(filepath.Separator+1)
+	rows, err := collect(scanSource)(s.r.QueryContext(context.Background(), `SELECT `+sourceCols+` FROM transcript_sources WHERE path < ?
+UNION ALL SELECT `+sourceCols+` FROM transcript_sources WHERE path >= ? LIMIT ?`, lower, upper, maxRelocationSources+1))
+	if len(rows) > maxRelocationSources {
+		return nil, fmt.Errorf("transcript relocation exceeds %d sources", maxRelocationSources)
+	}
+	return rows, err
 }
 
 // SetGate records a throttling gate (Retry-After) that must survive restart.

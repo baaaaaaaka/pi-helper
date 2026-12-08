@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/baaaaaaaka/pi-helper/internal/agent/session"
 	"github.com/baaaaaaaka/pi-helper/internal/assets"
 	"github.com/baaaaaaaka/pi-helper/internal/core/engine"
 	"github.com/baaaaaaaka/pi-helper/internal/core/lease"
@@ -118,7 +119,9 @@ func runDaemon(parent context.Context, cfg Config, network Network, self lease.I
 				if err != nil {
 					return nil, err
 				}
-				return piagent.New(piagent.Config{Hosts: hosts, Pi: models}), nil
+				return piagent.New(piagent.Config{Hosts: hosts, Pi: models, ResolveSession: func(id session.SessionID) (session.SessionID, error) {
+					return resolveTeamSession(cfg.SessionsDir(), id)
+				}}), nil
 			}}
 		workers.Go(func() {
 			err := teams.run(ctx)

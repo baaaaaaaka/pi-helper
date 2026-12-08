@@ -20,6 +20,10 @@ func (a *Adapter) Run(ctx context.Context, req engine.TurnRequest, hooks engine.
 	if err != nil {
 		return notStarted(ctx, err)
 	}
+	id, err = a.resolveSession(id)
+	if err != nil {
+		return notStarted(ctx, err)
+	}
 	lease, err := a.cfg.Hosts.Acquire(ctx, req.ConvID, id, req.Cwd)
 	if err != nil {
 		return hostStartFailure(ctx, err)
