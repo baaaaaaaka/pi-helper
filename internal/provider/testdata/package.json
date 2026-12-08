@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "fake",
+  "version": "1",
+  "name": "Fake provider",
+  "api": "openai-completions",
+  "baseUrl": "https://model.example/api",
+  "origins": ["https://model.example"],
+  "secret": {"name": "fake-key", "hint": "Use the fake endpoint fixture."},
+  "models": [{
+    "id": "fake-chat", "name": "Fake Chat", "reasoning": true,
+    "thinkingLevelMap": {"low": "low", "medium": null, "max": "highest"},
+    "contextWindow": 4096, "maxTokens": 64, "input": ["text"],
+    "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
+    "headers": {"X-Test": "fake"}, "requiresProxy": true
+  }],
+  "recommended": ["fake-chat"],
+  "defaultModel": "fake-chat",
+  "defaultThinkingLevel": "low",
+  "probe": {"list": "https://model.example/api/models", "generate": ["fake-chat"]}
+}
