@@ -60,3 +60,4 @@
 - [x] K1（剩余 6 个场景全部通过）、F6（空闲平均 0.187%、追加峰值 10%，全部 CPU 预算达标；同规模 cxp 空闲 6.375%）合并
 - [x] K2 合并（空闲窗口的标签 PATCH 被热轮询饿死 → receiver 让出调度片）。master 全量离线 E2E（run5）：176/176 通过；go test -race ./... 通过；node 测试 pih-host 37（35 通过、0 失败）、launcher+bridge 24/24
 - 派发 L1（R8 终端矩阵）、L2（双主机 NFS 实验台）、L3（安装与首次运行端到端）
+- 代码质量评审（astra，只读）：11 条意见 → Q1；重大发现：pih/pih tui 入口仍是占位 → Q2。L1 缺 tmux，已构建本地镜像 pih-e2e:tmux 并重派
