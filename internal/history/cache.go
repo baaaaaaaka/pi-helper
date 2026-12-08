@@ -24,6 +24,7 @@ const (
 	sqliteProbe        = "PRAGMA user_version"
 	cacheBatch         = 256
 	minCatalogEviction = 16
+	maxBudgetPasses    = 64
 	maxEvictionBatches = maxSessions/minCatalogEviction + maxSessions/cacheBatch + 1
 	maxSessions        = 1 << 20
 	RecentLimit        = 64
@@ -257,13 +258,13 @@ func fromNS(ns int64) time.Time {
 	return time.Unix(0, ns)
 }
 
-func (c *Catalog) trim(ctx context.Context, tx *sql.Tx) error {
+func trim(ctx context.Context, tx *sql.Tx, budget int64) error {
 	for range maxEvictionBatches {
 		used, err := usedBytes(ctx, tx)
-		if err != nil || used <= c.config.Budget {
+		if err != nil || used <= budget {
 			return err
 		}
-		n, err := trimBatch(ctx, tx, used-c.config.Budget)
+		n, err := trimBatch(ctx, tx, used-budget)
 		if err != nil {
 			return err
 		}
@@ -275,11 +276,20 @@ func (c *Catalog) trim(ctx context.Context, tx *sql.Tx) error {
 }
 
 func (c *Catalog) enforceBudget(ctx context.Context, db *sql.DB) error {
-	used, err := usedBytes(ctx, db)
-	if err != nil || used <= c.config.Budget {
-		return err
+	for range maxBudgetPasses {
+		used, err := usedBytes(ctx, db)
+		if err != nil || used <= c.config.Budget {
+			return err
+		}
+		// SQLite releases obsolete pointer-map pages at commit. A large
+		// budget drop must compact in stages or those pages alone can
+		// exceed the target within the transaction.
+		target := max(c.config.Budget, used/2)
+		if err := writeWithinBudget(ctx, db, target, func(*sql.Tx) error { return nil }); err != nil {
+			return err
+		}
 	}
-	return c.write(ctx, db, func(*sql.Tx) error { return nil })
+	return errors.New("history cache exceeded its budget compaction limit")
 }
 
 type rowReader interface {
@@ -305,7 +315,7 @@ func trimBatch(ctx context.Context, tx *sql.Tx, excess int64) (int64, error) {
 	// Use smaller batches near the limit to retain as much recent history as possible.
 	const estimatedCatalogRowBytes = 512
 	var rows int64
-	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM catalog").Scan(&rows); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM (SELECT 1 FROM catalog LIMIT ?)", 2*cacheBatch).Scan(&rows); err != nil {
 		return 0, err
 	}
 	batch := min(int64(cacheBatch), max(1, rows/2), max(int64(minCatalogEviction), excess/estimatedCatalogRowBytes))
@@ -318,6 +328,10 @@ func trimBatch(ctx context.Context, tx *sql.Tx, excess int64) (int64, error) {
 }
 
 func (c *Catalog) write(ctx context.Context, db *sql.DB, run func(*sql.Tx) error) error {
+	return writeWithinBudget(ctx, db, c.config.Budget, run)
+}
+
+func writeWithinBudget(ctx context.Context, db *sql.DB, budget int64, run func(*sql.Tx) error) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -325,7 +339,7 @@ func (c *Catalog) write(ctx context.Context, db *sql.DB, run func(*sql.Tx) error
 	if err := run(tx); err != nil {
 		return joinRollback(err, tx)
 	}
-	if err := c.trim(ctx, tx); err != nil {
+	if err := trim(ctx, tx, budget); err != nil {
 		return joinRollback(err, tx)
 	}
 	return tx.Commit()
