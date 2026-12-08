@@ -1,4 +1,4 @@
-# M07a store
+# Teams store (M07a and M07c)
 
 The store owns Teams business state in SQLite. It retains the cxp schema
 and transactions from the frozen baseline, with a pih application ID.
@@ -14,5 +14,13 @@ when the database is shared.
 - External calls and session file I/O run outside write transactions.
 - Goal state is reserved for UX-DIFF R9.
 
-Run `go test -race -count=1 ./internal/core/store/...`.
-The adjacent `store_m01_old` package holds the original M01 implementation.
+The owner records rejected thinking levels with `Tx.RecordUnsupportedLevel`
+inside `Store.Update`. Check them with `Tx.UnsupportedLevel` inside
+`Store.Read`. Both methods implement the provider's `LevelLedger`.
+
+- Schema migration 15 creates `unsupported_levels`.
+- The key is the provider-qualified model, package version and level.
+- Repeating the same observation keeps the first timestamp and changes no rows.
+
+Run `go test -race -count=1 ./internal/core/store/... ./internal/provider/...`
+and `./scripts/check.sh` from the repository root.
