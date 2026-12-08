@@ -548,7 +548,7 @@ func (e *Engine) execTurn(ctx context.Context, cs *convState, tr store.Turn, req
 				prog.mu.Unlock()
 			}
 			if transcriptProgress {
-				wake(e.mirrorWake)
+				e.wakeMirrorConv(id)
 			} else if rs.request == "" {
 				e.progress(ctx, cs, tr, prog, text)
 			}
@@ -559,7 +559,7 @@ func (e *Engine) execTurn(ctx context.Context, cs *convState, tr store.Turn, req
 		Compacted: func() {
 			touch()
 			if transcriptProgress {
-				wake(e.mirrorWake)
+				e.wakeMirrorConv(id)
 			} else if rs.request == "" {
 				e.progressRecord(ctx, cs, tr, prog, textCompacted, false)
 			}
@@ -892,7 +892,7 @@ func (e *Engine) finish(ctx context.Context, cs *convState, tr store.Turn, out T
 			cs.transcriptOpen = false
 			e.mu.Unlock()
 		}
-		wake(e.mirrorWake)
+		e.wakeMirrorConv(cs.id)
 	}
 	if state == store.TurnCompleted {
 		e.count(func(s *engineStats) { s.completed++ })
@@ -1507,7 +1507,7 @@ func (e *Engine) finishReconciled(ctx context.Context, cs *convState, tr store.T
 		}
 		tr.CodexTurnID = out.CodexTurnID
 		tr.State = store.TurnRunning
-		wake(e.mirrorWake)
+		e.wakeMirrorConv(cs.id)
 	}
 	if e.resumeInterrupted(ctx, cs, tr, out) {
 		return

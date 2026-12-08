@@ -304,70 +304,95 @@ func sameRebindSource(a, b store.TranscriptSource) bool {
 
 func (e *Engine) applyMirrorRebind(r rebindResult) {
 	f := r.job.file
-	if e.mirror.files[r.job.src.Path] != f || f.src != r.job.src || !f.blocked || f.legacyRealign {
-		f.rebindPending = false
+	m := e.mirror
+	m.mu.Lock()
+	same := m.files[r.job.src.Path] == f
+	f.rebindPending = false
+	m.mu.Unlock()
+	if !same || f.src != r.job.src || !f.blocked || f.legacyRealign {
 		return
 	}
-	f.rebindPending = false
 	if r.err == nil && f.historyEnd > 0 && (r.off != f.src.Offset || r.info.Size < f.historyEnd) {
 		r.err = errors.New("replacement moved the boundary of an active history import")
 	}
 	if r.err != nil {
-		// A growing copy or a changed target gets a new attempt; unchanged
-		// unprovable files do not repeatedly scan the same bytes.
-		if !f.rebindTried || !sameMirrorIdentity(f.rebindAt, r.job.info) {
-			f.rebindDelay = e.t.MirrorStat
-		} else {
-			f.rebindDelay = min(f.rebindDelay*2, time.Minute)
-		}
-		f.rebindNext = e.now().Add(f.rebindDelay)
-		f.rebindTried, f.rebindAt, f.rebindRetry = true, r.job.info, r.retry
-		e.logf("mirror: %s awaiting history verification (chat %d): %v; restore the original rollout or review before running helper publish-history full", filepath.Base(f.src.Path), f.src.ConvID, r.err)
+		e.backoffMirrorRebind(f, r)
 		return
 	}
-	current, err := e.statFile(f.src.Path)
-	if err != nil || !sameMirrorIdentity(current, r.info) || current.Size < r.info.Size ||
-		(current.Size == r.info.Size && !current.MTime.Equal(r.info.MTime)) {
+	if !e.replacementStillCurrent(r) {
 		return
 	}
-	changed := !sameMirrorIdentity(r.info, f.info) || !bytes.Equal(f.proof.Window, r.proof.Window) || r.off != f.src.Offset
-	err = e.update(func(tx *store.Tx) error {
-		src, ok, err := tx.SourceByID(f.src.ID)
-		if err != nil {
-			return err
-		}
-		if !ok || !sameRebindSource(src, r.job.src) {
-			return fmt.Errorf("%w: mirror checkpoint changed during verification", store.ErrState)
-		}
-		if err := tx.AdvanceSource(src.ID, r.off, r.line, r.info.Size, ms(r.info.MTime), r.info.Inode, nil); err != nil {
-			return err
-		}
-		if changed {
-			if err := tx.DeleteHistoryCheck(src.Path); err != nil {
-				return err
-			}
-		}
-		return tx.SetMirrorCheckpoint(src.ID, r.proof)
-	})
-	if err != nil {
+	kind := rebindSameCheckpoint
+	if !sameMirrorIdentity(r.info, f.info) || !bytes.Equal(f.proof.Window, r.proof.Window) || r.off != f.src.Offset {
+		kind = rebindMovedCheckpoint
+	}
+	if err := e.update(func(tx *store.Tx) error { return commitMirrorRebind(tx, r, kind) }); err != nil {
 		e.logf("mirror: commit verified replacement: %v", err)
 		return
 	}
+	e.finishMirrorRebind(f, r, kind)
+}
+
+type mirrorRebindKind int
+
+const (
+	rebindSameCheckpoint mirrorRebindKind = iota
+	rebindMovedCheckpoint
+)
+
+func (e *Engine) replacementStillCurrent(r rebindResult) bool {
+	current, err := e.statFile(r.job.src.Path)
+	return err == nil && sameMirrorIdentity(current, r.info) && current.Size >= r.info.Size &&
+		(current.Size > r.info.Size || current.MTime.Equal(r.info.MTime))
+}
+
+func (e *Engine) backoffMirrorRebind(f *mirrorFile, r rebindResult) {
+	if !f.rebindTried || !sameMirrorIdentity(f.rebindAt, r.job.info) {
+		f.rebindDelay = e.t.MirrorStat
+	} else {
+		f.rebindDelay = min(f.rebindDelay*2, time.Minute)
+	}
+	f.rebindNext = e.now().Add(f.rebindDelay)
+	f.rebindTried, f.rebindAt, f.rebindRetry = true, r.job.info, r.retry
+	e.logf("mirror: %s awaiting history verification (chat %d): %v; restore the original rollout or review before running helper publish-history full", filepath.Base(f.src.Path), f.src.ConvID, r.err)
+}
+
+func commitMirrorRebind(tx *store.Tx, r rebindResult, kind mirrorRebindKind) error {
+	src, ok, err := tx.SourceByID(r.job.src.ID)
+	if err != nil {
+		return err
+	}
+	if !ok || !sameRebindSource(src, r.job.src) {
+		return fmt.Errorf("%w: mirror checkpoint changed during verification", store.ErrState)
+	}
+	if err := tx.AdvanceSource(src.ID, r.off, r.line, r.info.Size, ms(r.info.MTime), r.info.Inode, nil); err != nil {
+		return err
+	}
+	if kind == rebindMovedCheckpoint {
+		if err := tx.DeleteHistoryCheck(src.Path); err != nil {
+			return err
+		}
+	}
+	return tx.SetMirrorCheckpoint(src.ID, r.proof)
+}
+
+func (e *Engine) finishMirrorRebind(f *mirrorFile, r rebindResult, kind mirrorRebindKind) {
 	f.src.Offset, f.src.Line, f.src.Inode = r.off, r.line, r.info.Inode
 	f.src.Size, f.src.MTime = r.info.Size, ms(r.info.MTime)
-	// AdvanceSource may leave UpdatedAt intact for a no-op; use the durable
-	// source on future comparisons by comparing only cursor/identity fields.
 	f.proof, f.proofHash, f.openVerified = r.proof, mirrorHash{}, true
-	f.info, f.nextStat = r.info, time.Time{}
-	if changed {
-		f.proven, f.held = 0, false // offsets proven for the previous file do not apply
+	f.info = r.info
+	if kind == rebindMovedCheckpoint {
+		f.proven, f.held = 0, false // These offsets were established for the previous file.
 	}
 	if !f.catchUpSet {
 		f.catchUpEnd, f.catchUpSet = r.info.Size, true
 	}
-	f.tracker = e.mirrorTracker(f)
+	e.resetMirrorReader(f)
 	f.rebindTried = false
-	e.mirrorBlocked(f, false)
+	e.mirror.mu.Lock()
+	e.setMirrorBlocked(f, false)
+	e.mirror.scheduleSoonLocked(f, time.Time{})
+	e.mirror.mu.Unlock()
 	e.logf("mirror: verified replacement and resumed %s at %d", filepath.Base(f.src.Path), r.off)
 }
 

@@ -516,7 +516,9 @@ func (e *Engine) mirrorHistory() {
 			continue
 		}
 		if f.held && c.Done {
-			f.nextStat = e.now() // released: its catch-up starts at the next poll
+			m.mu.Lock()
+			m.scheduleSoonLocked(f, e.now())
+			m.mu.Unlock()
 		}
 		f.held = !c.Done
 		if c.Done && c.Resume > f.proven {

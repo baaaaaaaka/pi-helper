@@ -14,6 +14,14 @@ storage fields and replies with the catalog message for unavailable features.
 - The receiver, mirror and sender wake when a transaction produces work.
 - The engine uses the cxp transcript record contract for mirror parity.
   M07b supplies the Pi transcript and host adapters.
+- The mirror schedules tracked sources by deadline. Linux local file events
+  bring affected sources forward. Cold sources have a staggered safety check
+  after at most five minutes with production timing. Shared and unsupported
+  filesystems use the existing stat cadences.
+- Each poll checks at most 64 sources and reads one source, up to 256 KiB of
+  transcript data and 32 records. An incomplete record stays in memory.
+  Only complete records advance the read cursor. The durable checkpoint
+  still preserves the open turn and its delivery keys.
 
 - A complete receive walks every page before admitting messages. A
   multi-page receive sets the next eligible start for that chat from the

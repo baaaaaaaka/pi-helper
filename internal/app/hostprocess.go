@@ -74,7 +74,9 @@ func (h *hostPool) start(ctx context.Context, path string) (hostctl.Host, error)
 
 func (h *hostPool) spawn(ctx context.Context, pi PiRuntime, ep piagent.Endpoint, res *hostReservation, path, dir string) (*managedHost, error) {
 	cwd := res.cwd
-	cmd := exec.Command(pi.Node, h.cfg.HostEntry, ep.Socket, cwd, h.cfg.SessionsDir(), path, "--restore")
+	// V8's two idle compactions fall in the same one-second CPU window.
+	// The first recovers the bulk of the memory used during Pi startup.
+	cmd := exec.Command(pi.Node, "--memory-reducer-gc-count=1", h.cfg.HostEntry, ep.Socket, cwd, h.cfg.SessionsDir(), path, "--restore")
 	cmd.Dir = cwd
 	cmd.Env = append(cmd.Environ(), h.proxyEnv...)
 	cmd.Env = append(cmd.Env, "PIH_HOST_READY=1", "PIH_PI_ENTRY="+pi.Entry, "PI_CODING_AGENT_DIR="+h.cfg.AgentDir,
