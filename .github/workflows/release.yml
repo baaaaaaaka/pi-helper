@@ -1,0 +1,120 @@
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    needs: ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.3'
+      - name: Package the helper
+        run: |
+          mkdir "$RUNNER_TEMP/release"
+          bash .github/workflows/build-release.sh "$GITHUB_REF_NAME" "$RUNNER_TEMP/release"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: ${{ runner.temp }}/release/*
+          if-no-files-found: error
+
+  publish:
+    if: github.repository == 'baaaaaaaka/pi-helper'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+      - name: Publish verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          release="$RUNNER_TEMP/release"
+          (cd "$release" && sha256sum --check checksums.txt)
+          args=(--verify-tag --title "$GITHUB_REF_NAME")
+          if [[ "$GITHUB_REF_NAME" == *-rc.* ]]; then
+            args+=(--prerelease --latest=false)
+          fi
+          notes="docs/releases/$GITHUB_REF_NAME.md"
+          if [[ -f "$notes" ]]; then
+            args+=(--notes-file "$notes")
+          else
+            args+=(--generate-notes)
+            if previous=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$GITHUB_REF_NAME^" 2>/dev/null); then
+              args+=(--notes-start-tag "$previous")
+            fi
+          fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" "${args[@]}" "$release"/*
+
+  publish-update-index:
+    name: Publish static update index
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: pi-helper-update-index
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update index branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          release="$RUNNER_TEMP/release.json"
+          existing="$RUNNER_TEMP/existing-index.json"
+          output="$RUNNER_TEMP/update-index.json"
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --json tagName,name,body,isDraft,isPrerelease,publishedAt,assets > "$release"
+          status=0
+          git ls-remote --exit-code origin refs/heads/auto-update-index || status=$?
+          case "$status" in
+            0)
+              git fetch origin refs/heads/auto-update-index
+              git show FETCH_HEAD:update-index.json > "$existing"
+              ;;
+            2) ;;
+            *) exit "$status" ;;
+          esac
+          python3 -B .github/workflows/release_update_index.py --repo "$GITHUB_REPOSITORY" \
+            --release-json "$release" --existing-index "$existing" --output "$output"
+          if [[ "$status" == 0 ]]; then
+            git switch -C auto-update-index FETCH_HEAD
+          else
+            git switch --orphan auto-update-index
+          fi
+          cp "$output" update-index.json
+          git add update-index.json
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name='github-actions[bot]' -c user.email='github-actions[bot]@users.noreply.github.com' \
+            commit -m "Update release index for $GITHUB_REF_NAME"
+          git push origin HEAD:refs/heads/auto-update-index
