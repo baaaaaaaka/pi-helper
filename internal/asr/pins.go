@@ -36,7 +36,7 @@ const (
 	// LlamaTag is the llama.cpp release our runtime assets are built from
 	// (internal/asr/ci/build-llama-asr.sh, .github/workflows/llama-asr-assets.yml).
 	LlamaTag   = "b9437"
-	runtimeRev = "r1"
+	runtimeRev = "r2"
 	// AssetRelease is the GitHub release that holds every voice asset: the
 	// runtimes, the audio-only ffmpeg builds and a copy of the model.
 	AssetRelease = "llama-asr-" + LlamaTag + "-" + runtimeRev
@@ -64,23 +64,23 @@ var assetPlatforms = map[string]string{
 // AssetRelease by the llama-asr-assets workflow. A rebuild is published as a
 // new asset_rev (runtimeRev), never over these bytes.
 var runtimePins = map[string]Asset{
-	"linux/amd64":   runtimeAsset("linux-x64", FormatTarGz, "486f9a80f80ad4fb8108ec1ab39fbe04420cba6d3eea99b4f318c2985cace35f", 9625479),
-	"linux/arm64":   runtimeAsset("linux-arm64", FormatTarGz, "6ab6c27c1b3f75f51813dbfd15bbf999be17f909b80beb0401f87377bff2c07c", 4747528),
-	"darwin/arm64":  runtimeAsset("macos-arm64", FormatTarGz, "6474b53d0b1ca71cb53aec453596799eac0a7f99876adc057e9322a44e90a671", 11487355),
-	"darwin/amd64":  runtimeAsset("macos-x64", FormatTarGz, "2b19e13fefdf3b7fc8bc6d44b518cca9ad8e5501c2b122061a04dbcec76d11f7", 17362097),
-	"windows/amd64": runtimeAsset("win-x64", FormatTarGz, "649c9a22f779274777b7aa4854738dbef872c9ad5c2c3c12a5238ee6c4d9189c", 28448955),
-	"windows/arm64": runtimeAsset("win-arm64", FormatTarGz, "d8bdaeee4b915ccf0543d30be66504282208faf59056bdf638c6831d19831140", 5165740),
+	"linux/amd64":   runtimeAsset("linux-x64", FormatTarGz, "7bd8053fcc6a89982cd36192cf8340658a464b7009b56efb9379bbacc6f03e01", 9625488),
+	"linux/arm64":   runtimeAsset("linux-arm64", FormatTarGz, "3975a5304535afe287c73b2078fca054256d4c5b65676bc6966802989477c24d", 4747515),
+	"darwin/arm64":  runtimeAsset("macos-arm64", FormatTarGz, "b18fe93902f255c39a7048a2200d8b8667c5069008a3ae0f46ee9b2eaeef3bdd", 11487379),
+	"darwin/amd64":  runtimeAsset("macos-x64", FormatTarGz, "ade261381e68d171b0c447f626ce60d108c9c4e103307df2a8cdb37df8ed660b", 17362102),
+	"windows/amd64": runtimeAsset("win-x64", FormatTarGz, "e9485fd7cce2229af94e3d7bf8d07e75fdefd6266381eff5cb3a66d2ef55ca24", 28448955),
+	"windows/arm64": runtimeAsset("win-arm64", FormatTarGz, "7038a045770136976f2bbe2be33b7adaa5aadf99170c68eaee083b4aba63b500", 5165736),
 }
 
 // ffmpegPins are our audio-only LGPL ffmpeg builds (one static binary per
 // platform), from the same release and workflow as the runtimes.
 var ffmpegPins = map[string]Asset{
-	"linux/amd64":   ffmpegAsset("linux-x64", "f0c2a4a5f6b36354333c49905063c363c6ff1fc25e27c243b400a293b64d8fa2", 1225068),
-	"linux/arm64":   ffmpegAsset("linux-arm64", "6121275cef77046c09b1062f09291effeab2f92a839cdaf086e7e390bb6398d9", 1245425),
-	"darwin/arm64":  ffmpegAsset("macos-arm64", "4df7a9bdd41972c3bc9af7acdaccca872f7d2694b15f02b3082f39c68caf7dfa", 1195880),
-	"darwin/amd64":  ffmpegAsset("macos-x64", "8ea8e7c57734955a9f88f3ed0c7939eed5444223e0892ecafa757c3fdae382a5", 1224150),
-	"windows/amd64": ffmpegAsset("win-x64", "ea072f5d5145c5196115b2215e5a51e7cf8c6f00e8d899045ecfaaded3f04791", 1304051),
-	"windows/arm64": ffmpegAsset("win-arm64", "f154f883906058e6eb350381f13d41e1a29d7add6f32f3eadcb1a89a0fa9f3ef", 1178420),
+	"linux/amd64":   ffmpegAsset("linux-x64", "d51f4b1cb1c88624f4fd512c916c993d8e69323ff53c324c3ecc1058c43ff7e9", 1225073),
+	"linux/arm64":   ffmpegAsset("linux-arm64", "6ad6a5b6422810ddd81c3d35a2e32020eb5ca4db1d259d5385a5b82412134277", 1245426),
+	"darwin/arm64":  ffmpegAsset("macos-arm64", "86d84cb9fe5e03f9ff5b438f15b02c7a0a94d9899aa090c62157f66a42580ca0", 1195880),
+	"darwin/amd64":  ffmpegAsset("macos-x64", "34df39a1afd128875b2e69eedafc99c1c533633b229f0f62165ad403047024ea", 1224151),
+	"windows/amd64": ffmpegAsset("win-x64", "845be094615cd1d69ba3d7424177189d1c95057a0d8cb9c29f22b89711f8f441", 1304051),
+	"windows/arm64": ffmpegAsset("win-arm64", "2efe013513bdb20ace0c0c5245c5645ed422f0bd742c98f6c0dd397dbd8f877d", 1178415),
 }
 
 // DefaultManifest returns the pinned assets for goos/goarch.
