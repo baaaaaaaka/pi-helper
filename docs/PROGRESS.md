@@ -68,5 +68,5 @@
 - [x] F7 合并：负载下失败的根因是生产缺陷（停用开关写入失败后只唤醒了任务循环，漏唤醒接收与扫描）；engine 测试改为事件驱动等待；32 核满载下 engine race 3 轮全过。21:44 已向用户做第一次状态汇报，之后每小时一次
 - [x] F7 合并后 master 上 go test -race ./... 全量通过（单独运行，无其他负载）。6 平台交叉编译 pih 通过；GOOS=windows go vet 通过（formula 场景加 unix 构建约束）。派发 M27（CI 工作流）、M28（用户文档）
 - [x] 公开前清理：UX-DIFF 中的内部平台名与对话 ID、skills/service 测试里的内部主机名已替换为示例值。gh 已登录 baaaaaaaka（repo、workflow 权限）；计划：M27 合并后先建**私有**仓库 baaaaaaaka/pi-helper 并推送，跑原生 macOS/Windows CI；公开与 ASR 资产发布前再请用户确认
-- [x] M27（CI/夜间 pi 兼容/发布工作流，actionlint 通过）、M28（用户文档）合并。已建私有仓库 baaaaaaaka/pi-helper；首次推送被 GitHub 邮箱隐私规则拒绝：80 个合并提交用了本机全局身份 jawei@nvidia.com（owner 在 worktree 里执行 git merge 时未带身份参数）。脚本已修正；是否改写这些提交的作者需用户确认。派发 F8（负载下的不稳定测试）
-- 用户批准（22:5x）：①推送前把 jawei@nvidia.com 的提交作者改写为 noreply 身份；②仓库可以公开；③可以在 pi-helper 仓库发布 ASR 资产。计划：等 F8 结束并合并后，对所有分支统一改写（没有执行者在跑时进行），再推送、公开、跑 CI、发布 ASR 资产
+- [x] M27（CI/夜间 pi 兼容/发布工作流，actionlint 通过）、M28（用户文档）合并。已建私有仓库 baaaaaaaka/pi-helper；首次推送被 GitHub 邮箱隐私规则拒绝：80 个合并提交用了本机全局身份 本机全局 git 身份（owner 在 worktree 里执行 git merge 时未带身份参数）。脚本已修正；是否改写这些提交的作者需用户确认。派发 F8（负载下的不稳定测试）
+- 用户批准（22:5x）：①推送前把 本机全局 git 身份 的提交作者改写为 noreply 身份；②仓库可以公开；③可以在 pi-helper 仓库发布 ASR 资产。计划：等 F8 结束并合并后，对所有分支统一改写（没有执行者在跑时进行），再推送、公开、跑 CI、发布 ASR 资产

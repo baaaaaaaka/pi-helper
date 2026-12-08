@@ -510,7 +510,7 @@ func TestRouteProbeSkipsSSHConfigAliasWithoutExplicitTarget(t *testing.T) {
 	}
 	s := &Stack{
 		Profile: config.Profile{
-			Host:    "pdx-ssh-session",
+			Host:    "remote-ssh-session",
 			Port:    4081,
 			User:    "alice",
 			SSHArgs: []string{"-F", "/home/example/.ssh/config"},
@@ -553,7 +553,7 @@ func TestRouteTargetRequiresExplicitDestination(t *testing.T) {
 		{
 			name: "ssh config alias endpoint is not inferred",
 			profile: config.Profile{
-				Host:    "pdx-ssh-session",
+				Host:    "remote-ssh-session",
 				Port:    4081,
 				SSHArgs: []string{"-F", "/home/example/.ssh/config"},
 			},
