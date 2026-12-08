@@ -67,3 +67,4 @@
 - [x] Q4 合并（R5 逐会话标记；1 万绑定下冷首帧 17.4 ms、热 13.4 ms）。下一步：最终全量验收（go race 全量、node、E2E、安装旅程、终端矩阵、NFS、性能）
 - [x] F7 合并：负载下失败的根因是生产缺陷（停用开关写入失败后只唤醒了任务循环，漏唤醒接收与扫描）；engine 测试改为事件驱动等待；32 核满载下 engine race 3 轮全过。21:44 已向用户做第一次状态汇报，之后每小时一次
 - [x] F7 合并后 master 上 go test -race ./... 全量通过（单独运行，无其他负载）。6 平台交叉编译 pih 通过；GOOS=windows go vet 通过（formula 场景加 unix 构建约束）。派发 M27（CI 工作流）、M28（用户文档）
+- [x] 公开前清理：UX-DIFF 中的内部平台名与对话 ID、skills/service 测试里的内部主机名已替换为示例值。gh 已登录 baaaaaaaka（repo、workflow 权限）；计划：M27 合并后先建**私有**仓库 baaaaaaaka/pi-helper 并推送，跑原生 macOS/Windows CI；公开与 ASR 资产发布前再请用户确认
