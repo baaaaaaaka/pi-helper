@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/baaaaaaaka/pi-helper/e2e/fakegraph"
 	"github.com/baaaaaaaka/pi-helper/e2e/fakemodel"
 	"github.com/baaaaaaaka/pi-helper/e2e/harness"
+	nodecache "github.com/baaaaaaaka/pi-helper/node/pih-control"
 )
 
 const (
@@ -34,6 +36,11 @@ func newScenario(t *testing.T, family, id string, opts harness.Options) *scenari
 		t.Skip("real Pi scenarios run in a disposable offline container")
 	}
 	requireContainer(t)
+	scale, err := strconv.ParseFloat(os.Getenv("PIH_SCENARIO_CPU_SCALE"), 64)
+	if err != nil {
+		t.Fatalf("PIH_SCENARIO_CPU_SCALE must come from the offline CPU calibration: %v", err)
+	}
+	opts.CPUScale = scale
 	opts.Binary = requiredFile(t, binaryEnv)
 	pi := requiredFile(t, "PIH_PI_ENTRY")
 	host := requiredFile(t, "PIH_HOST_ENTRY")
@@ -59,6 +66,9 @@ func newScenario(t *testing.T, family, id string, opts harness.Options) *scenari
 	start, workflow := !opts.NoStart, opts.WorkflowWebhook
 	opts.NoStart, opts.WorkflowWebhook = true, false
 	s.Scenario = harness.NewScenario(t, id, opts)
+	if shared := os.Getenv("PIH_SCENARIO_NODE_CACHE"); shared != "" {
+		testOK(t, linkCompileCache(s.Env.CacheDir, shared))
+	}
 	if workflow {
 		s.WorkflowWebhookURL = s.Graph.NewWorkflowWebhook()
 		s.EnableWorkflow(s.WorkflowWebhookURL)
@@ -67,6 +77,14 @@ func newScenario(t *testing.T, family, id string, opts harness.Options) *scenari
 		s.StartSUT()
 	}
 	return s
+}
+
+func linkCompileCache(cacheHome, shared string) error {
+	cache := filepath.Join(cacheHome, "pih")
+	if err := os.MkdirAll(cache, 0o700); err != nil {
+		return err
+	}
+	return os.Symlink(shared, nodecache.Root(cache))
 }
 
 func checkModelRequests(t *testing.T, model *fakemodel.Server, expected int) {

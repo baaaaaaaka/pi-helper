@@ -91,9 +91,7 @@ const (
 	IdleSettleMax   = 15 * time.Second
 	IdleWindow      = 3 * time.Second
 	StopWithin      = 15 * time.Second
-	// DefaultCPUBudget is the helpers' CPU budget of a scenario that sets
-	// none (calibrated on the Docker runner: see E2E-BLACKBOX-REPORT.md).
-	// The heaviest scenario used 0.6 s in the first calibration run.
+	// DefaultCPUBudget is the helpers' default CPU budget in reference seconds.
 	DefaultCPUBudget = 5 * time.Second
 
 	// Rate caps. One helper paces all its Graph writes (message posts,
@@ -139,7 +137,7 @@ type Invariants struct {
 	// Except accepts the failures of Invariant whose message matches
 	// the regular expression Match (keep it narrow: name the instance).
 	Except []Exception
-	// CPUBudget overrides DefaultCPUBudget.
+	// CPUBudget overrides DefaultCPUBudget in reference seconds.
 	CPUBudget time.Duration
 }
 
@@ -270,8 +268,10 @@ func (s *Scenario) checkCPU(res *invResults, instances []InstanceRecord) time.Du
 	if budget <= 0 {
 		budget = DefaultCPUBudget
 	}
-	if cpu > budget {
-		res.add(InvCPUBudget, "helpers used %v CPU (budget %v)", cpu.Round(10*time.Millisecond), budget)
+	scale := s.Opts.CPUScale
+	if cpu.Seconds() > budget.Seconds()*scale {
+		res.add(InvCPUBudget, "helpers used %.3fs CPU (scale %.6f, %.3fs reference CPU, budget %v reference CPU)",
+			cpu.Seconds(), scale, cpu.Seconds()/scale, budget)
 	}
 
 	return cpu

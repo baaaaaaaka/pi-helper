@@ -36,8 +36,13 @@ export PIH_SCENARIO_BINARY=/scratch/bin/pih
 export PIH_CXP_BASELINE_REPO=/cxp
 export PIH_HOST_ENTRY=/repo/node/pih-host/src/main.ts
 export PIH_PI_ENTRY=/absolute/path/to/pi-coding-agent/dist/index.js
+PIH_SCENARIO_CPU_SCALE=$(node ./e2e/harness/calibrate.mjs)
+export PIH_SCENARIO_CPU_SCALE
 go test -race -count=1 -timeout=30m -parallel=4 -v ./e2e/scenarios/...
 ```
+
+使用 `./scripts/e2e-container.sh` 可自动校准并预热共享的 Node 编译缓存。
+校准和冷热场景的运行方法见 [harness README](../harness/README.md)。
 
 每个场景有独立预算。接管夹具使用共享 SQLite 和 Teams lease，并按
 Graph 调用来源判断接管。入口恢复夹具在 daemon 停止时写入原生 SQLite，
