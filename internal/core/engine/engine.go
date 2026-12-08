@@ -225,7 +225,8 @@ type Engine struct {
 	log     io.Writer
 	now     func() time.Time
 	// statFile stats a rollout (transcript.Stat; tests count calls).
-	statFile func(string) (transcript.FileInfo, error)
+	fixtureDiscovery *sessionFixtureDiscovery
+	statFile         func(string) (transcript.FileInfo, error)
 	// readMeta reads a rollout's first record (transcript.ReadMeta;
 	// tests slow it down).
 	readMeta func(string) (transcript.SessionMeta, error)

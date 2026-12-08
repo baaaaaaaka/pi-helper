@@ -37,6 +37,12 @@ func (e *Engine) reconsiderBoundSources(ctx context.Context) {
 	e.mirror.bound = nil
 	var paths []string
 	for _, id := range threads {
+		if target, ok := transcript.ParsePiThreadID(id); ok {
+			if _, tracked := e.mirror.files[target.Path]; !tracked {
+				paths = append(paths, target.Path)
+			}
+			continue
+		}
 		for path, state := range e.mirror.known {
 			if state == store.SrcIgnored && strings.HasSuffix(filepath.Base(path), "-"+id+".jsonl") {
 				paths = append(paths, path)
@@ -49,7 +55,7 @@ func (e *Engine) reconsiderBoundSources(ctx context.Context) {
 		if err != nil {
 			continue
 		}
-		e.newRollout(ctx, transcript.Found{Path: path, Info: info}, false)
+		e.newSession(ctx, transcript.Found{Path: path, Info: info}, false)
 	}
 }
 

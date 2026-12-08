@@ -341,14 +341,14 @@ func TestRecentWalkSkipsAnUnchangedDayDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	stats := map[string]int{}
-	e := &Engine{cfg: Config{SessionsDir: sessions}, t: ProductionTiming(), now: time.Now, log: io.Discard, readMeta: transcript.ReadMeta}
+	e := &Engine{cfg: Config{SessionsDir: sessions}, t: ProductionTiming(), now: time.Now, log: io.Discard, readMeta: readRolloutFixtureMeta}
 	e.statFile = func(p string) (transcript.FileInfo, error) {
 		stats[p]++
 		return transcript.Stat(p)
 	}
 	e.mirror = &mirrorState{files: map[string]*mirrorFile{}, known: map[string]string{}, checked: map[string]transcript.FileInfo{}, unreadable: map[string]transcript.FileInfo{}}
 	ctx := context.Background()
-	e.discover(ctx)
+	e.discoverRecent(ctx, now)
 	if _, ok := e.mirror.unreadable[a]; !ok {
 		t.Fatal("first walk did not see the rollout")
 	}
@@ -357,7 +357,7 @@ func TestRecentWalkSkipsAnUnchangedDayDirectory(t *testing.T) {
 	if err := os.Chtimes(day, old, old); err != nil {
 		t.Fatal(err)
 	}
-	e.discover(ctx)
+	e.discoverRecent(ctx, now)
 	if _, ok := e.mirror.unreadable[b]; ok {
 		t.Fatal("a day directory with an unchanged mtime was listed again")
 	}
@@ -369,7 +369,7 @@ func TestRecentWalkSkipsAnUnchangedDayDirectory(t *testing.T) {
 	if err := os.Chtimes(day, changed, changed); err != nil {
 		t.Fatal(err)
 	}
-	e.discover(ctx)
+	e.discoverRecent(ctx, now)
 	if _, ok := e.mirror.unreadable[b]; !ok {
 		t.Fatal("a day directory whose mtime changed was not listed again")
 	}
@@ -417,6 +417,8 @@ func startupRig(t *testing.T, readMeta func(string) (transcript.SessionMeta, err
 	}
 	e := &Engine{cfg: Config{SessionsDir: sessions}, st: st, t: ProductionTiming(), now: time.Now, log: io.Discard,
 		statFile: transcript.Stat, readMeta: readMeta, convs: map[int64]*convState{}}
+	e.useRolloutFixtures()
+	e.readMeta = readMeta
 	return e, all
 }
 
@@ -446,7 +448,7 @@ func checkNewestFirst(t *testing.T, known map[string]string, newest []string) {
 // newest first, instead of reading every rollout's first record before the
 // mirror loop starts (1.1 s in one second on a fresh install of 7,500).
 func TestStartupWalkClassifiesABatchPerTick(t *testing.T) {
-	e, newest := startupRig(t, transcript.ReadMeta)
+	e, newest := startupRig(t, readRolloutFixtureMeta)
 	known := firstBatch(t, e)
 	if len(known) == 0 || len(known) > firstWalkFiles {
 		t.Fatalf("%d of 300 rollouts classified in the first batch, want 1..%d", len(known), firstWalkFiles)
@@ -462,7 +464,7 @@ func TestStartupWalkBatchesOnlyOnTheStatTick(t *testing.T) {
 	var reads atomic.Int64
 	counted := func(p string) (transcript.SessionMeta, error) {
 		reads.Add(1)
-		return transcript.ReadMeta(p)
+		return readRolloutFixtureMeta(p)
 	}
 	run := func(e *Engine, until func() bool) {
 		ctx, cancel := context.WithCancel(context.Background())
@@ -513,7 +515,7 @@ func TestStartupWalkBatchStopsAtItsTimeBudget(t *testing.T) {
 	const perFile = time.Millisecond
 	e, newest := startupRig(t, func(p string) (transcript.SessionMeta, error) {
 		time.Sleep(perFile)
-		return transcript.ReadMeta(p)
+		return readRolloutFixtureMeta(p)
 	})
 	known := firstBatch(t, e)
 	// At least perFile each: the classification of a batch stops after
@@ -535,7 +537,7 @@ func TestOldWalkTickStopsAtItsTimeBudget(t *testing.T) {
 	e, newest := startupRig(t, func(p string) (transcript.SessionMeta, error) {
 		reads.Add(1)
 		time.Sleep(perFile)
-		return transcript.ReadMeta(p)
+		return readRolloutFixtureMeta(p)
 	})
 	if err := e.mirrorInit(); err != nil {
 		t.Fatal(err)

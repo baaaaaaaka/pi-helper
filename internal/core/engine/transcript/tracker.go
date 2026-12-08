@@ -102,6 +102,7 @@ type Skip func(clientID, turnID string) bool
 // held record), or the read position when nothing is open, so a restart
 // re-reads at most the open turn and regenerates the same record ids.
 type Tracker struct {
+	pi             *piTracker
 	stableIDs      bool
 	threadID       string
 	skip           Skip
@@ -226,6 +227,12 @@ func (t *Tracker) Offset() int64 { return t.off }
 // Resume returns the position to persist: the start of the open turn (or
 // of the earliest held record), or the read position.
 func (t *Tracker) Resume() (offset, line int64) {
+	if t.pi != nil {
+		if t.pi.safe.Offset < t.pi.floor {
+			return t.pi.floor, t.pi.floorLine
+		}
+		return t.pi.safe.Offset, t.pi.safe.Line
+	}
 	offset, line = t.off, t.line
 	at := func(off, l int64) {
 		if off < offset {
@@ -546,6 +553,9 @@ func (t *Tracker) apply(out []Output, ev Event, l Line) []Output {
 // Teams wrapper). A turn learned mid-scan without its start stays held: its
 // prompt, and so its wrapper, was not read.
 func (t *Tracker) Settle() []Output {
+	if t.pi != nil {
+		return t.settlePi()
+	}
 	tr := t.turn
 	if tr == nil || tr.decided || !tr.started {
 		return nil

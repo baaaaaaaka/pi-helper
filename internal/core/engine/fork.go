@@ -215,6 +215,9 @@ func (e *Engine) forkDir() string {
 // forkPrepare snapshots the parent's visible history up to the fork's cutoff
 // and records where the child's own rollout starts.
 func (e *Engine) forkPrepare(conv int64, thread, cutoff string, child Forked) forkPrep {
+	if _, ok := transcript.ParsePiThreadID(child.ThreadID); ok {
+		return e.forkPreparePi(child)
+	}
 	var p forkPrep
 	if child.Path != "" {
 		if off, line, err := rolloutPrefix(child.Path); err == nil {
@@ -266,7 +269,7 @@ func (e *Engine) parentRollout(conv int64, thread string) string {
 			return path
 		}
 	}
-	found, _ := transcript.Walk(e.cfg.SessionsDir)
+	found, _ := e.sessionFiles()
 	for _, f := range found {
 		if strings.Contains(filepath.Base(f.Path), thread) {
 			return f.Path

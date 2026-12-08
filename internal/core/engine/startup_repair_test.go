@@ -325,6 +325,7 @@ func caughtUpChatsRig(t *testing.T, n int, sessions string) (*rig, *Engine) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	e.useRolloutFixtures()
 	return r, e
 }
 

@@ -20,7 +20,6 @@ import (
 
 const (
 	mirrorProofWindow = 8 << 10
-	mirrorMetaLimit   = 32 << 10
 	mirrorGapWait     = 10 * time.Second
 )
 
@@ -77,7 +76,9 @@ func (f *mirrorFile) checkpoint(fh *os.File, device, off, line, end int64) (stor
 			return p, mirrorHash{}, err
 		}
 	}
-	if a := f.tracker.TerminalAnchor(); a.End == off && off > 0 {
+	if pi := f.tracker.PiProof(); len(pi) > 0 {
+		p.AnchorEnd, p.AnchorLine, p.Anchor = off, line, pi
+	} else if a := f.tracker.TerminalAnchor(); a.End == off && off > 0 {
 		p.AnchorEnd, p.AnchorLine, p.Anchor = off, line, a.Hash[:]
 	} else if f.proof.AnchorEnd == off {
 		p.AnchorEnd, p.AnchorLine, p.Anchor = off, f.proof.AnchorLine, f.proof.Anchor
@@ -132,19 +133,8 @@ func verifyMirrorBinding(ctx context.Context, j rebindRequest) rebindResult {
 		res.err, res.retry = errors.New("file changed before verification"), true
 		return res
 	}
-	head, err := bufio.NewReaderSize(io.LimitReader(f, mirrorMetaLimit), mirrorMetaLimit).ReadSlice('\n')
-	var meta transcript.Event
-	if err == nil {
-		meta = transcript.ParseLine(transcript.Line{Data: bytes.TrimSpace(head)})
-	} else {
-		lines, _, err := transcript.ReadLimited(f, 0, 1, 1)
-		if err != nil || len(lines) != 1 {
-			res.err, res.retry = errors.New("replacement has no complete session header"), err != nil
-			return res
-		}
-		meta = transcript.ParseLine(lines[0])
-	}
-	if meta.Kind != transcript.KindSessionMeta || meta.Meta.ID != j.src.ThreadID || j.src.ThreadID == "" {
+	_, pi := transcript.ParsePiThreadID(j.src.ThreadID)
+	if !replacementSessionMatches(j.src, f) {
 		res.err = errors.New("replacement belongs to a different or unknown session")
 		return res
 	}
@@ -158,10 +148,19 @@ func verifyMirrorBinding(ctx context.Context, j rebindRequest) rebindResult {
 		}
 	}
 	if !bytes.Equal(window, p.Window) {
-		if p.AnchorEnd != j.src.Offset || len(p.Anchor) != sha256.Size {
+		if p.AnchorEnd != j.src.Offset || len(p.Anchor) == 0 {
 			return res
 		}
-		res.off, res.line, err = findMirrorAnchor(ctx, f, before.Size, p.Anchor)
+		if pi {
+			id := transcript.PiAnchorID(p.Anchor)
+			if id == "" {
+				return res
+			}
+			res.off, res.line, err = findPiAnchor(ctx, j.src.Path, before.Size, id)
+			res.proof.Anchor = nil // entry positions in the Pi checkpoint moved
+		} else {
+			res.off, res.line, err = findMirrorAnchor(ctx, f, before.Size, p.Anchor)
+		}
 		if err != nil {
 			res.err, res.retry = err, !errors.Is(err, errAnchorMissing) && !errors.Is(err, errAnchorDuplicate)
 			return res
@@ -322,7 +321,7 @@ func (e *Engine) applyMirrorRebind(r rebindResult) {
 		}
 		f.rebindNext = e.now().Add(f.rebindDelay)
 		f.rebindTried, f.rebindAt, f.rebindRetry = true, r.job.info, r.retry
-		e.logf("mirror: %s awaiting history verification (chat %d): %v; restore the original rollout or review before running helper publish-history full", filepath.Base(f.src.Path), f.src.ConvID, r.err)
+		e.logf("mirror: %s awaiting history verification (chat %d): %v; restore the original session file or review before running helper publish-history full", filepath.Base(f.src.Path), f.src.ConvID, r.err)
 		return
 	}
 	current, err := e.statFile(f.src.Path)
@@ -364,6 +363,9 @@ func (e *Engine) applyMirrorRebind(r rebindResult) {
 	}
 	if !f.catchUpSet {
 		f.catchUpEnd, f.catchUpSet = r.info.Size, true
+	}
+	if _, pi := transcript.ParsePiThreadID(f.src.ThreadID); pi {
+		f.proof.Anchor = nil // re-read the verified prefix if the stored entry proof no longer matches
 	}
 	f.tracker = e.mirrorTracker(f)
 	f.rebindTried = false
@@ -506,4 +508,17 @@ func (e *Engine) mirrorGapLoop(ctx context.Context) {
 			e.releaseBlockedProgress()
 		}
 	}
+}
+
+func replacementSessionMatches(src store.TranscriptSource, f *os.File) bool {
+	if _, pi := transcript.ParsePiThreadID(src.ThreadID); pi {
+		meta, err := transcript.ReadMeta(src.Path)
+		return err == nil && meta.HeaderID == displayThreadID(src.ThreadID)
+	}
+	lines, _, err := transcript.ReadLimited(f, 0, 1, 1)
+	if err != nil || len(lines) != 1 {
+		return false
+	}
+	meta := transcript.ParseLine(lines[0])
+	return meta.Kind == transcript.KindSessionMeta && meta.Meta.ID == src.ThreadID
 }

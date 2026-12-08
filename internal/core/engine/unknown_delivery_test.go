@@ -149,6 +149,7 @@ func TestUnknownProgressDoesNotBackpressureTranscript(t *testing.T) {
 	r.ch.PostUser(work, "progress through unknowns")
 	r.waitFor("final delivered despite unresolved progress", 90*time.Second, func() bool { return len(r.own(work, "ANSWER to progress through unknowns")) == 1 })
 	conv := convIDForTest(r, work)
+	waitFinalSendCommitted(r, conv)
 	var text strings.Builder
 	if err := r.st.View(func(q store.Querier) error {
 		rows, err := q.QueryContext(context.Background(), `SELECT body FROM outbox WHERE conv_id=? AND progress_group IS NOT NULL`, conv)
@@ -184,6 +185,18 @@ func TestUnknownProgressDoesNotBackpressureTranscript(t *testing.T) {
 	if len(attempts()) != before {
 		t.Fatal("restart replayed unknown progress")
 	}
+}
+
+func waitFinalSendCommitted(r *rig, conv int64) {
+	r.t.Helper()
+	// The fake channel can show the final before the sender records its outcome.
+	r.wait("final delivery committed", func() bool {
+		var state string
+		err := r.st.View(func(q store.Querier) error {
+			return q.QueryRowContext(r.t.Context(), `SELECT state FROM outbox WHERE conv_id=? AND kind=? ORDER BY id DESC LIMIT 1`, conv, store.OutFinal).Scan(&state)
+		})
+		return err == nil && state == store.OutSent
+	})
 }
 
 func TestUnknownFinalDoesNotAnnounceAnAnswerReady(t *testing.T) {
