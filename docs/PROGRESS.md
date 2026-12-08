@@ -35,3 +35,5 @@
 - [x] W3 已派发：M07a M07b M09fix M10 M11 M14 M15 M16。决定：引擎以 cxp store+engine 原样移植为基础（M01 的新 store 移到 store_m01_old，完成后删除或并入）
 - [x] M09fix（降级、默认值、run.sh、compat 测试：31 项，29 通过，0 失败）、M15 验收并合并
 - [x] M07b M10 M11 M14 验收并合并。M11 发现 pih-host 协议缺少空闲复核/草稿叶节点保存/受控退出 → 已派发 M09b
+- [x] M16 验收并合并（P1-15 非浏览器部分通过：OpenAI 与 Bedrock，越界与 30x 零请求）。M07a 已提交在 mod/M07a，等 M23（skills）合并后再合并
+- [x] W4 第一批已派发：M17 M19 M22；M24（pihd 组装）、M25（E2E 场景）等 M07a 合并后派发

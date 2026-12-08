@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "pih provider package",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "id", "version", "name", "api", "baseUrl", "origins", "secret", "recommended", "defaultModel", "defaultThinkingLevel", "probe"],
+  "oneOf": [{"required": ["models"]}, {"required": ["catalog"]}],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "id": {"$ref": "#/$defs/name"},
+    "version": {"$ref": "#/$defs/name"},
+    "name": {"type": "string", "minLength": 1},
+    "api": {"$ref": "#/$defs/name"},
+    "baseUrl": {"$ref": "#/$defs/url"},
+    "origins": {"type": "array", "minItems": 1, "maxItems": 32, "uniqueItems": true, "items": {"$ref": "#/$defs/url"}},
+    "secret": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "hint"],
+      "properties": {
+        "name": {"$ref": "#/$defs/name"},
+        "hint": {"type": "string", "minLength": 1},
+        "import": {
+          "type": "object",
+          "additionalProperties": false,
+          "oneOf": [{"required": ["environment"]}, {"required": ["file"]}],
+          "properties": {"environment": {"$ref": "#/$defs/name"}, "file": {"type": "string", "minLength": 1}}
+        }
+      }
+    },
+    "models": {"$ref": "#/$defs/models"},
+    "catalog": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url", "sha256"],
+      "properties": {"url": {"$ref": "#/$defs/url"}, "sha256": {"type": "string", "pattern": "^[a-fA-F0-9]{64}$"}}
+    },
+    "headers": {"$ref": "#/$defs/headers"},
+    "compat": {"type": "object", "maxProperties": 128},
+    "authHeader": {"type": "boolean"},
+    "recommended": {"$ref": "#/$defs/modelRefs"},
+    "defaultModel": {"type": "string", "minLength": 1},
+    "defaultThinkingLevel": {"$ref": "#/$defs/level"},
+    "probe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["list", "generate"],
+      "properties": {
+        "list": {"$ref": "#/$defs/url"},
+        "listKeyHeader": {"enum": ["Authorization", "X-Api-Key", "X-Goog-Api-Key"]},
+        "generate": {"allOf": [{"$ref": "#/$defs/modelRefs"}, {"maxItems": 8}]}
+      }
+    }
+  },
+  "$defs": {
+    "name": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"},
+    "url": {"type": "string", "pattern": "^https?://", "format": "uri"},
+    "level": {"enum": ["off", "minimal", "low", "medium", "high", "xhigh", "max"]},
+    "modelRefs": {"type": "array", "minItems": 1, "maxItems": 2048, "uniqueItems": true, "items": {"type": "string"}},
+    "headers": {"type": "object", "maxProperties": 128, "additionalProperties": {"type": "string"}},
+    "models": {"type": "array", "minItems": 1, "maxItems": 2048, "items": {"$ref": "#/$defs/model"}},
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "contextWindow", "maxTokens"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1, "maxLength": 512},
+        "name": {"type": "string"},
+        "api": {"$ref": "#/$defs/name"},
+        "baseUrl": {"$ref": "#/$defs/url"},
+        "reasoning": {"type": "boolean"},
+        "thinkingLevelMap": {
+          "type": "object",
+          "propertyNames": {"$ref": "#/$defs/level"},
+          "additionalProperties": {"type": ["string", "null"], "minLength": 1, "maxLength": 128}
+        },
+        "contextWindow": {"type": "integer", "minimum": 1},
+        "maxTokens": {"type": "integer", "minimum": 1},
+        "input": {"type": "array", "maxItems": 2, "uniqueItems": true, "items": {"enum": ["text", "image"]}},
+        "cost": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "input": {"type": "number", "minimum": 0},
+            "output": {"type": "number", "minimum": 0},
+            "cacheRead": {"type": "number", "minimum": 0},
+            "cacheWrite": {"type": "number", "minimum": 0}
+          }
+        },
+        "headers": {"$ref": "#/$defs/headers"},
+        "compat": {"type": "object", "maxProperties": 128},
+        "requiresProxy": {"type": "boolean"}
+      }
+    }
+  }
+}
