@@ -179,7 +179,7 @@ func TestTranscriptProgressOver100OrderedUnderThrottleAndInGroup(t *testing.T) {
 	r.ch.PostUser(work, "@pi progress integrity")
 	// Keep the production write budget. A race-instrumented CI worker may
 	// publish smaller batches while the reader and sender share its CPUs.
-	r.waitFor("complete answer", time.Minute, func() bool { return len(r.own(work, "ANSWER to")) == 1 })
+	r.wait("complete answer", func() bool { return len(r.own(work, "ANSWER to")) == 1 })
 	var all strings.Builder
 	for _, m := range r.ch.Messages(work) {
 		if m.Marker != "" {
@@ -593,7 +593,7 @@ func testTranscriptBackpressure(t *testing.T) {
 	work := r.newWork(t.TempDir())
 	conv := convIDForTest(r, work)
 	r.ch.PostUser(work, "progress under pressure")
-	r.waitFor("reader reaches pending high-water mark", 90*time.Second, func() bool {
+	r.wait("reader reaches pending high-water mark", func() bool {
 		yes, _ := r.st.PendingAtLeast(conv, mirrorRecordsMax)
 		return yes
 	})
@@ -650,7 +650,7 @@ func testTranscriptBackpressure(t *testing.T) {
 	// At the default account pace, even 63 full batches need about 18 s.
 	// Allow the reader, SQLite race instrumentation, and concurrent rigs to
 	// share the worker without changing the production pace or assertions.
-	r.waitFor("all unread progress and final delivered", 90*time.Second, func() bool { return len(r.own(work, "ANSWER to")) == 1 })
+	r.wait("all unread progress and final delivered", func() bool { return len(r.own(work, "ANSWER to")) == 1 })
 	var all strings.Builder
 	for _, m := range r.ch.Messages(work) {
 		if m.Marker != "" {

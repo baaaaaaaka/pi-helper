@@ -1,12 +1,10 @@
 package engine
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
-	"runtime/pprof"
 	"slices"
 	"strings"
 	"sync"
@@ -307,40 +305,6 @@ func (r *rig) stop() {
 	r.cancel = nil
 }
 
-func (r *rig) wait(what string, cond func() bool) {
-	r.t.Helper()
-	r.waitFor(what, 10*time.Second, cond)
-}
-
-// waitFor is wait with a deadline of d; on timeout it also logs the
-// engine's log.
-func (r *rig) waitFor(what string, d time.Duration, cond func() bool) {
-	r.t.Helper()
-	start := time.Now()
-	deadline := start.Add(d)
-	var dumps []string
-	nextDump := start.Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if cond() {
-			return
-		}
-		if now := time.Now(); now.After(nextDump) && len(dumps) < 3 {
-			var buf bytes.Buffer
-			_ = pprof.Lookup("goroutine").WriteTo(&buf, 2)
-			dumps = append(dumps, now.Format("15:04:05.000")+"\n"+buf.String())
-			nextDump = now.Add(2 * time.Second)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	for _, d := range dumps {
-		r.t.Logf("goroutines during wait at %s", d)
-	}
-	r.logMu.Lock()
-	r.t.Logf("engine log:\n%s", r.log.String())
-	r.logMu.Unlock()
-	r.t.Fatalf("timed out waiting for %s", what)
-}
-
 // chatOf returns the chat id of the conversation with label.
 func (r *rig) chatOf(label string) string {
 	convs, err := r.st.Conversations()
@@ -553,18 +517,21 @@ func TestCancelReplyPrecedesTheCancelledNotice(t *testing.T) {
 	defer close(release)
 	r.ag.mu.Lock()
 	r.ag.block["slow"] = release
+	deadline := testDeadline(t)
 	r.ag.interrupted = func() {
-		deadline := time.Now().Add(5 * time.Second)
-		for time.Now().Before(deadline) {
+		if !waitUntil(deadline, func() bool {
 			n := 0
-			_ = r.st.View(func(q store.Querier) error {
-				return q.QueryRowContext(context.Background(),
+			err := r.st.View(func(q store.Querier) error {
+				return q.QueryRowContext(t.Context(),
 					`SELECT count(*) FROM outbox WHERE delivery_key LIKE 'turn:%:cancelled:%'`).Scan(&n)
 			})
-			if n > 0 {
-				return
+			if err != nil {
+				t.Error(err)
+				return true
 			}
-			time.Sleep(5 * time.Millisecond)
+			return n > 0
+		}) {
+			t.Error("canceled notice was not committed before Interrupt returned")
 		}
 	}
 	r.ag.mu.Unlock()
@@ -1623,7 +1590,7 @@ func TestScanMarkDuringReadIsNotLostWhenTheReadCompletes(t *testing.T) {
 		channel.ChatActivity{Chat: work, LastID: "own-post", Last: time.Now()})
 	select {
 	case <-entered:
-	case <-time.After(5 * time.Second):
+	case <-testDeadline(t):
 		t.Fatal("the scan-flagged read of the work chat did not start")
 	}
 	// The read has fetched its window; the owner posts now and the scan
@@ -1633,10 +1600,14 @@ func TestScanMarkDuringReadIsNotLostWhenTheReadCompletes(t *testing.T) {
 		channel.ChatActivity{Chat: work, LastID: m.ID, Last: time.Now()})
 	scans := bs.scans()
 	r.wait("a scan after the post", func() bool { return bs.scans() > scans+1 })
+	released := time.Now()
 	close(release)
-	r.waitFor("prompt answered well before the safety read", 5*time.Second, func() bool {
+	r.wait("prompt answered well before the safety read", func() bool {
 		return len(r.own(work, "ANSWER to prompt during read")) == 1
 	})
+	if elapsed := r.own(work, "ANSWER to prompt during read")[0].Created.Sub(released); elapsed > 5*time.Second {
+		t.Fatalf("answer took %s after the blocked read was released, want at most 5 s", elapsed)
+	}
 }
 
 // Benchmark S5: when the read gate reopens the scan runs once; the scan
@@ -1673,7 +1644,7 @@ func TestScanRunsOncePerIntervalAfterTheGateReopens(t *testing.T) {
 		// Wait for the observations this round checks before throttling
 		// again. A fixed sleep can expire before the second scan on a
 		// loaded runner and the next throttle then erases that pair.
-		r.waitFor("two scans after the gate reopens", 20*time.Second, func() bool {
+		r.wait("two scans after the gate reopens", func() bool {
 			sc.mu.Lock()
 			defer sc.mu.Unlock()
 			throttled, scans := false, 0
@@ -1844,10 +1815,15 @@ func TestScanReadsAUserPostJustBeforeTheHelpersOwnPostInAnIdleChat(t *testing.T)
 	sc.set(channel.ChatActivity{Chat: ctl, LastID: "ctl-1", Last: newest},
 		channel.ChatActivity{Chat: work, LastID: answer.ID, Last: shown})
 	// Bound: one scan interval plus a read; the safety read is a minute.
-	r.waitFor("work chat read after the interleaved post", 2*time.Second, func() bool {
-		_, ok := sc.readAfter(work, shown)
+	var readAt time.Time
+	r.wait("work chat read after the interleaved post", func() bool {
+		var ok bool
+		readAt, ok = sc.readAfter(work, shown)
 		return ok
 	})
+	if delay := readAt.Sub(shown); delay > 2*time.Second {
+		t.Fatalf("scan-triggered read took %s, want at most 2 s", delay)
+	}
 	r.wait("second answer", func() bool { return len(r.own(work, "ANSWER to second prompt")) == 1 })
 }
 
@@ -1983,7 +1959,7 @@ func TestConcurrentProgressCallbacksAllPosted(t *testing.T) {
 	r.ch.PostUser(work, "parallel please")
 	// Twelve posts to one chat at ChatRate (1 s): the two creation
 	// notices, the ACK, eight steps and the answer.
-	r.waitFor("answer", 30*time.Second, func() bool { return len(r.own(work, "ANSWER parallel")) == 1 })
+	r.wait("answer", func() bool { return len(r.own(work, "ANSWER parallel")) == 1 })
 	for g := 'a'; g <= 'b'; g++ {
 		for i := 0; i < 4; i++ {
 			step := fmt.Sprintf("step %c%d", g, i)
@@ -2076,7 +2052,7 @@ func TestThrottleWithoutRetryAfterWaitsTheFloor(t *testing.T) {
 	// The bound is on the spacing of the attempts, not on how soon the
 	// answer lands: under a loaded run (the whole package with -race) the
 	// turn itself can take seconds, so the wait is generous.
-	r.waitFor("answer", 60*time.Second, func() bool { return len(r.own(work, "ANSWER to throttled reply")) == 1 })
+	r.wait("answer", func() bool { return len(r.own(work, "ANSWER to throttled reply")) == 1 })
 	mu.Lock()
 	defer mu.Unlock()
 	floor := FastTiming(20 * time.Millisecond).ThrottleFloor
@@ -2163,7 +2139,7 @@ func TestRequeuedCommandsNotDroppedAndKeepQuote(t *testing.T) {
 	mu.Unlock()
 	r.start()
 	// 300 commands with replies: slow under -race on a shared runner.
-	r.waitFor("every left command answered", 60*time.Second, func() bool { mu.Lock(); defer mu.Unlock(); return len(replies) >= n })
+	r.wait("every left command answered", func() bool { mu.Lock(); defer mu.Unlock(); return len(replies) >= n })
 	mu.Lock()
 	defer mu.Unlock()
 	quoted := map[string]bool{}

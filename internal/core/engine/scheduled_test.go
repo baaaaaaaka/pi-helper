@@ -240,7 +240,7 @@ func TestScheduledWaitNoticesRequireMoreThanOneMinute(t *testing.T) {
 	var hooks TurnHooks
 	select {
 	case hooks = <-ready:
-	case <-time.After(10 * time.Second):
+	case <-testDeadline(t):
 		t.Fatal("agent did not start")
 	}
 
@@ -395,7 +395,7 @@ func TestScheduledNativeWaitExpiryRestoresAttention(t *testing.T) {
 	var before hintCount
 	select {
 	case before = <-waitStarted:
-	case <-time.After(10 * time.Second):
+	case <-testDeadline(t):
 		t.Fatal("agent did not report the wait")
 	}
 	if before.err != nil {

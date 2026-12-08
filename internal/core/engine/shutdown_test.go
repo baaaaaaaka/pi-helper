@@ -44,7 +44,7 @@ func TestShutdownIntentPrecedesPublishedStop(t *testing.T) {
 	r.ch.PostUser(ctl, "shutdown")
 	select {
 	case <-published:
-	case <-time.After(10 * time.Second):
+	case <-testDeadline(t):
 		t.Fatal("shutdown did not publish the stop record")
 	}
 	if err := r.st.Heartbeat(); !errors.Is(err, store.ErrDisabled) {
@@ -66,7 +66,7 @@ func TestShutdownIntentPrecedesPublishedStop(t *testing.T) {
 		if !errors.Is(err, store.ErrDisabled) {
 			t.Fatalf("shutdown returned %v", err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-testDeadline(t):
 		t.Fatal("shutdown did not finish after its reply")
 	}
 	if n := len(r.own(ctl, "Stopped on all machines")); n != 1 {
@@ -151,7 +151,7 @@ func TestShutdownStopsEverywhereAfterItsReply(t *testing.T) {
 	var runErr error
 	select {
 	case runErr = <-r.done:
-	case <-time.After(10 * time.Second):
+	case <-testDeadline(t):
 		t.Fatal("engine kept running after shutdown")
 	}
 	r.done <- runErr // for r.stop

@@ -98,7 +98,7 @@ func TestUnknownMirrorAllowsCommandsAndNextTaskWithoutReadBack(t *testing.T) {
 	r.e.wakeSender()
 	select {
 	case <-entered:
-	case <-time.After(10 * time.Second):
+	case <-testDeadline(t):
 		t.Fatal("read-back did not start")
 	}
 	r.ch.PostUser(work, "helper status")
@@ -147,7 +147,7 @@ func TestUnknownProgressDoesNotBackpressureTranscript(t *testing.T) {
 	r.ag.mu.Unlock()
 	attempts := absentSends(r, "unknown-record-", records)
 	r.ch.PostUser(work, "progress through unknowns")
-	r.waitFor("final delivered despite unresolved progress", 90*time.Second, func() bool { return len(r.own(work, "ANSWER to progress through unknowns")) == 1 })
+	r.wait("final delivered despite unresolved progress", func() bool { return len(r.own(work, "ANSWER to progress through unknowns")) == 1 })
 	conv := convIDForTest(r, work)
 	waitFinalSendCommitted(r, conv)
 	var text strings.Builder

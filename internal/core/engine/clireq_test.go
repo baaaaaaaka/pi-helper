@@ -52,19 +52,19 @@ func cliRig(t *testing.T, tweak ...func(*Config)) (*rig, *Engine) {
 
 func cliRun(t *testing.T, e *Engine, req CLIRequest) CLIResult {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	for {
-		res, err := e.CLIRequest(ctx, req)
-		if err == ErrCLIRetry && ctx.Err() == nil {
-			time.Sleep(20 * time.Millisecond) // the control chat is not ready yet
-			continue
-		}
-		if err != nil {
-			t.Fatalf("CLIRequest %s: %v", req.Op, err)
-		}
-		return res
+	ctx := waitContext(t)
+	var res CLIResult
+	var err error
+	if !waitUntil(ctx.Done(), func() bool {
+		res, err = e.CLIRequest(ctx, req)
+		return err != ErrCLIRetry
+	}) {
+		t.Fatalf("CLIRequest %s: control chat did not become ready", req.Op)
 	}
+	if err != nil {
+		t.Fatalf("CLIRequest %s: %v", req.Op, err)
+	}
+	return res
 }
 
 func TestCLIRequestRefusals(t *testing.T) {

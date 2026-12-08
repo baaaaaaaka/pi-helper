@@ -24,7 +24,7 @@ func TestScheduledWaitOrdersInFlightSilenceNotice(t *testing.T) {
 	var req TurnRequest
 	select {
 	case req = <-started:
-	case <-time.After(10 * time.Second):
+	case <-testDeadline(t):
 		t.Fatal("agent did not start")
 	}
 	r.e.mu.Lock()
@@ -48,7 +48,7 @@ func TestScheduledWaitOrdersInFlightSilenceNotice(t *testing.T) {
 	}()
 	select {
 	case <-locked:
-	case <-time.After(10 * time.Second):
+	case <-testDeadline(t):
 		t.Fatal("store transaction did not start")
 	}
 
@@ -81,7 +81,7 @@ func TestScheduledWaitOrdersInFlightSilenceNotice(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-testDeadline(t):
 		t.Fatal("store transaction did not finish")
 	}
 	select {
@@ -89,12 +89,12 @@ func TestScheduledWaitOrdersInFlightSilenceNotice(t *testing.T) {
 		if !accepted {
 			t.Fatal("current silence notice was rejected")
 		}
-	case <-time.After(10 * time.Second):
+	case <-testDeadline(t):
 		t.Fatal("silence notice did not finish")
 	}
 	select {
 	case <-waitDone:
-	case <-time.After(10 * time.Second):
+	case <-testDeadline(t):
 		t.Fatal("wait did not complete after the store was released")
 	}
 	r.wait("both ordered notices delivered", func() bool {

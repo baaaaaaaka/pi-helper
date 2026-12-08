@@ -50,7 +50,7 @@ func TestTheKillSwitchStopMakesTheQueuedEdits(t *testing.T) {
 	r.e.wakeSender()
 	select {
 	case <-started:
-	case <-time.After(10 * time.Second):
+	case <-testDeadline(t):
 		t.Fatal("the edit did not start")
 	}
 	if _, err := store.WriteStop(filepath.Dir(r.path), store.StopRecord{Source: store.StopByCLI, Host: "h", At: time.Now()}); err != nil {
@@ -59,7 +59,7 @@ func TestTheKillSwitchStopMakesTheQueuedEdits(t *testing.T) {
 	var runErr error
 	select {
 	case runErr = <-r.done:
-	case <-time.After(10 * time.Second):
+	case <-testDeadline(t):
 		t.Fatal("the engine kept running after the kill switch")
 	}
 	r.done <- runErr // for r.stop

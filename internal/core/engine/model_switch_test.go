@@ -986,9 +986,7 @@ func TestSwitchCancelledAfterAdmissionBeforeRunDoesNotStart(t *testing.T) {
 	r.e.mu.Lock()
 	cs.running = rs
 	r.e.mu.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	r.e.execTurn(ctx, cs, admitted, TurnRequest{ConvID: cs.id, ThreadID: "saved-thread", TurnKey: admitted.TurnKey, Text: continueText}, rs)
+	r.e.execTurn(waitContext(t), cs, admitted, TurnRequest{ConvID: cs.id, ThreadID: "saved-thread", TurnKey: admitted.TurnKey, Text: continueText}, rs)
 	if len(r.ag.runLog()) != 0 {
 		t.Fatal("cancelled admitted continuation reached the backend")
 	}

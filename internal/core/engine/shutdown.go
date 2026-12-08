@@ -64,6 +64,9 @@ func (e *Engine) cmdShutdown(ctx context.Context, j cmdJob) {
 		e.stopping.Store(false)
 		e.runnerAll = true
 		e.mu.Unlock()
+		// These loops can drop their timers while shutdown is in progress.
+		e.wakeReader()
+		wake(e.scanWake)
 		e.wakeRunner()
 		e.logf("shutdown: %v", err)
 		e.reply(j, catalogText("shutdown.cmd-shutdown.shutdown-failed-the-stop-could-not", userError(err.Error())), nil)

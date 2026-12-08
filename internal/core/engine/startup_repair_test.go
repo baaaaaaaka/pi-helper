@@ -216,11 +216,11 @@ func TestManyUnannouncedChatsAnnouncedInBatches(t *testing.T) {
 	r.start()
 	// Starting 45 chats under the race detector can take longer on a busy CI runner.
 	var ctl string
-	r.waitFor("control chat", 30*time.Second, func() bool {
+	r.wait("control chat", func() bool {
 		ctl = r.chatOf("control")
 		return ctl != "" && len(r.own(ctl, "control chat is ready")) == 1
 	})
-	r.waitFor("summaries", 30*time.Second, func() bool { return len(r.own(ctl, "New local Pi chats (45, part")) == 3 })
+	r.wait("summaries", func() bool { return len(r.own(ctl, "New local Pi chats (45, part")) == 3 })
 	listed := map[string]int{}
 	for i, m := range r.own(ctl, "New local Pi chats") {
 		if m.MentionsOwner != (i == 0) {

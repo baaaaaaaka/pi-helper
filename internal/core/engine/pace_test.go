@@ -418,12 +418,8 @@ func TestWritesPacedUnderAccountBudget(t *testing.T) {
 		}
 		return n
 	}
-	deadline := time.Now().Add(30 * time.Second)
-	for delivered() < chats*rows {
-		if time.Now().After(deadline) {
-			t.Fatalf("only %d of %d backlog messages delivered in 30 s", delivered(), chats*rows)
-		}
-		time.Sleep(20 * time.Millisecond)
+	if !waitUntil(testDeadline(t), func() bool { return delivered() >= chats*rows }) {
+		t.Fatalf("only %d of %d backlog messages delivered", delivered(), chats*rows)
 	}
 	budget.mu.Lock()
 	defer budget.mu.Unlock()
@@ -525,7 +521,7 @@ func TestWaitingWriterGetsNextWriteToken(t *testing.T) {
 	}()
 	select {
 	case <-entered:
-	case <-time.After(5 * time.Second):
+	case <-testDeadline(t):
 		t.Fatal("foreground writer did not enter")
 	}
 	clk.add(time.Second)
@@ -539,7 +535,7 @@ func TestWaitingWriterGetsNextWriteToken(t *testing.T) {
 		if err != nil {
 			t.Fatalf("foreground writer: %v", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-testDeadline(t):
 		t.Fatal("foreground writer did not receive the token")
 	}
 	if ok, _ := e.takeWrite(); ok {

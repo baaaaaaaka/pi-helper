@@ -109,7 +109,7 @@ func TestOpenTUIBlocksUpgradeWithoutDrainingNormalWork(t *testing.T) {
 		if !ok {
 			t.Fatal("update did not drain after TUI closed")
 		}
-	case <-time.After(5 * time.Second):
+	case <-testDeadline(t):
 		t.Fatal("drain stuck")
 	}
 	a.mu.Lock()

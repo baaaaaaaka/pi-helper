@@ -155,16 +155,12 @@ func TestMirrorRealignsRewrittenRolloutAcrossPasses(t *testing.T) {
 	}
 	// Windows readers can briefly deny replacement while inspecting a rollout.
 	// Retry only that permission error; keep replacement atomic and bounded.
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		err := os.Rename(tmp, dst)
-		if err == nil {
-			break
-		}
-		if runtime.GOOS != "windows" || !os.IsPermission(err) || time.Now().After(deadline) {
-			t.Fatal(err)
-		}
-		time.Sleep(10 * time.Millisecond)
+	var renameErr error
+	if !waitUntil(testDeadline(t), func() bool {
+		renameErr = os.Rename(tmp, dst)
+		return renameErr == nil || runtime.GOOS != "windows" || !os.IsPermission(renameErr)
+	}) || renameErr != nil {
+		t.Fatal(renameErr)
 	}
 	r.wait("third answer mirrored", func() bool { return len(r.own(chat, "third local answer")) == 1 })
 	time.Sleep(500 * time.Millisecond)
@@ -466,26 +462,27 @@ func TestStartupWalkBatchesOnlyOnTheStatTick(t *testing.T) {
 		reads.Add(1)
 		return readRolloutFixtureMeta(p)
 	}
-	run := func(e *Engine, until func() bool) {
-		ctx, cancel := context.WithCancel(context.Background())
+	run := func(e *Engine, until func()) {
+		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
 			e.mirrorLoop(ctx)
 		}()
+		defer func() {
+			cancel()
+			<-done
+		}()
 		until()
-		cancel()
-		<-done
 	}
 	e, _ := startupRig(t, counted)
 	e.t.MirrorStat, e.t.Discovery = time.Hour, 20*time.Millisecond
 	e.mirrorWake = make(chan struct{}, 1)
-	run(e, func() bool {
+	run(e, func() {
 		for i := 0; i < 10; i++ {
 			e.mirrorWake <- struct{}{}
 			time.Sleep(20 * time.Millisecond)
 		}
-		return true
 	})
 	if n := reads.Load(); n != 0 {
 		t.Fatalf("%d first records read at start, on wakes and on discovery ticks, want 0 (stat tick only)", n)
@@ -493,13 +490,18 @@ func TestStartupWalkBatchesOnlyOnTheStatTick(t *testing.T) {
 
 	e, newest := startupRig(t, counted)
 	e.t.MirrorStat = 50 * time.Millisecond
-	run(e, func() bool {
-		deadline := time.Now().Add(10 * time.Second)
-		for reads.Load() == 0 && time.Now().Before(deadline) {
-			time.Sleep(10 * time.Millisecond)
+	classified := make(chan struct{}, 1)
+	e.cfg.ObserveTick = func(loop string, _ TickSample) {
+		if loop == "mirror" && reads.Load() != 0 {
+			wake(classified)
 		}
-		time.Sleep(150 * time.Millisecond) // a batch or two complete with their write
-		return true
+	}
+	run(e, func() {
+		select {
+		case <-classified:
+		case <-testDeadline(t):
+			t.Fatal("no start-up batch completed on the stat tick")
+		}
 	})
 	if len(e.mirror.known) == 0 {
 		t.Fatal("no batch on the stat tick")
