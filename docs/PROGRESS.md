@@ -43,3 +43,5 @@
 - [x] M24（pihd 组装：真实 pi 跑通 bootstrap→final，kill -9 后 final 只发一次）、M26（Teams 长行渲染 180→15 ms，golden 不变；历史缓存收缩修复；B-LAT-1 冷 14.8 ms/热 6.3 ms；B-LAT-2 P95 1.19 ms）验收并合并。已派发 M25（E2E 场景）与 M26b（daemon 级性能）
 - [x] M25 合并（部分）：42 个真实场景，3 通过、39 失败；暴露缺陷 → 派发 F1（会话来源改为 pi）、F2（CLI/daemon 接线、H5 附加行、stop/start 原文、前缀裁定）、F3（接管后宿主退出、中断提示、CPU 与读频不变量）、M25b（剩余 123 个场景 + UX 映射）。
 - owner 裁定：①cxp golden 里的调用诊断段属于 harness 内部记录，差分排除，改为直接断言 fake 模型请求；②`pi` 前缀对 `cx` 已知短名照 `cx`，未知词照 `codex` 交给 agent；③依赖 cxp 旧版状态迁移的 ENTRY-MIGRATE* 等场景撤销（pih 不做 legacy 迁移）。
+- [x] M26b（B-IO-1 业务库空闲 0 写；B-THR-1 1 万积压按比例换算 2h24m47s ≤ 门槛）、F3（接管 EBUSY、中断提示、控制模型场景 CPU、分页读频）、F2（H5、park/workflow/read/path、stop/start 原文、前缀裁定）合并。
+- CPU 预算未达标（空闲 0.55%/峰值 14%/mirror tick 42 ms/追加时 998 ms）→ 派发 F4。
