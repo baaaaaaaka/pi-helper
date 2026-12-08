@@ -69,6 +69,6 @@ func (e *Engine) waitForWriter(ctx context.Context, cs *convState, tr store.Turn
 		return
 	}
 	e.mu.Lock()
-	cs.capWake = next
+	e.setCapWakeLocked(cs, next)
 	e.mu.Unlock()
 }

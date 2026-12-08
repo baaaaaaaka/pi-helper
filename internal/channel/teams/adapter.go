@@ -65,8 +65,9 @@ type Adapter struct {
 	cfg Config
 	g   *graph
 
-	mu    sync.Mutex
-	owner *identity
+	mu           sync.Mutex
+	owner        *identity
+	receiveCache receiveCache
 }
 
 type identity struct {

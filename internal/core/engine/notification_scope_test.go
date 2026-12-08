@@ -137,3 +137,44 @@ func TestNotificationWakeCoalescesWithinBound(t *testing.T) {
 		t.Fatal("overflow did not become a recovery pass")
 	}
 }
+
+type noticeAvailabilityCounter struct {
+	noticeRecorder
+	calls int
+}
+
+func (n *noticeAvailabilityCounter) Available() bool {
+	n.calls++
+	return true
+}
+
+func TestNotificationBatchSkipsEmptyQueue(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "core.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := st.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	if _, err := st.Acquire(store.Ident{Host: "h", PID: 1, BootID: "b"}); err != nil {
+		t.Fatal(err)
+	}
+	notifier := &noticeAvailabilityCounter{}
+	e := &Engine{st: st, cfg: Config{Notifier: notifier}}
+	scopes := []store.NotificationScope{{ID: "delivery"}}
+	e.notifyBatch(t.Context(), scopes)
+	if notifier.calls != 0 {
+		t.Fatal("workflow checked without pending notifications")
+	}
+	if err := st.Update(func(tx *store.Tx) error {
+		return tx.AddNotification(store.PendingNotification{Key: "other"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.notifyBatch(t.Context(), scopes)
+	if notifier.calls != 1 {
+		t.Fatal("pending notification did not enable the scoped pass")
+	}
+}

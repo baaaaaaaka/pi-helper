@@ -64,7 +64,7 @@ type sendItem struct {
 // when to look again (0: only on wake).
 func (e *Engine) sendPass(ctx context.Context, sem chan struct{}) time.Duration {
 	now := e.now()
-	if until := e.gate(e.gWrite); now.Before(until) {
+	if until := e.nextWritePass(); now.Before(until) {
 		return until.Sub(now)
 	}
 	e.mu.Lock()
@@ -439,13 +439,27 @@ func (e *Engine) paceThrottled(started, resume time.Time) {
 	}
 }
 
+func (e *Engine) nextWritePass() time.Time {
+	if until := e.gate(e.gWrite); until.After(e.writeResumesAt) {
+		return until
+	}
+	return e.writeResumesAt
+}
+
 // takeWrite takes a write token for the sender, unless a writer waits in
 // waitWrite: that one goes first.
 func (e *Engine) takeWrite() (bool, time.Duration) {
 	if e.writeWaiters.Load() > 0 {
 		return false, e.t.Tick
 	}
-	return e.writeTokens.take()
+	now := e.now()
+	ok, wait := e.writeTokens.take()
+	if !ok {
+		// Worker completions and new rows can wake the sender before the
+		// same write token is available to any conversation.
+		e.writeResumesAt = now.Add(max(wait, e.t.Tick))
+	}
+	return ok, wait
 }
 
 // waitWrite blocks until one Graph write may go under the account's write

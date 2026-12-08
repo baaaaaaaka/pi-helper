@@ -175,9 +175,18 @@ func (e *Engine) trackBoundSession(src store.TranscriptSource, conv, catchUp int
 	return store.TranscriptSource{}, false
 }
 
-func baselineUnchanged(last, current transcript.FileInfo) bool {
-	return last.Size == current.Size && last.Inode == current.Inode &&
-		ms(last.MTime) == ms(current.MTime) && (last.Device == 0 || last.Device == current.Device)
+// Keep the large baseline index free of time.Time's pointer so the GC can skip its values.
+type baselineMetadata struct {
+	size, mtime, inode, device int64
+}
+
+func baselineFromFile(info transcript.FileInfo) baselineMetadata {
+	return baselineMetadata{size: info.Size, mtime: ms(info.MTime), inode: info.Inode, device: info.Device}
+}
+
+func (last baselineMetadata) unchanged(current transcript.FileInfo) bool {
+	return last.size == current.Size && last.inode == current.Inode &&
+		last.mtime == ms(current.MTime) && (last.device == 0 || last.device == current.Device)
 }
 
 // promoteBaseline starts mirroring a baselined rollout that grew: a person
@@ -186,12 +195,12 @@ func (e *Engine) promoteBaseline(ctx context.Context, f transcript.Found, atStar
 	e.mirror.mu.Lock()
 	last, seen := e.mirror.checked[f.Path]
 	e.mirror.mu.Unlock()
-	if seen && baselineUnchanged(last, f.Info) {
+	if seen && last.unchanged(f.Info) {
 		return
 	}
 	stay := func() {
 		e.mirror.mu.Lock()
-		e.mirror.checked[f.Path] = f.Info
+		e.mirror.checked[f.Path] = baselineFromFile(f.Info)
 		e.mirror.mu.Unlock()
 	}
 	var src store.TranscriptSource

@@ -149,26 +149,22 @@ func (a *Adapter) walk(ctx context.Context, chat string, since time.Time) ([]cha
 			return nil, time.Time{}, pages, &channel.Rejected{Err: fmt.Errorf("teams: nextLink loop")}
 		}
 		seenLinks[next] = true
-		var page struct {
-			Value    []graphMessage `json:"value"`
-			NextLink string         `json:"@odata.nextLink"`
-		}
-		if err := a.g.monitorJSON(ctx, next, pageBodyLimit, &page); err != nil {
+		more, messages, err := a.receivePage(ctx, next, chat, me.ID)
+		if err != nil {
 			return nil, time.Time{}, pages, err
 		}
 		pages++
-		for _, gm := range page.Value {
-			if gm.ID == "" || seenIDs[gm.ID] {
+		for _, m := range messages {
+			if m.ID == "" || seenIDs[m.ID] {
 				continue
 			}
-			seenIDs[gm.ID] = true
-			m := a.convert(chat, gm, me.ID)
+			seenIDs[m.ID] = true
 			if m.Modified.After(newest) {
 				newest = m.Modified
 			}
 			out = append(out, m)
 		}
-		next = page.NextLink
+		next = more
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if !out[i].Created.Equal(out[j].Created) {
@@ -177,6 +173,31 @@ func (a *Adapter) walk(ctx context.Context, chat string, since time.Time) ([]cha
 		return idLess(out[i].ID, out[j].ID)
 	})
 	return out, newest, pages, nil
+}
+
+func (a *Adapter) receivePage(ctx context.Context, path, chat, owner string) (string, []channel.InboundMsg, error) {
+	var next string
+	var messages []channel.InboundMsg
+	err := a.g.monitorDecoded(ctx, path, pageBodyLimit, func(body []byte) error {
+		var page struct {
+			Value    []json.RawMessage `json:"value"`
+			NextLink string            `json:"@odata.nextLink"`
+		}
+		if err := json.Unmarshal(body, &page); err != nil {
+			return err
+		}
+		messages = make([]channel.InboundMsg, 0, len(page.Value))
+		for _, raw := range page.Value {
+			m, err := a.decodeReceived(chat, owner, raw)
+			if err != nil {
+				return err
+			}
+			messages = append(messages, m)
+		}
+		next = page.NextLink
+		return nil
+	})
+	return next, messages, err
 }
 
 // idLess orders Teams message ids (decimal millisecond timestamps) numerically.

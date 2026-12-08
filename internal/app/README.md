@@ -40,7 +40,8 @@ local daemon. `pih history open <session-id>` uses the same entry point.
 - A failed terminal start checks the session write lease and gives an SSH
   hint when a remote host holds it.
 - Snapshot timestamps advance only when changed content is published.
-  Writes are at least ten seconds apart.
+  Writes are at least ten seconds apart. The Teams publisher refreshes its
+  business projection after a store commit and checks gate expiry each tick.
 - On Unix, send `SIGUSR1` to the daemon to write a goroutine dump to
   `goroutines.txt` in the private runtime directory. The daemon keeps running.
 
@@ -54,4 +55,4 @@ Run the `pih_daemon_integration` tests in a disposable Linux container with
 loopback access, a built `pih`, Node, and the pinned Pi. Set
 `PIH_M24_CONTAINER=1`, `PIH_M24_BINARY`, `PIH_HOST_ENTRY` and `PIH_PI_ENTRY`.
 Each scenario sets up a temporary HOME and uses a fake Graph and model.
-The M26b/F4 performance test commands are in [e2e/perf](../../e2e/perf/README.md).
+The performance test commands are in [e2e/perf](../../e2e/perf/README.md).

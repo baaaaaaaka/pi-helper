@@ -113,7 +113,7 @@ func (e *Engine) applyModelEffort(ctx context.Context, j cmdJob, c modelChat, mo
 	}
 	if changed {
 		e.mu.Lock()
-		c.cs.capWake = time.Time{}
+		e.setCapWakeLocked(c.cs, time.Time{})
 		e.mu.Unlock()
 	}
 	e.wakeRunner(c.cs.id)

@@ -346,7 +346,7 @@ func TestRecentWalkSkipsAnUnchangedDayDirectory(t *testing.T) {
 		stats[p]++
 		return transcript.Stat(p)
 	}
-	e.mirror = &mirrorState{files: map[string]*mirrorFile{}, known: map[string]string{}, checked: map[string]transcript.FileInfo{}, unreadable: map[string]transcript.FileInfo{}}
+	e.mirror = &mirrorState{files: map[string]*mirrorFile{}, known: map[string]string{}, checked: map[string]baselineMetadata{}, unreadable: map[string]transcript.FileInfo{}}
 	ctx := context.Background()
 	e.discoverRecent(ctx, now)
 	if _, ok := e.mirror.unreadable[a]; !ok {

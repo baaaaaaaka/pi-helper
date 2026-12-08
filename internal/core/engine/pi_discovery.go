@@ -13,16 +13,21 @@ import (
 )
 
 const (
-	piColdStatBatch = 16
-	piKnownPathsMax = 1 << 20
+	piColdStatBatch   = 16
+	piInitialColdStat = 64
+	piChangedPathsMax = 1024
+	piKnownPathsMax   = 1 << 20
 )
 
 type piDiscovery struct {
-	scan    *session.Discovery
-	paths   []string
-	known   map[string]struct{}
-	pending []transcript.Found
-	cold    int
+	scan     *session.Discovery
+	paths    []string
+	known    map[string]struct{}
+	pending  []transcript.Found
+	deferred []string
+	changed  map[string]struct{}
+	cold     int
+	done     bool
 }
 
 func (e *Engine) discoverPi(ctx context.Context) {
@@ -46,26 +51,73 @@ func (e *Engine) discoverPi(ctx context.Context) {
 		e.logf("Pi session discovery: %v", err)
 	}
 	total := len(d.paths)
-	for _, path := range paths {
-		if _, exists := d.known[path]; !exists && len(d.paths) < piKnownPathsMax {
-			d.known[path] = struct{}{}
-			d.paths = append(d.paths, path)
-		}
+	d.collectChanges(e)
+	d.collectInitialPaths(e, paths)
+	recheck := min(piInitialColdStat, len(d.deferred))
+	for _, path := range d.deferred[:recheck] {
 		d.collect(e, path)
 	}
-	if !m.firstPending && total > 0 {
-		for i := 0; i < min(piColdStatBatch, total); i++ {
-			d.collect(e, d.paths[d.cold%total])
-			d.cold = (d.cold + 1) % total
+	clear(d.deferred[:recheck])
+	d.deferred = d.deferred[recheck:]
+	if len(d.deferred) == 0 {
+		d.deferred = nil
+		if !m.firstPending {
+			d.collectCold(e, total)
 		}
 	}
 	if m.firstPending {
 		prioritizeRecentPiSessions(d.pending)
 	}
 	d.pending = d.pending[e.considerFor(ctx, d.pending, firstWalkClassify):]
-	if done && m.firstPending && len(d.pending) == 0 {
+	d.done = d.done || done
+	if d.done && m.firstPending && len(d.pending) == 0 {
 		e.finishPiDiscovery()
 	}
+}
+
+func (d *piDiscovery) collectInitialPaths(e *Engine, paths []string) {
+	olderThan := e.now().Add(-e.t.MirrorHotFor)
+	m := e.mirror
+	for _, path := range paths {
+		if _, exists := d.known[path]; !exists && len(d.paths) < piKnownPathsMax {
+			d.known[path] = struct{}{}
+			d.paths = append(d.paths, path)
+			if !d.done && m.watch.coversBaseline(path, olderThan, m) {
+				d.deferred = append(d.deferred, path)
+				continue
+			}
+		}
+		d.collect(e, path)
+	}
+}
+
+func (d *piDiscovery) collectCold(e *Engine, total int) {
+	for range min(piColdStatBatch, total) {
+		d.collect(e, d.paths[d.cold%total])
+		d.cold = (d.cold + 1) % total
+	}
+}
+
+func (d *piDiscovery) collectChanges(e *Engine) {
+	left := piColdStatBatch
+	for path := range d.changed {
+		delete(d.changed, path)
+		d.collect(e, path)
+		left--
+		if left == 0 {
+			break
+		}
+	}
+}
+
+func (d *piDiscovery) checkSoon(path string) {
+	if len(d.changed) >= piChangedPathsMax {
+		return
+	}
+	if d.changed == nil {
+		d.changed = make(map[string]struct{})
+	}
+	d.changed[path] = struct{}{}
 }
 
 // Match cxp's startup priority within each bounded scan batch.
@@ -102,7 +154,7 @@ func (d *piDiscovery) collect(e *Engine, path string) {
 		}
 		return
 	}
-	if checked && baselineUnchanged(last, info) {
+	if checked && last.unchanged(info) {
 		return
 	}
 	d.pending = append(d.pending, transcript.Found{Path: path, Info: info})

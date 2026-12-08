@@ -10,6 +10,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/baaaaaaaka/pi-helper/internal/core/engine/transcript"
+	"github.com/baaaaaaaka/pi-helper/internal/core/store"
 )
 
 const (
@@ -53,6 +54,18 @@ func (w *mirrorWatch) stat(path string) (transcript.FileInfo, bool) {
 	}
 	return transcript.FileInfo{Size: st.Size, MTime: time.Unix(int64(st.Mtim.Sec), int64(st.Mtim.Nsec)),
 		Device: int64(st.Dev), Inode: int64(st.Ino)}, true
+}
+
+// Changed baselines can take the fast path only on a local watched directory.
+func (w *mirrorWatch) coversBaseline(path string, olderThan time.Time, m *mirrorState) bool {
+	if w == nil || w.fd < 0 {
+		return false
+	}
+	m.mu.Lock()
+	last, checked := m.checked[path]
+	baseline := m.known[path] == store.SrcBaseline
+	m.mu.Unlock()
+	return checked && baseline && last.mtime < ms(olderThan) && w.watchDir(filepath.Dir(path))
 }
 
 func (w *mirrorWatch) watchDir(dir string) bool {
@@ -135,6 +148,8 @@ func (w *mirrorWatch) changed(m *mirrorState, now time.Time, wd int, mask uint32
 		path := filepath.Join(dir, string(bytes.TrimRight(name, "\x00")))
 		if f := m.files[path]; f != nil {
 			m.moveMirrorDeadlineLocked(f, now)
+		} else if m.piDiscovery != nil && m.known[path] == store.SrcBaseline {
+			m.piDiscovery.checkSoon(path)
 		}
 	}
 }

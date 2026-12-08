@@ -371,3 +371,126 @@ F5 使用原有 Teams 消息和卡片渲染路径。冷聊天仅编辑或删除�
 运行时可在后续活动或显式读取时看到该变化。
 移植自 cxp 的扫描故障测试保留故障期间的提示和时限断言，将恢复后的冷轮询
 次数断言从 4–9 次改为至多一个已有的兜底读取。
+
+## F6 空闲与追加预算
+
+### 冻结 cxp 对照
+
+对照使用 `codex-helper origin/main` 的 `91d1f01125cd5`，源码由
+`git show origin/main:<path>` 导出。使用同一 Linux 进程树测量器和每窗口
+600 秒的 100 ms 采样。对应负载是 100,000 个会话、10,000 个已绑定工作聊天，
+追加另加 20 个 500 MB 文件，其中 5 个每秒各增加约 4 KiB。cxp 使用原生
+Codex rollout 和假 Codex，pih 使用原生 Pi JSONL 和容器内 Pi 1.8.0。
+两者均连接回环 fake Graph。夹具使用已修复的聊天标题。先前试跑的裸标签
+触发了旧版标题修复。
+
+| cxp 窗口 | 平均 CPU | 1 秒峰值 | Graph 请求/分钟 | 工作聊天消息/成员读取每分钟 |
+| --- | --- | --- | --- | --- |
+| 空闲 | 6.375% | 59.91% | 239.90 | 108.20 / 108.70 |
+| L-BIG 追加 | 8.333% | 56.80% | 505.10 | 186.70 / 80.80 |
+
+cxp 的 hot、warm、cool、cold 周期分别为 2、5、10、30 秒，切换年龄为
+2 分钟、15 分钟、4 小时。账号扫描和控制聊天读取各为 5 秒。cxp 仍对冷聊天
+做直接安全读取，并消耗账号读令牌。对照的空闲窗口实际完成 117 次账号扫描、
+113 次控制聊天读取。追加窗口成功 POST 2,148 次。
+
+### 调度和分配剖析
+
+pih 保留账号扫描和控制聊天的 5 秒周期。Linux 本地受监听的静止镜像源
+在 10 分钟周期内错开安全检查。启动时，已知冷基线每轮最多复查 64 个。
+受监听目录的本地改动优先复查，未监听目录继续按原有频率检查。停机期间
+改动的旧基线按这批队列追查。90,000 个待复查的旧基线按每 2 秒 64 个计算，
+约需 47 分钟，活跃事件优先。新文件和已经绑定的源仍走各自的发现和跟踪路径。
+
+镜像一次启动最多 64 次 stat，在 4 ms 工作片后让出，单次最多读取一个
+256 KiB 批次。已开始的操作完成后再让出，剩余工作在生产配置下至少等 125 ms。
+活动索引的聊天读取每片启动一个，默认间隔 250 ms。发送等待写令牌时复用
+已有截止时间。通知队列为空时只执行一次存在性查询。容量重试只遍历有
+截止时间的会话。快照在状态提交后刷新业务查询，每个 tick 仍检查限流到期
+和 Graph 读写进度。第二轮空闲验证中，Teams 快照累计 CPU 从 183.540 ms
+降到 39.742 ms。该轮尚未加入冷基线分批。
+
+在含启动的 60 秒追加诊断中，以 `go tool pprof -top -alloc_space` 聚焦
+`Adapter.walk`。各行是累计归因，调用栈会重叠。处理也包括正常 Graph 解码。
+
+| 累计分配 | F6 开始前 | 启用收件复用后 |
+| --- | --- | --- |
+| `Adapter.walk` | 107.28 MiB | 31.87 MiB |
+| `Adapter.convert` | 97.44 MiB | 12.55 MiB |
+| `regexp.ReplaceAllString` | 60.23 MiB | 9.54 MiB |
+| `channel.TextHash` | 24.15 MiB | 2.52 MiB |
+| `encoding/json.Unmarshal` | 6.52 MiB | 6.03 MiB |
+
+重叠窗口中的消息用完整 JSON、聊天和 owner 判断能否复用，结果切片按需复制。
+缓存限制为 1,024 项和 4 MiB 的键数据，单项至多 32 KiB。同一时间戳的编辑
+仍会重新解析。无匹配时跳过正则替换，单行跳过拆分。对比同一 4 KiB 输入的
+`-benchmem` 结果，直接转换从 70,196 ns/op、102,202 B/op、42 allocs/op 降为
+50,692 ns/op、57,596 B/op、28 allocs/op。缓存命中为 94 ns/op、0 B/op、
+0 allocs/op。`PlainTextFromTeamsHTML` 从 17,087 ns/op、63,834 B/op、
+20 allocs/op 降到 5,015 ns/op、19,861 B/op、6 allocs/op。启动预分配镜像
+索引，冷基线索引用四个整数保存原有字段。SQLite 语句准备仍占用 CPU。
+
+早期完整追加诊断同时记录 `/proc` 的主进程和子进程 CPU 计数及 Go GC。
+两个 11% 峰值均在主进程，峰值窗口内聊天读取 tick 共用 20–25 ms CPU，
+并与标记 GC 重叠。诊断覆盖 Node 子进程，启动附近另有一次约 7% 子进程 CPU。
+
+### 完整 CPU 窗口
+
+两个窗口各采样 600 秒和 6,001 点。生产计时、夹具、测量器与 F5 相同。
+F6 沿用 F5 的验收门槛。逐 tick CPU 使用线程时钟，墙钟另列。
+
+| 指标 | 门槛 | F5 空闲 | F6 空闲 | F5 追加 | F6 追加 |
+| --- | --- | --- | --- | --- | --- |
+| 平均 CPU | 空闲 ≤0.2% | 0.222% | 0.187% | 4.063% | 2.238% |
+| 1 秒峰值 CPU | ≤10% | 9.00% | 6.00% | 16.00% | 10.00% |
+| 逐 tick 峰值 CPU | ≤20 ms | 3.864 ms | 8.834 ms | 13.549 ms | 14.181 ms |
+| 逐 tick 峰值墙钟 | 诊断记录 | 7.202 ms | 18.929 ms | 515.121 ms | 34.068 ms |
+| Graph 请求/分钟 | 沿用配额 | 24.20 | 24.20 | 353.10 | 346.80 |
+
+F6 空闲完成 120 次账号扫描、120 次控制聊天读取和 2 次控制聊天成员核对。
+逐工作聊天消息读取和成员核对均为 0。追加完成 600 轮，5 个源的游标均推进，
+成功 POST 2,114 次。首次追加的逐 tick CPU 与墙钟峰值都在镜像循环。
+相同源码复跑追加窗口，6,001 个采样点，平均 CPU 2.103%，1 秒峰值
+9.99849%，逐 tick CPU 最大 8.099 ms，墙钟最大 28.245 ms。600 轮中
+成功 POST 2,114 次，5 个源的游标均推进，Graph 请求仍为 346.80 次/分钟。
+
+最终调度前，完整空闲窗口测到 0.180%，同阶段追加峰值为 13.989%。
+更早的冷基线和通知队列版本的追加峰值为 10.996%。这些中间结果未用于验收。
+
+### 其他 F5 用例
+
+| 用例 | F6 复测 |
+| --- | --- |
+| B-IO-1，空闲 10 分钟 strace | 通过。业务库 0 次、0 B，lease 60 次、61,440 B，快照 49 次、32,941 B，其他 0 次、0 B |
+| B-IO-2，只读与同值保存 | 通过。存储组件各 128 次，修改系统调用 0 次 |
+| B-LAT-1 / B-LAT-2 | 通过。TUI 首帧冷 15.609 ms，热最大 6.464 ms，4,096 次按键 P95 1.039 ms |
+| B-REC-1，历史重建 | 通过。缺失、损坏索引首屏 392.468 / 435.442 ms，完整索引 24.403 / 30.936 s。64 KiB 限额下两次首屏 788 / 501 µs，未重扫，源哈希一致 |
+| B-DISK-1 | 通过。两次实际 tmpfs 短写，恢复后重开并核对父链 |
+| B-ORD-1 | 通过。按序提交 3 条，跨重启 3 次 POST，其中一次结果未知 |
+| B-THR-1，L-GRAPH 10× | 通过。14m18.001s，等价 2h23m0.007s，门槛 2h26m46.5s。成功 28,419 次，尝试 28,475 次，outbox 排空 |
+| M08 超大行 | 通过。正常和超长各读取 67,183,762 B 和 67,183,761 B，换行后分别投递一次 |
+| Teams 格式 | 冻结 golden 和 parity 通过。方括号 200 KB / 2 MB 为 14.66 / 146.83 ms，链接为 17.92 / 170.20 ms |
+| 真实 Pi 容器集成 | 通过。崩溃恢复 4.65 s，本地无 Teams 0.79 s |
+
+首次并行 L-GRAPH 用时 14m48.251s，超过 14m40.650s 门槛。发送器
+使用写令牌截止时间后的复跑分别用时 14m37.751s 和 14m25.501s。
+最终调度的复跑如表所示，配额、429 计划、计数及门槛沿用 F5。
+
+默认包并发的 race 验证与 L-GRAPH 重叠时，源码包通过，已有 TUI 冷首帧
+测到 130.131 ms，超过 100 ms 门槛。按下列命令串行运行包时，测试全部通过，
+TUI 数据如表。L-GRAPH 完成后单独运行性能包的默认并发 race 测试也通过。
+
+检查与复测命令如下。daemon CPU、strace、L-GRAPH 和真实 Pi 集成使用
+无网络的一次性容器，使用 README 中的本地工具和环境变量。
+
+```sh
+./scripts/check.sh
+go test -race -count=1 -p=1 -parallel=8 -v ./internal/core/engine/... ./internal/channel/teams/... ./internal/app/... ./e2e/perf/...
+go test -race -count=1 ./e2e/perf/...
+go test -v -count=1 -timeout=40m -run '^TestDaemonCPU$' ./e2e/perf
+go test -v -count=1 -timeout=20m -run '^TestGraphDrain$' ./e2e/perf
+go test -v -count=1 -run '^Test(DiskFullWriteBarrier|StoreReadOnlyAndSameValue|ChunkedSessionLine|DeliveryOrder)$' ./e2e/perf
+go test -v -count=1 -timeout=4m -tags pih_daemon_integration -run '^TestDaemon(RealPiCrashRecovery|LocalWithoutTeams)$' ./internal/app
+go test -run '^$' -bench 'Benchmark(ReceiveOverlapConversion|PlainTextFromTeamsHTML)$' -benchmem ./internal/channel/teams/...
+go test -run '^$' -bench '^BenchmarkTeamsLongLine$' -benchmem ./e2e/perf
+```

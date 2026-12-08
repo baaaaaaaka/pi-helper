@@ -418,7 +418,7 @@ func (e *Engine) finishDelegation(ctx context.Context, cs *convState, tr store.T
 		e.count(func(s *engineStats) { s.completed++ })
 	}
 	e.mu.Lock()
-	cs.capWake = time.Time{}
+	e.setCapWakeLocked(cs, time.Time{})
 	e.mu.Unlock()
 }
 

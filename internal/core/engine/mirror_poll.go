@@ -12,9 +12,9 @@ import (
 
 const (
 	mirrorTickStats  = 64
-	mirrorSliceDelay = 20 * time.Millisecond
+	mirrorSliceDelay = 125 * time.Millisecond
 	mirrorTickWork   = 4 * time.Millisecond
-	mirrorWatchSweep = 5 * time.Minute
+	mirrorWatchSweep = 10 * time.Minute
 )
 
 // Each registered source has one deadline. Only files with new work or

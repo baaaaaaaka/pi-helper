@@ -99,14 +99,31 @@ func (e *Engine) notifyLoop(ctx context.Context) {
 		scopes := e.notifyDirty
 		e.notifyDirty = nil
 		e.notifyMu.Unlock()
-		if len(scopes) == 0 {
-			continue
-		}
-		card := e.cfg.Notifier != nil && e.cfg.Notifier.Available()
-		for _, scope := range scopes {
-			e.pumpNotifyAvailable(ctx, scope, card)
-		}
+		e.notifyBatch(ctx, scopes)
 		e.tickEnd("notifier", &started)
+	}
+}
+
+func (e *Engine) notifyBatch(ctx context.Context, scopes []store.NotificationScope) {
+	if len(scopes) == 0 {
+		return
+	}
+	var pending bool
+	err := e.st.Read(func(tx *store.Tx) error {
+		var err error
+		pending, err = tx.HasNotifications()
+		return err
+	})
+	if err != nil {
+		e.logf("check pending notifications: %v", err)
+		return
+	}
+	if !pending {
+		return
+	}
+	card := e.cfg.Notifier != nil && e.cfg.Notifier.Available()
+	for _, scope := range scopes {
+		e.pumpNotifyAvailable(ctx, scope, card)
 	}
 }
 
