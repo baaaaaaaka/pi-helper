@@ -1,23 +1,21 @@
 package perf
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/baaaaaaaka/pi-helper/e2e/fakegraph"
+	"github.com/baaaaaaaka/pi-helper/e2e/fakemodel"
 	"github.com/baaaaaaaka/pi-helper/e2e/harness"
-	"github.com/baaaaaaaka/pi-helper/internal/cli"
 )
 
 const (
@@ -28,9 +26,6 @@ const (
 
 func TestDaemonCPU(t *testing.T) {
 	longTest(t)
-	if !hasDaemonCommand(t) {
-		t.Skip("M24 daemon run is absent on this revision")
-	}
 	if os.Getenv("PIH_PERF_CONTAINER") != "1" {
 		t.Skip("run in a disposable offline container with PIH_PERF_CONTAINER=1")
 	}
@@ -44,55 +39,33 @@ func TestDaemonCPU(t *testing.T) {
 	compile(t, pih, "build", "-o", pih, "./cmd/pih")
 	compile(t, measure, "build", "-o", measure, "./tools/bench/measure")
 	bench := buildBench(t)
-	for _, load := range []string{"idle", "append"} {
+	for _, load := range []string{"idle", "append", "io"} {
 		t.Run(load, func(t *testing.T) {
 			graph := fakegraph.New(fakegraph.Options{})
 			t.Cleanup(graph.Close)
+			model := fakemodel.New()
+			t.Cleanup(model.Close)
 			env := harness.NewEnv(t, graph)
-			index := generate(t, bench, "L-INDEX")
-			big := installDaemonFixtures(t, env, bench, index, load)
+			fixture := prepareDaemonFixture(t, env, graph, model, bench, load)
 			sut := startDaemon(t, graph, env, pih)
-			watchDaemon(t, measure, sut.PID(), bench, big)
+			verifyDaemonPi(t, sut, env, model)
+			if load == "io" {
+				traceDaemon(t, sut.PID(), fixture.anchor, env)
+				return
+			}
+			from := time.Now()
+			samplerErr := watchDaemon(t, measure, sut.PID(), bench, fixture.big)
+			end := time.Now()
+			check(t, sut.Stop(t.Context()))
+			if fixture.big != "" {
+				verifyAppendProgress(t, fixture.anchor)
+			}
+			ticks, err := daemonTicks(sut.Output(), from, end)
+			check(t, err)
+			t.Logf("daemon loop ticks: %s", ticks)
+			check(t, errors.Join(samplerErr, ticks.budgetError()))
 		})
 	}
-}
-
-func hasDaemonCommand(t *testing.T) bool {
-	t.Helper()
-	for _, check := range []struct {
-		args    []string
-		command string
-	}{
-		{[]string{"--help"}, "daemon"},
-		{[]string{"daemon", "--help"}, "run"},
-	} {
-		var help bytes.Buffer
-		code := cli.Execute(t.Context(), check.args, bytes.NewReader(nil), &help, io.Discard)
-		item := regexp.MustCompile("(?m)^  " + check.command + "[ \\t]")
-		if code != 0 || !item.Match(help.Bytes()) {
-			return false
-		}
-	}
-	return true
-}
-
-func installDaemonFixtures(t *testing.T, env *harness.Env, bench, index, load string) string {
-	t.Helper()
-	check(t, os.Remove(env.SessionsDir))
-	indexSessions := filepath.Join(index, "sessions")
-	if load == "idle" {
-		check(t, os.Symlink(indexSessions, env.SessionsDir))
-		return ""
-	}
-	big := generate(t, bench, "L-BIG")
-	bigSessions := filepath.Join(big, "sessions")
-	dirs, err := os.ReadDir(indexSessions)
-	check(t, err)
-	for _, dir := range dirs {
-		check(t, os.Rename(filepath.Join(indexSessions, dir.Name()), filepath.Join(bigSessions, dir.Name())))
-	}
-	check(t, os.Symlink(bigSessions, env.SessionsDir))
-	return big
 }
 
 func startDaemon(t *testing.T, graph *fakegraph.Server, env *harness.Env, binary string) *harness.ProcessSUT {
@@ -105,9 +78,19 @@ func startDaemon(t *testing.T, graph *fakegraph.Server, env *harness.Env, binary
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), harness.StopWithin)
 		defer cancel()
-		check(t, sut.Stop(ctx))
+		if err := sut.Stop(ctx); err != nil {
+			t.Errorf("daemon shutdown: %v\n%s", err, sut.Output())
+		}
 	})
-	// A read from the daemon confirms it reached the running Teams loop.
+	waitDaemonReady(t, sut, func() bool {
+		return strings.Contains(sut.Output(), "pih-perf-tick mirror ") &&
+			len(graph.Requests(fakegraph.RequestFilter{ChatID: perfControl, Method: "GET", Instance: sut.Instance(), OnlyOK: true})) > 0
+	})
+	return sut
+}
+
+func waitDaemonReady(t *testing.T, sut *harness.ProcessSUT, done func() bool) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), daemonStartupLimit)
 	defer cancel()
 	tick := time.NewTicker(engineProbeInterval)
@@ -116,8 +99,8 @@ func startDaemon(t *testing.T, graph *fakegraph.Server, env *harness.Env, binary
 		if !sut.Running() {
 			t.Fatalf("daemon exited: %v\n%s", sut.ExitErr(), sut.Output())
 		}
-		if len(graph.Requests(fakegraph.RequestFilter{Method: "GET", Instance: sut.Instance(), OnlyOK: true})) > 0 {
-			return sut
+		if done() {
+			return
 		}
 		select {
 		case <-ctx.Done():
@@ -126,49 +109,61 @@ func startDaemon(t *testing.T, graph *fakegraph.Server, env *harness.Env, binary
 		}
 	}
 	t.Fatalf("daemon was not ready: %s", sut.Output())
-	return nil
 }
 
 const engineProbeInterval = 250 * time.Millisecond
 
-func watchDaemon(t *testing.T, measure string, pid int, bench, big string) {
+func watchDaemon(t *testing.T, measure string, pid int, bench, big string) error {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	args := []string{"-pid", strconv.Itoa(pid), "-duration", daemonWindow.String()}
+	window := measurementWindow()
+	args := []string{"-pid", strconv.Itoa(pid), "-duration", window.String()}
 	if big == "" {
-		run(t, exec.CommandContext(ctx, measure, append(args, "-budget", "idle")...))
-		return
+		if window == daemonWindow {
+			args = append(args, "-budget", "idle")
+		}
+		out, err := exec.CommandContext(ctx, measure, args...).CombinedOutput()
+		t.Logf("B-CPU-1/2 idle: %s", out)
+		return err
 	}
-	done := make(chan error, 1)
-	go func() { done <- appendBig(ctx, bench, big) }()
+	type appendResult struct {
+		rounds int
+		err    error
+	}
+	done := make(chan appendResult, 1)
+	go func() {
+		rounds, err := appendBig(ctx, bench, big, window)
+		done <- appendResult{rounds, err}
+	}()
 	stdout, measureErr := exec.CommandContext(ctx, measure, args...).CombinedOutput()
 	cancel()
-	appendErr := <-done
-	t.Logf("B-CPU-5 append: %s", stdout)
-	check(t, errors.Join(appendErr, measureErr, checkAppendPeak(stdout)))
+	result := <-done
+	t.Logf("B-CPU-5 append (%d rounds): %s", result.rounds, stdout)
+	return errors.Join(result.err, measureErr, checkAppendPeak(stdout))
 }
 
-func appendBig(ctx context.Context, bench, big string) error {
+func appendBig(ctx context.Context, bench, big string, window time.Duration) (int, error) {
 	tick := time.NewTicker(appendInterval)
 	defer tick.Stop()
 	rounds := 0
-	for round := 1; round <= int(daemonWindow/appendInterval)+1; round++ {
+	expected := int(window / appendInterval)
+	for round := 1; round <= expected+1; round++ {
 		select {
 		case <-ctx.Done():
-			if rounds == 0 {
-				return fmt.Errorf("no append round completed")
+			if rounds < expected-1 {
+				return rounds, fmt.Errorf("completed %d append rounds, want at least %d", rounds, expected-1)
 			}
-			return nil
+			return rounds, nil
 		case <-tick.C:
 		}
 		// Let an in-progress round finish all five files on shutdown.
 		if out, err := exec.Command(bench, "append-big", "-out", big, "-round", strconv.Itoa(round)).CombinedOutput(); err != nil {
-			return fmt.Errorf("append round %d: %w: %s", round, err, out)
+			return rounds, fmt.Errorf("append round %d: %w: %s", round, err, out)
 		}
 		rounds++
 	}
-	return nil
+	return rounds, nil
 }
 
 func checkAppendPeak(output []byte) error {

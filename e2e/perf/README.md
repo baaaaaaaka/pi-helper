@@ -1,33 +1,45 @@
-# M26 性能与资源验收
+# M26 / M26b 性能验收
 
-本包从仓库源码构建 M21 fixture 生成器和 Linux 测量工具。测试使用独立目录、回环 fake Graph、
-伪终端和一次性挂载命名空间。真实 daemon 探测需要离线的一次性 Docker 或 Podman 容器。
-结果、测量边界和分析见 [REPORT.md](REPORT.md)。
+本包用 M21 fixture 和 Linux 进程树采样器验证性能预算。结果见 [REPORT.md](REPORT.md)。
 
-## 运行
+## 接口
 
-在仓库根目录运行。TMPDIR 可指向可写的独立目录。L-INDEX 需要约 1 GiB，L-GRAPH 约 600 MB，
-L-BIG 约 10 GB。Go 依赖必须已在本地缓存中。
+在仓库根目录执行。使用本地 Go 模块缓存和可写的专用 `TMPDIR`。
 
 ```sh
-GOPROXY=off GOTOOLCHAIN=local go test -race -short -count=1 ./e2e/perf/...
-GOPROXY=off GOTOOLCHAIN=local go test -race -v -count=1 -timeout=20m ./e2e/perf/...
-GOPROXY=off GOTOOLCHAIN=local go test -run '^$' -bench '^BenchmarkTeamsLongLine$' -benchmem ./e2e/perf
+export GOPROXY=off GOTOOLCHAIN=local
+go test -race -short -count=1 ./e2e/perf/...
+go test -race -count=1 ./e2e/perf/...
+go test -run '^$' -bench '^BenchmarkTeamsLongLine$' -benchmem ./e2e/perf
+go test -run '^$' -bench '^BenchmarkReadDispatchAtScale$' -benchmem ./internal/core/engine
+go test -run '^$' -bench '^(BenchmarkHotSenderQueue|BenchmarkSendableLargeHeads)$' -benchmem ./internal/core/store
 ```
 
-- 历史性能测量使用无竞态插桩的子进程。历史与 TUI 模块本身另跑竞态测试。
-- 历史组件需要 Python 3、PTY 和 xterm-256color 的 terminfo。存储层调用追踪需要 strace。
-- 提供 PIH_PERF_NODE 为支持直接运行 TypeScript 的 Node 22 路径，启用内核 ENOSPC 测试。
-  运行环境须支持非特权用户命名空间内的 tmpfs。
-- PIH_PERF_GRAPH_DRAIN=smoke 发送前 5 个输入。PIH_PERF_GRAPH_DRAIN=full
-  发送全部 10,000 个输入，请专门运行并设置 `-timeout=3h`。超时会报告剩余 outbox。
-- 有 M24 daemon 入口后，在一次性离线容器内设置 PIH_PERF_CONTAINER=1，
-  用 `-run '^TestDaemonCPU$' -timeout=30m` 测量 10 分钟空闲和 10 分钟追加。
-  该入口目前只装载会话文件。完整 L-INDEX 的 chat 绑定需要 M24 的状态导入接缝。
+- 在一次性离线容器内设置 `PIH_PERF_CONTAINER=1`。PATH 包含本地 Node 22，并用
+  `PIH_PI_ENTRY` 和 `PIH_HOST_ENTRY` 指定 Pi 入口及 pih-host 的 `src/main.ts`。
+- 执行 `go test -v -count=1 -timeout=15m -run '^TestDaemonCPU$/^idle$' ./e2e/perf`。
+  `^append$` 和 `^io$` 分别选择追加和写入计数。一起运行三项需 `-timeout=40m`。
+- CPU 测量器需要读取 daemon 进程树的 `/proc/<pid>/io`。
+  `io` 需要 strace 和容器内附加到测试 daemon 的 ptrace 权限，单独运行。
+- `PIH_PERF_PROFILE_DIR` 用已有可写目录开始 60 秒诊断。daemon 在测试接缝开启时写 CPU profile。
+  正式采样不设该变量。L-INDEX 需约 1 GiB，L-BIG 另需 10 GB。
+- `PIH_PERF_GRAPH_DRAIN=full` 使用原始配额运行完整发送验收，设置 `-timeout=3h`。
+  `smoke` 运行前 5 项。`scaled` 配合
+  `PIH_TEST_ONLY_SEAM='endpoint=http://127.0.0.1:1;timing=fast:100ms'` 以 10× 速度执行，
+  设置 `-timeout=20m`。endpoint 字段由解析器验证，实际端点由 fake Graph 提供。
+- L-GRAPH fixture 需约 600 MB，发送数据库另占磁盘空间。
+- 历史组件需要 Python 3、PTY 和 xterm-256color terminfo。历史性能测量的子进程无竞态插桩。
+  存储组件的写入追踪需要 strace。
+- `PIH_PERF_NODE` 指定可运行 TypeScript 的 Node 22，以启用 ENOSPC 测试。
+  运行环境需支持非特权用户命名空间内的 tmpfs。
 
-## 断言
+## 不变量
 
-- L-LINE 每轮只读取新增字节和有上限的校验数据。换行前 cursor 保持原值，换行后只交付一次。
-- 缓存重建保留原始会话文件。缩减到 64 KiB 后连续启动两次，缓存预算和目录发现次数均受检查。
-- B-ORD-1 分别验证本地序号、POST 尝试次序和未知结果跨重启的尝试次数。
-- L-GRAPH 的门槛来自同种子的 M21 配额计划。短测跳过大规模 fixture 和环境相关测量。
+- 每次启动用独立 HOME、回环 fake Graph 和 fake 模型。只有兼容性探针向真实 Pi 提交提示词。
+- 测量开始时预置的 work chat、已读位置和镜像 checkpoint 已经存在。
+  L-BIG 的 20 个文件另有绑定，其中 5 个文件每秒各追加一项。
+- 空闲及追加各使用 10 分钟和 100 ms 的进程树采样。逐 loop 数据记录墙钟耗时。
+  写入追踪按实际 fd 路径和返回字节归因，业务库、lease、状态快照分别计数。
+- L-GRAPH 以同种子 M21 配额计划为门槛，核对成功数、尝试数及剩余 outbox。
+- 只读及同值保存验证零修改调用。长行只按新增字节读取，换行后才推进 cursor。
+  冷历史重建保留原始会话，B-ORD-1 核对本地顺序、POST 顺序及未知结果跨重启。

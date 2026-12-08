@@ -2,7 +2,6 @@ package perf
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -19,6 +18,7 @@ import (
 
 type graphLimiter struct {
 	plan                graphPlan
+	second              time.Duration
 	inner               http.RoundTripper
 	mu                  sync.Mutex
 	nextRead, nextWrite time.Time
@@ -26,10 +26,10 @@ type graphLimiter struct {
 	attempts, success   atomic.Int64
 }
 
-func newGraphLimiter(plan graphPlan) *graphLimiter {
+func newGraphLimiter(plan graphPlan, scale int) *graphLimiter {
 	direct := http.DefaultTransport.(*http.Transport).Clone()
 	direct.Proxy = nil
-	return &graphLimiter{plan: plan, inner: direct, nextChat: make(map[string]time.Time)}
+	return &graphLimiter{plan: plan, second: time.Second / time.Duration(scale), inner: direct, nextChat: make(map[string]time.Time)}
 }
 
 func (l *graphLimiter) reserve(method, chat string, now time.Time) time.Time {
@@ -37,16 +37,16 @@ func (l *graphLimiter) reserve(method, chat string, now time.Time) time.Time {
 	defer l.mu.Unlock()
 	if method == http.MethodGet {
 		at := maxTime(now, l.nextRead)
-		l.nextRead = at.Add(time.Second / time.Duration(l.plan.AccountReadsPerSecond))
+		l.nextRead = at.Add(l.second / time.Duration(l.plan.AccountReadsPerSecond))
 		return at
 	}
 
 	at := maxTime(now, l.nextWrite)
 	if chat != "" {
 		at = maxTime(at, l.nextChat[chat])
-		l.nextChat[chat] = at.Add(time.Second / time.Duration(l.plan.ChatWritesPerSecond))
+		l.nextChat[chat] = at.Add(l.second / time.Duration(l.plan.ChatWritesPerSecond))
 	}
-	l.nextWrite = at.Add(time.Second / time.Duration(l.plan.AccountWritesPerSecond))
+	l.nextWrite = at.Add(l.second / time.Duration(l.plan.AccountWritesPerSecond))
 	return at
 }
 
@@ -71,7 +71,9 @@ func (l *graphLimiter) RoundTrip(req *http.Request) (*http.Response, error) {
 	if fixture {
 		if attempt := l.attempts.Add(1); attempt%graphFaultEvery == 0 {
 			index := (attempt/graphFaultEvery - 1) % int64(len(l.plan.Faults))
-			return limitResponse(l.plan.Faults[index]), nil
+			fault := l.plan.Faults[index]
+			fault.RetryAfterSeconds = int(time.Duration(fault.RetryAfterSeconds) * l.second / time.Second)
+			return limitResponse(fault), nil
 		}
 	}
 	resp, err := l.inner.RoundTrip(req)
@@ -91,31 +93,54 @@ func limitResponse(fault graphFault) *http.Response {
 	}
 }
 
+const maxDrainOverrun = 20 * time.Minute
+
 func drainGraph(t *testing.T, st *store.Store, adapter channel.Channel, limiter *graphLimiter, expected int, budget time.Duration) time.Duration {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), budget)
+	// Continue after a missed threshold to measure the actual drain time.
+	scale := time.Second / limiter.second
+	limit := budget + maxDrainOverrun/scale
+	ctx, cancel := context.WithTimeout(t.Context(), limit)
 	defer cancel()
 	start := time.Now()
-	_, stop := startSender(t, ctx, st, adapter, engine.ProductionTiming())
+	cfg := engine.Config{Store: st, Channel: adapter, Agent: noTurnAgent{}, Timing: graphTiming(scale),
+		ReadRate: 8 * float64(scale), WriteRate: engine.DefaultWriteRate * float64(scale)}
+	_, stop := startSenderConfig(t, ctx, cfg)
 	ticker := time.NewTicker(engineProbeInterval)
 	defer ticker.Stop()
-	for range budget/engineProbeInterval + 1 {
-		counts, err := st.OutboxCounts()
-		check(t, err)
-		if limiter.success.Load() == int64(expected) && counts[store.OutQueued]+counts[store.OutSending]+counts[store.OutUnknown] == 0 {
-			elapsed := time.Since(start)
-			stop()
-			if elapsed > budget {
-				t.Errorf("B-THR-1 elapsed %s, limit %s", elapsed, budget)
+	for range limit/engineProbeInterval + 1 {
+		if limiter.success.Load() == int64(expected) {
+			counts, err := st.OutboxCounts()
+			check(t, err)
+			if counts[store.OutQueued]+counts[store.OutSending]+counts[store.OutUnknown] == 0 {
+				elapsed := time.Since(start)
+				stop()
+				if elapsed > budget {
+					t.Errorf("B-THR-1 elapsed %s, limit %s", elapsed, budget)
+				}
+				return elapsed
 			}
-			return elapsed
 		}
 		select {
 		case <-ctx.Done():
-			t.Fatal(fmt.Errorf("B-THR-1 sent %d/%d in %s (limit %s), remaining %v", limiter.success.Load(), expected, time.Since(start), budget, counts))
+			counts, err := st.OutboxCounts()
+			check(t, err)
+			t.Fatalf("B-THR-1 sent %d/%d in %s (budget %s), outbox %v", limiter.success.Load(), expected, time.Since(start), budget, counts)
 		case <-ticker.C:
 		}
 	}
 	t.Fatalf("B-THR-1 timed out with %d/%d writes", limiter.success.Load(), expected)
 	return 0
+}
+
+func graphTiming(scale time.Duration) engine.Timing {
+	timing := engine.ProductionTiming()
+	for _, interval := range []*time.Duration{
+		&timing.Tick, &timing.Hot, &timing.Warm, &timing.Cool, &timing.Cold, &timing.Control,
+		&timing.Heartbeat, &timing.Maintenance, &timing.ChatRate, &timing.ResolveDelay,
+		&timing.ResolveAbsent, &timing.ThrottleFloor, &timing.PaceIncrease, &timing.MaxBackoff,
+	} {
+		*interval /= scale
+	}
+	return timing
 }

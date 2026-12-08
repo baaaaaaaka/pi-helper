@@ -43,7 +43,10 @@ func (e *Engine) registryLoop(ctx context.Context) {
 	t := time.NewTimer(0)
 	defer t.Stop()
 	published := false
+	var started time.Time
 	for {
+		e.tickEnd("registry", started)
+		started = time.Time{}
 		select {
 		case <-ctx.Done():
 			if published {
@@ -62,6 +65,7 @@ func (e *Engine) registryLoop(ctx context.Context) {
 			if backoff > 0 {
 				continue
 			}
+			started = e.tickStart()
 			if !t.Stop() {
 				select {
 				case <-t.C:
