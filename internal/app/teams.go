@@ -82,14 +82,7 @@ func (r teamsRuntime) run(ctx context.Context) error {
 		return err
 	}
 	leaseCfg := lease.Config{Anchor: r.cfg.Anchor, Self: r.self, Timing: leaseTiming(r.seam), Wait: true, Clock: r.now,
-		Report: func(s lease.Standby) {
-			mode := Standby
-			if s.Reason == lease.ReasonDisabled {
-				mode = Stopped
-			}
-			r.observe(mode, s.Gen)
-			r.log.event("Teams lease: " + string(s.Reason))
-		}}
+		Report: r.reportStandby}
 	for ctx.Err() == nil {
 		holder, err := lease.Acquire(ctx, leaseCfg)
 		if err != nil {
@@ -106,6 +99,21 @@ func (r teamsRuntime) run(ctx context.Context) error {
 		r.observe(Standby, 0)
 	}
 	return ctx.Err()
+}
+
+func (r teamsRuntime) reportStandby(s lease.Standby) {
+	mode := Standby
+	if s.Reason == lease.ReasonDisabled {
+		mode = Stopped
+		rec, found, err := store.ReadStop(filepath.Dir(r.cfg.Anchor))
+		if err != nil {
+			r.log.failure("Teams stop record")
+		} else if found && rec.Source == store.StopBySuperseded {
+			r.log.event(rec.Reason())
+		}
+	}
+	r.observe(mode, s.Gen)
+	r.log.event("Teams lease: " + string(s.Reason))
 }
 
 func lostOwnership(err error) bool {

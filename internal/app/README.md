@@ -25,13 +25,20 @@ local daemon. `pih history open <session-id>` uses the same entry point.
 - The local stack stays active without Teams credentials or ownership. Only
   the Teams lease holder opens the business store, runs the engine, and
   drains CLI requests. Graph mutations check the lease fence before sending.
+  Engine shutdown saves and stops idle Teams hosts before releasing ownership,
+  so the next owner can open those sessions.
 - The first owner prepares and opens the database before publishing its
   generation. A missing database for a published generation is an error.
 - The owner applies CLI Workflow changes before startup delivery and on the
   mailbox tick. It validates the private URL file outside the store
   transaction. Workflow delivery uses the fenced Teams HTTP client.
 - Teams-launched Pi reads the selected PATH policy when a host starts. Local
-  terminal opens use the daemon environment.
+  terminal opens use the daemon environment. Managed hosts that can accept
+  Teams turns get `PIH_TEAMS_CHILD` and `PIH_TEAMS_PARENT_PID`. The CLI entry
+  comes from the launcher's `PIH_CLI_PATH` or the daemon executable. The host
+  receives that path and its directory through `PIH_CLI_PATH` and `PIH_CLI_DIR`.
+- A failed terminal start checks the session write lease and gives an SSH
+  hint when a remote host holds it.
 - Snapshot timestamps advance only when changed content is published.
   Writes are at least ten seconds apart.
 - On Unix, send `SIGUSR1` to the daemon to write a goroutine dump to
