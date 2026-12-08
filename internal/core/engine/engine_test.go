@@ -188,6 +188,8 @@ type rig struct {
 	// the rest run in the network-filesystem mode (one connection), so a
 	// store read inside a transaction hangs here as it would on NFS.
 	shared bool
+
+	waitDone <-chan struct{} // virtual deadline for synctest rigs
 }
 
 type lockedWriter struct {
@@ -211,7 +213,14 @@ func newSharedRig(t *testing.T, tweak ...func(*Config)) *rig {
 }
 
 func newRigWith(t *testing.T, shared bool, tweak ...func(*Config)) *rig {
-	r := &rig{shared: shared, t: t, ch: channeltest.New(), ag: newAgent(), path: filepath.Join(t.TempDir(), "core.db"), log: &strings.Builder{}, logMu: &sync.Mutex{}}
+	r := newUnstartedRig(t, tweak...)
+	r.shared = shared
+	r.start()
+	return r
+}
+
+func newUnstartedRig(t *testing.T, tweak ...func(*Config)) *rig {
+	r := &rig{t: t, ch: channeltest.New(), ag: newAgent(), path: filepath.Join(t.TempDir(), "core.db"), log: &strings.Builder{}, logMu: &sync.Mutex{}}
 	r.tweak = func(c *Config) {
 		for _, f := range tweak {
 			f(c)
@@ -251,7 +260,6 @@ func newRigWith(t *testing.T, shared bool, tweak ...func(*Config)) *rig {
 			r.logMu.Unlock()
 		}
 	})
-	r.start()
 	return r
 }
 
@@ -273,6 +281,10 @@ func parallelRig(t *testing.T) {
 
 func (r *rig) start() {
 	parallelRig(r.t)
+	r.openAndRun()
+}
+
+func (r *rig) openAndRun() {
 	st, err := store.OpenWith(r.path, store.Options{Exclusive: !r.shared})
 	if err != nil {
 		r.t.Fatal(err)

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/baaaaaaaka/pi-helper/internal/channel/channeltest"
@@ -17,7 +18,11 @@ func TestShutdownRecordFailureResumesWork(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("requires directory permissions to deny creation")
 	}
-	r := newRig(t)
+	synctest.Test(t, testShutdownRecordFailureResumesWork)
+}
+
+func testShutdownRecordFailureResumesWork(t *testing.T) {
+	r := newVirtualRig(t)
 	ctl := r.control()
 	work := r.newWork(t.TempDir())
 	dir := filepath.Dir(r.path)
