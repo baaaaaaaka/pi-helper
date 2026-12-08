@@ -14,3 +14,6 @@
 - [x] 替换表：e2e/baseline/REPLACEMENTS.md
 - [ ] W1 各模块的冻结接口（api.go），以及每个模块的任务文件 tasks/<ID>.md
 - [ ] 建 worktree，派发 W1
+- [x] tasks/_common.md、tasks/M02.md、M04.md、M06.md、M08.md、M12.md 已写好。待写：M01（store）、M20（e2e 框架）、M21（bench）。
+- 派发方法：每个模块 `git worktree add ../wt-<ID> -b mod/<ID>`；任务文本 = _common.md（替换 {ID} {BRANCH}）+ tasks/<ID>.md；
+  `cxp run -- codex exec -m gpt-6.2-sol -c model_reasoning_effort=xhigh -s workspace-write --skip-git-repo-check -C ../wt-<ID> -o /tmp/pih-research/work/<ID>.md "$(cat task)"`，后台运行。
