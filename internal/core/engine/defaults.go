@@ -264,7 +264,7 @@ func defaultEffortStatus(models []Model, d globalDefaults) string {
 	m, _ := resolveModel(models, selector(d.Model))
 	effective, source := d.Effort, "global override"
 	if effective == "" {
-		if d.Model != "" && m.Effort != "" {
+		if m.Effort != "" {
 			effective, source = m.Effort, catalogText("defaults.cmd-default-control.model-advertised-default")
 		} else {
 			effective, source = "runtime fallback", "Pi runtime fallback"

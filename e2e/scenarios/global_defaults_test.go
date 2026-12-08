@@ -20,7 +20,7 @@ func TestGlobalDefaults(t *testing.T) {
 	old, _ := newWorkChat(s, control, "old")
 
 	expectCommand(s, control.ID, "default", "Global defaults (Control chat only)", "Does not change: this Control chat or existing Work chats.",
-		"Configured selector: `default`", "Source: Pi account default", "Configured: `unset`", "Effective for new chats: `runtime fallback`")
+		"Configured selector: `default`", "Source: Pi account default", "Configured: `unset`", "Effective for new chats: `medium`")
 	expectCommand(s, control.ID, "default model list", "Global default model choices", "Verified models", "- Quick (`fake/quick`)")
 	expectCommand(s, control.ID, "default model set no-such-model", "Unknown model")
 	expectCommand(s, control.ID, "default effort set high", "Global default effort: `high`", "Previous configured effort: `unset`")
@@ -45,7 +45,7 @@ func TestGlobalDefaults(t *testing.T) {
 	checkModelProfile(s, 2, "probe", "medium")
 	expectCommand(s, old.ID, "helper default status", "can only be used in the Control chat")
 
-	expectCommand(s, control.ID, "default model reset", "Global default model reset to the built-in Pi default.", "Previous selector: `fake/quick`")
+	expectCommand(s, control.ID, "default model reset", "Global default model reset to the built-in Pi account default.", "Previous selector: `fake/quick`")
 	expectCommand(s, control.ID, "default effort reset", "Global default effort reset (previous configured effort: `medium`).")
 	expectCommand(s, control.ID, "default status", "Configured selector: `default`", "Configured: `unset`")
 	askWork(s, control.ID, fresh.ID, "fresh2")

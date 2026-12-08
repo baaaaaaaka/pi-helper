@@ -74,6 +74,7 @@ type teamsRuntime struct {
 	sessions, cache, version string
 	configDir, home          string
 	asrCommand               string
+	start                    TeamsStartMode
 	now                      func() time.Time
 	http                     *http.Client
 	assets                   *assets.Manager
@@ -87,7 +88,7 @@ func (r teamsRuntime) run(ctx context.Context) error {
 	if err := os.MkdirAll(filepath.Dir(r.cfg.Anchor), 0700); err != nil {
 		return err
 	}
-	leaseCfg := lease.Config{Anchor: r.cfg.Anchor, Self: r.self, Timing: leaseTiming(r.seam), Wait: true, Clock: r.now,
+	leaseCfg := lease.Config{Anchor: r.cfg.Anchor, Self: r.self, Timing: leaseTiming(r.seam), Wait: r.start != TeamsForeground, Clock: r.now,
 		Report: r.reportStandby}
 	for ctx.Err() == nil {
 		holder, err := lease.Acquire(ctx, leaseCfg)
@@ -99,7 +100,7 @@ func (r teamsRuntime) run(ctx context.Context) error {
 		if release != nil {
 			return errors.Join(err, release)
 		}
-		if !lostOwnership(err) {
+		if r.start == TeamsForeground || !lostOwnership(err) {
 			return err
 		}
 		r.observe(Standby, 0)

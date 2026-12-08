@@ -113,6 +113,8 @@ func (t *Tracker) selectPiEntry(entry session.Entry) ([]Output, error) {
 			out = t.piInput(out, r)
 		case pitranscript.OutputEnd:
 			out = t.piRun(out, r)
+		case pitranscript.OutputDialog:
+			out = append(out, Output{RecordID: r.RecordID, Kind: OutputDialog, End: r.End, Time: r.Time})
 		case pitranscript.OutputTool:
 			// As in cxp, tool calls are not Teams messages.
 		default:

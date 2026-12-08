@@ -17,6 +17,7 @@ const (
 	OutputFinal   OutputKind = "final"   // the final answer of a turn
 	OutputStatus  OutputKind = "status"  // commentary (assistant message, phase commentary)
 	OutputCompact OutputKind = "compact" // a context compaction notice (Text is CompactText)
+	OutputDialog  OutputKind = "dialog"  // a terminal-only extension prompt
 )
 
 // CompactText is the text of a compaction notice (v0.1.20
