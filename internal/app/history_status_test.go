@@ -35,6 +35,7 @@ func TestHistoryStatusSocketOnlyUsesReadHandler(t *testing.T) {
 	b.history = func(context.Context) []HistoryActivity { return want }
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
+	// listenAttach has already bound the socket and published its token.
 	go func() { done <- b.run(ctx) }()
 	t.Cleanup(func() {
 		cancel()

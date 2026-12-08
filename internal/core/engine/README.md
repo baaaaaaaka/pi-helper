@@ -39,7 +39,7 @@ message catalog. Goal reserves its command and storage fields.
   sets the chat's next eligible start from the page count. Activity scans
   keep priority and honor that start. Each receiver slice starts one chat.
   The next start waits for at most one engine tick or read-token interval.
-  Sends honor write-token deadlines, and retries keep stored deadlines.
+  Sends honor account write tokens, the per-chat gap and stored retry deadlines.
 - Usage reports count each transcript once and charge shared entries to the
   parent. Fork import checks the snapshot header against the child binding.
 - If recording a Teams shutdown fails, the engine clears shutdown intent
@@ -55,6 +55,6 @@ go test -run '^$' -bench 'BenchmarkHotMirrorNotDue|BenchmarkPi|BenchmarkQuietBin
 ./scripts/check.sh
 ```
 Engine tests use local fixtures, a fake channel and a fake agent.
-The expired-steer and failed-shutdown tests use virtual time and require
-delivery before the maintenance fallback. Other waits use the Go test deadline.
-See [the scenario README](../../../e2e/scenarios/README.md) for offline tests.
+The expired-steer and failed-shutdown tests use virtual time and require delivery before the maintenance fallback. Other waits use the Go test deadline.
+Mirror notification and TUI drain tests pace chats at the fixture tick.
+See [the scenario README](../../../e2e/scenarios/README.md) for offline container tests.

@@ -59,7 +59,11 @@ func (r *HistoryStatusReader) Read(ctx context.Context) (HistoryStatus, error) {
 	var local []HistoryActivity
 	var localErr error
 	var worker sync.WaitGroup
-	worker.Go(func() { local, localErr = readLocalHistoryActivity(ctx, r.runtimeDir) })
+	worker.Go(func() {
+		probe, cancel := context.WithTimeout(ctx, historySocketTimeout)
+		defer cancel()
+		local, localErr = readLocalHistoryActivity(probe, r.runtimeDir)
+	})
 	teams, teamsErr := r.readTeams()
 	worker.Wait()
 	return HistoryStatus{Local: local, Teams: teams}, errors.Join(localErr, teamsErr)
@@ -87,8 +91,6 @@ func (r *HistoryStatusReader) readTeams() ([]session.SessionID, error) {
 }
 
 func readLocalHistoryActivity(ctx context.Context, dir string) (_ []HistoryActivity, err error) {
-	ctx, cancel := context.WithTimeout(ctx, historySocketTimeout)
-	defer cancel()
 	conn, err := requestBroker(ctx, dir, attachRequest{Kind: historyStatusQuery})
 	if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
 		return nil, nil
