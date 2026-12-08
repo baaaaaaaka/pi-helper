@@ -29,3 +29,6 @@
 - [x] W2 已派发：M03 M05 M09 M13 M18
 - [x] M03、M05 验收通过并合并。M05 是 cxp Teams 包的原样移植，列入 scripts/ported-exempt.txt，不受新代码的复杂度上限约束（原因：重构会冒格式变化的风险）。
 - 性能待办（W5）：Teams 长行渲染是超线性的（20 KB 1.48 ms → 200 KB 171.67 ms，规模 10 倍、耗时 116 倍），继承自 cxp，需要在 M21 基准中定位并修复，修复后 golden 必须逐字节不变。
+- [x] M09、M13、M18 验收通过并合并。M09 真实 pi 1.8.0 + fake 模型：17/17；原始 SDK 探针 P1-1/4/5/6 通过，P1-2（无公开的整屏重绘）、P1-16（原生 open 会在构造前修补 JSONL）失败，由宿主的 pi 1.8 适配层解决。
+  - M09 运行测试需要的环境变量：PIH_PI_ENTRY=<pi>/dist/index.js、PIH_PI_CLI=<pi>/dist/cli.js、PIH_FAKE_MODEL（go build ./node/pih-host/test/fakemodel）、PI_OFFLINE=1、独立的 TMPDIR、Node 22 在 PATH 上。
+  - 风险：pi 1.8 适配层用了非公开成员（pi-tui.ts：switchTuiMode/requestRender/shutdown；pi-input.ts：_handlePostAgentRun/_emitAgentSettled）。pi 会自动更新（R7），所以要：①缺少成员时降级而不是抛错（固定全屏失效时允许 regular；续跑失效时保留队列等待下一次输入），②每晚用最新 pi 跑兼容测试。已列入 M09 修正任务（W3 期间）。
