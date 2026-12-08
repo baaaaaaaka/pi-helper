@@ -44,3 +44,15 @@ Graph 调用来源判断接管。入口恢复夹具在 daemon 停止时写入原
 重启后核对历史消息 ID、检查点和监督器版本。
 
 场景结果和失败定位见 [PORT-STATUS.md](PORT-STATUS.md)。
+
+## H3 场景验收
+
+分组清单为 `/tmp/pih-research/e2e-run1-group3.txt`。使用场景名限制运行范围，工作目录放在 `/tmp/pih-research/H3/`。
+
+```sh
+tests=$(awk '/^Test/{print}' /tmp/pih-research/e2e-run1-group3.txt | paste -sd '|')
+./scripts/e2e-container.sh /tmp/pih-research/H3 -run "^($tests)$" -v
+```
+
+断言分别核对模型请求、Graph 消息和冻结 transcript。历史发布按记录计数，导入标题单独核对。
+启动扫描按批优先处理近期会话，用 `go test -run '^$' -bench PrioritizeRecentPiSessions -benchmem ./internal/core/engine` 测量排序开销。

@@ -45,7 +45,7 @@ func TestPublishHistoryCLI(t *testing.T) {
 	s.Check("CLI reports the history published", code == 0 && strings.Contains(out, "Full local Pi history published to the selected Teams chat."), "published", out)
 	replyAfter(s, work.ID, from, "Full local Pi history is now up to date in this chat.", commandLimit)
 	waitOutboxSettled(s, entryStore(s))
-	onceEach(s, work.ID, "s001 after publish-history --full", records...)
+	checkImportedOnce(s, work.ID, records...)
 
 	out, code = publishHistory(s, "s001", "--full", "--yes")
 	s.Check("second CLI request reports already published", code == 0 && strings.Contains(out, "Full local Pi history is already published to this Teams chat."), "already published", out)
