@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+
+	"github.com/baaaaaaaka/pi-helper/internal/core/engine"
 )
 
 const maxModelOutput = 4 << 20
@@ -20,7 +22,7 @@ type PiModels struct {
 //go:embed models.mjs
 var modelsScript string
 
-func (a *Adapter) Models(ctx context.Context) ([]Model, error) {
+func (a *Adapter) Models(ctx context.Context) ([]engine.Model, error) {
 	pi := a.cfg.Pi
 	if pi.Node == "" || pi.Entry == "" || pi.Cwd == "" || pi.AgentDir == "" {
 		return nil, errors.New("Pi model discovery is not configured")
@@ -34,7 +36,7 @@ func (a *Adapter) Models(ctx context.Context) ([]Model, error) {
 		}
 		return nil, fmt.Errorf("Pi model discovery: %w: %s", err, stderr.String())
 	}
-	var models []Model
+	var models []engine.Model
 	if err := json.Unmarshal(out.Bytes(), &models); err != nil {
 		return nil, fmt.Errorf("Pi model discovery response: %w", err)
 	}

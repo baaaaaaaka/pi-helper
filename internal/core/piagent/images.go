@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"os"
 	"strings"
+
+	"github.com/baaaaaaaka/pi-helper/internal/core/engine"
 )
 
 const (
@@ -20,7 +22,7 @@ type image struct {
 	Data     string `json:"data"`
 }
 
-func delivery(req TurnRequest) (request, error) {
+func delivery(req engine.TurnRequest) (request, error) {
 	q := request{Type: "deliver", InputID: req.TurnKey, Text: &req.Text}
 	if req.TurnKey == "" || len(req.Images) > maxImages {
 		return q, errors.New("invalid Pi input ID or image count")

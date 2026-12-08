@@ -9,7 +9,6 @@ import (
 
 	"github.com/baaaaaaaka/pi-helper/internal/channel"
 	chteams "github.com/baaaaaaaka/pi-helper/internal/channel/teams"
-	"github.com/baaaaaaaka/pi-helper/internal/service"
 	"github.com/baaaaaaaka/pi-helper/internal/setup"
 	"github.com/spf13/cobra"
 )
@@ -20,22 +19,21 @@ func newTeamsCmd(o *rootOptions) *cobra.Command {
 		Short: "Run the Microsoft Teams bridge",
 		Long:  "Run the Microsoft Teams bridge for Pi helper control and work chats. Status, doctor and control commands are local and read-only unless their help says otherwise.",
 	}
-	run := pending("run", "Poll Teams chats and route session messages to Pi", "daemon (M24)")
+	run := &cobra.Command{Use: "run", Short: "Poll Teams chats and route session messages to Pi", Args: cobra.NoArgs, RunE: o.runDaemon}
 	run.Aliases = []string{"listen"}
 	cmd.AddCommand(
 		&cobra.Command{Use: "setup", Short: "Show the safe setup checklist for Teams mode", Args: cobra.NoArgs, RunE: o.teamsSetup},
 		o.teamsAuthCmd(), newTeamsDoctorCmd(o), o.teamsServiceCmd(),
 		run, newTeamsReadCmd(o.withTeamsReader), newTeamsSearchCmd(o.withTeamsReader), newTeamsFetchCmd(o.withTeamsReader),
-		pending("status", "Show local Teams bridge state", "daemon status snapshot (M24)"),
+		&cobra.Command{Use: "status", Short: "Show local Teams bridge state", Args: cobra.NoArgs, RunE: o.teamsStatus},
 		pending("control", "Show or recreate this machine's Teams control chat", "daemon mailbox (M24)"),
 		pending("chat", "Manage Teams chats", "daemon mailbox (M24)"),
 		pending("send-file", "Send a local file to Teams", "daemon mailbox (M24)"),
 
 		pendingGroup("workflow", "Configure optional Teams Workflow notification cards", "daemon mailbox (M24)", "enable", "disable", "status", "test"),
 		pendingGroup("path", "Inspect or configure the PATH exposed to Teams-launched Pi", "daemon configuration (M24)", "status", "mode", "explicit", "shell"),
-		o.serviceAction(service.Start), o.serviceAction(service.Stop),
-		pending("pause", "Pause Teams bridge processing", "daemon mailbox (M24)"),
-		pending("resume", "Resume Teams bridge processing", "daemon mailbox (M24)"),
+		&cobra.Command{Use: "start", Aliases: []string{"resume"}, Short: "Start the Teams helper again after `pih teams stop`", Args: cobra.NoArgs, RunE: teamsStart},
+		&cobra.Command{Use: "stop", Aliases: []string{"pause"}, Short: "Stop the Teams helper on all machines until `pih teams start`", Args: cobra.NoArgs, RunE: teamsStop},
 	)
 	return cmd
 }

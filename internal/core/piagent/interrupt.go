@@ -5,6 +5,8 @@ import (
 	"errors"
 	"os"
 	"sync"
+
+	"github.com/baaaaaaaka/pi-helper/internal/core/engine"
 )
 
 type attempt struct {
@@ -77,7 +79,7 @@ func (r *attempt) delivered() bool {
 	return r.mapped
 }
 
-func (r *attempt) notify(hooks TurnHooks, ev event) {
+func (r *attempt) notify(hooks engine.TurnHooks, ev event) {
 	if hooks.Activity != nil {
 		hooks.Activity()
 	}
@@ -87,7 +89,7 @@ func (r *attempt) notify(hooks TurnHooks, ev event) {
 	}
 }
 
-func (r *attempt) started(hooks TurnHooks, native string) {
+func (r *attempt) started(hooks engine.TurnHooks, native string) {
 	if native != "" && !r.notified {
 		r.notified = true
 		if hooks.Started != nil {
