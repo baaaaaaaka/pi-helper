@@ -64,3 +64,4 @@
 - [x] L2（双主机内核 NFSv3/v4.2 实验台：cxp owner lease 多主机测试 120 s×2、27 个 generation；mailbox/收件箱/会话写权/kill -9 接管全部通过）、L3（install.sh/install.ps1；离线容器从零安装→首次运行→对话→pi update 1.8.0→1.8.1→重复安装幂等）合并。L3 发现 PATH 上的 pi 未接 M10 启动器 → Q3
 - [x] L1（R8 终端矩阵：12 个 TERM×颜色组合，tmux、Ctrl+Z、接管、慢客户端、ESC 分片、CJK/emoji、1 MiB 粘贴、极限尺寸全部通过；B-LAT-3 最慢 796 ms，B-LAT-4 最慢 4.37 ms）、Q1（10 条质量修正）、Q2（pih/pih tui 接入历史 TUI；真实二进制 B-LAT-1 冷 15.4 ms/热 11.6 ms）合并。派发 Q4（逐会话 R5 标记）
 - [x] Q3 合并（PATH 上的 pi → pih pi-launch → M10 启动器；安装旅程完整通过，含历史 TUI）
+- [x] Q4 合并（R5 逐会话标记；1 万绑定下冷首帧 17.4 ms、热 13.4 ms）。下一步：最终全量验收（go race 全量、node、E2E、安装旅程、终端矩阵、NFS、性能）
