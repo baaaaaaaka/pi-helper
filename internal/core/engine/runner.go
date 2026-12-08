@@ -43,9 +43,10 @@ func (e *Engine) runnerLoop(ctx context.Context) {
 		case <-timer.C:
 			all = true
 		}
-		started := e.tickStart()
+		started := e.tickStart("runner")
 		for _, id := range e.takeDirty(all) {
 			if ctx.Err() != nil {
+				e.tickEnd("runner", &started)
 				return
 			}
 			if e.tryModelSwitch(ctx, id) {
@@ -64,7 +65,7 @@ func (e *Engine) runnerLoop(ctx context.Context) {
 				<-sem
 			}
 		}
-		e.tickEnd("runner", started)
+		e.tickEnd("runner", &started)
 		if next := e.nextCapWake(); !next.IsZero() {
 			d := time.Until(next)
 			if d < e.t.Tick {

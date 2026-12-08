@@ -62,44 +62,60 @@ func (e *Engine) loadGates() error {
 }
 
 func (e *Engine) maintenanceLoop(ctx context.Context) {
-	hb := time.NewTicker(e.t.Heartbeat)
-	defer hb.Stop()
-	mt := time.NewTicker(e.t.Maintenance)
-	defer mt.Stop()
-	lastVacuum := e.now()
-	var started time.Time
+	now := e.now()
+	nextBeat, nextSweep := now.Add(e.t.Heartbeat), now.Add(e.t.Maintenance)
+	lastVacuum := now
+	timer := time.NewTimer(min(e.t.Heartbeat, e.t.Maintenance))
+	defer timer.Stop()
 	for {
-		e.tickEnd("maintenance", started)
 		select {
 		case <-ctx.Done():
 			return
-		case <-hb.C:
-			started = e.tickStart()
-			if err := e.st.Heartbeat(); err != nil {
-				if err == store.ErrDisabled && e.stopping.Load() {
-					continue // `shutdown` stops this process once its reply is out
-				}
-				e.logf("heartbeat: %v", err)
-				if isFence(err) {
-					e.fail(err)
-					return
-				}
+		case <-timer.C:
+		}
+		started := e.tickStart("maintenance")
+		now := e.now()
+		if !now.Before(nextBeat) {
+			nextBeat = nextPeriodicAt(nextBeat, now, e.t.Heartbeat)
+			if !e.leaseHeartbeat() {
+				e.tickEnd("maintenance", &started)
+				return
 			}
-		case <-mt.C:
-			started = e.tickStart()
-			e.maintainQuestions(ctx)
-			e.ag.Maintain()
-			e.remindQueued()
-			e.retryCreating()
-			e.announcePass()
-			e.parkIdle()
-			if e.now().Sub(lastVacuum) > time.Hour {
-				lastVacuum = e.now()
-				// Bounded: a large free list is returned over many hours.
-				if err := e.st.VacuumStep(vacuumPages); err != nil {
-					e.logf("vacuum: %v", err)
-				}
-			}
+		}
+		if !now.Before(nextSweep) {
+			nextSweep = nextPeriodicAt(nextSweep, now, e.t.Maintenance)
+			e.maintenanceSweep(ctx, now, &lastVacuum)
+		}
+		e.tickEnd("maintenance", &started)
+		now = e.now()
+		timer.Reset(min(nextBeat.Sub(now), nextSweep.Sub(now)))
+	}
+}
+
+func (e *Engine) leaseHeartbeat() bool {
+	err := e.st.Heartbeat()
+	if err == nil || (err == store.ErrDisabled && e.stopping.Load()) {
+		return true
+	}
+	e.logf("heartbeat: %v", err)
+	if isFence(err) {
+		e.fail(err)
+		return false
+	}
+	return true
+}
+
+func (e *Engine) maintenanceSweep(ctx context.Context, now time.Time, lastVacuum *time.Time) {
+	e.maintainQuestions(ctx)
+	e.ag.Maintain()
+	e.remindQueued()
+	e.retryCreating()
+	e.announcePass()
+	e.parkIdle()
+	if now.Sub(*lastVacuum) > time.Hour {
+		*lastVacuum = now
+		if err := e.st.VacuumStep(vacuumPages); err != nil {
+			e.logf("vacuum: %v", err)
 		}
 	}
 }

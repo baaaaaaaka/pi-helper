@@ -35,9 +35,9 @@ func (e *Engine) commandLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case j := <-e.cmdQueue:
-			started := e.tickStart()
+			started := e.tickStart("commands")
 			e.dispatchCommand(ctx, j)
-			e.tickEnd("commands", started)
+			e.tickEnd("commands", &started)
 		}
 	}
 }

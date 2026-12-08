@@ -36,6 +36,7 @@ const (
 	bigBytes     = 500_000_000
 	sourceBatch  = 256
 	proofWindow  = 8 << 10
+	piProofBytes = 256
 	maxHeader    = 4096
 	bigEntrySize = 4096
 )
@@ -185,6 +186,11 @@ func seedSession(t *testing.T, sessions, path string, bindings map[string]indexB
 	r := daemonSeed{src: store.TranscriptSource{Path: path, State: store.SrcBaseline,
 		Offset: info.Size, Size: info.Size, MTime: info.MTime.UnixMilli(), Inode: info.Inode}}
 	if b.ChatID == "" && !large {
+		_, name, found := strings.Cut(filepath.Base(path), "_")
+		if !found || !strings.HasSuffix(name, ".jsonl") {
+			t.Fatalf("invalid index fixture filename %s", path)
+		}
+		r.src.ThreadID = piagent.ThreadID(session.SessionID{Path: path, HeaderID: strings.TrimSuffix(name, ".jsonl")})
 		return r
 	}
 	f, err := os.Open(path)
@@ -193,27 +199,54 @@ func seedSession(t *testing.T, sessions, path string, bindings map[string]indexB
 	reader := bufio.NewReaderSize(f, maxHeader)
 	header, err := reader.ReadSlice('\n')
 	check(t, err)
-	var session struct{ ID string }
-	check(t, json.Unmarshal(header, &session))
+	headerProof := bytes.Clone(header[:min(piProofBytes, len(header)-1)])
+	var headerFields struct{ ID string }
+	check(t, json.Unmarshal(header, &headerFields))
 	if large {
-		r.chat = "big-" + session.ID
+		r.chat = "big-" + headerFields.ID
 		r.src.Line = 1 + (info.Size-int64(len(header))+bigEntrySize-1)/bigEntrySize
 	} else {
 		r.chat = b.ChatID
 		data, err := io.ReadAll(io.LimitReader(reader, 64<<10))
 		check(t, err)
-		if session.ID != b.SessionID || len(data) == 64<<10 {
+		if headerFields.ID != b.SessionID || len(data) == 64<<10 {
 			t.Fatalf("invalid session fixture %s", path)
 		}
 		r.src.Line = 1 + int64(bytes.Count(data, []byte{'\n'}))
 	}
-	r.src.State, r.src.ThreadID = store.SrcTracking, session.ID
+	r.src.State = store.SrcTracking
+	r.src.ThreadID = piagent.ThreadID(session.SessionID{Path: path, HeaderID: headerFields.ID})
 	tail := make([]byte, min(info.Size, proofWindow))
 	_, err = f.ReadAt(tail, info.Size-int64(len(tail)))
 	check(t, err)
-	window, empty := sha256.Sum256(tail), sha256.Sum256(nil)
-	r.proof = store.MirrorCheckpoint{Device: info.Device, ReadEnd: info.Size, Window: window[:], Context: empty[:]}
+	r.proof = seedPiProof(t, info, r.src.Line, headerProof, tail)
 	return r
+}
+
+func seedPiProof(t *testing.T, info transcript.FileInfo, line int64, header, tail []byte) store.MirrorCheckpoint {
+	t.Helper()
+	if len(tail) == 0 || tail[len(tail)-1] != '\n' {
+		t.Fatal("fixture cursor does not end on a complete record")
+	}
+	last := bytes.LastIndexByte(tail[:len(tail)-1], '\n')
+	if last < 0 {
+		t.Fatal("fixture tail did not contain the final entry")
+	}
+	entry := tail[last+1 : len(tail)-1]
+	var record session.Entry
+	check(t, json.Unmarshal(entry, &record))
+	head := entry[:min(piProofBytes, len(entry))]
+	cp := session.Checkpoint{
+		EntryID: record.ID, EntryStart: info.Size - int64(len(entry)+1),
+		HeaderBytes: len(header), EntryHeadBytes: len(head),
+		Header: sha256.Sum256(header), EntryHead: sha256.Sum256(head),
+		Boundary: sha256.Sum256(tail[max(0, len(tail)-piProofBytes):]),
+	}
+	window, empty := sha256.Sum256(tail), sha256.Sum256(nil)
+	return store.MirrorCheckpoint{
+		Device: info.Device, ReadEnd: info.Size, Window: window[:], Context: empty[:],
+		AnchorEnd: info.Size, AnchorLine: line, Anchor: transcript.EncodePiProof(cp),
+	}
 }
 
 func saveDaemonSeeds(t *testing.T, st *store.Store, cwd string, batch []daemonSeed) {
@@ -255,8 +288,7 @@ func seedDaemonBinding(tx *store.Tx, row daemonSeed, cwd string) (int64, error) 
 	if err != nil {
 		return 0, err
 	}
-	threadID := piagent.ThreadID(session.SessionID{Path: row.src.Path, HeaderID: row.src.ThreadID})
-	if err := tx.Bind(store.Thread{ConvID: id, ThreadID: threadID, Cwd: cwd, Model: "fake/probe"}); err != nil {
+	if err := tx.Bind(store.Thread{ConvID: id, ThreadID: row.src.ThreadID, Cwd: cwd, Model: "fake/probe"}); err != nil {
 		return 0, err
 	}
 	_, err = tx.AdmitWindow(store.ChatStreamKey("teams", row.chat), id, nil, "")
@@ -282,6 +314,9 @@ func configureDaemonPi(t *testing.T, env *harness.Env, model *fakemodel.Server, 
 	env.Vars["PI_OFFLINE"] = "1"
 	if profile := os.Getenv("PIH_PERF_PROFILE_DIR"); profile != "" {
 		env.Vars["PIH_PERF_PPROF"] = filepath.Join(profile, load+".cpu")
+	}
+	if traceDir := os.Getenv("PIH_PERF_TRACE_DIR"); traceDir != "" {
+		env.Vars["PIH_PERF_TRACE"] = filepath.Join(traceDir, load+".trace")
 	}
 	models := fmt.Sprintf(`{"providers":{"fake":{"baseUrl":%q,"api":"openai-completions","apiKey":"fixture","models":[{"id":"probe","name":"Probe","input":["text"]}]}}}`, model.URL())
 	settings := `{"defaultProvider":"fake","defaultModel":"probe","retry":{"enabled":false},"tuiMode":"fullscreen"}`

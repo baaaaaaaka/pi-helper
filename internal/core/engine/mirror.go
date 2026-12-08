@@ -318,6 +318,11 @@ func (e *Engine) loadMirrorMeta() (mirrorMeta, error) {
 func (e *Engine) restoreMirrorFiles(srcs []store.TranscriptSource, proofs map[int64]store.MirrorCheckpoint, meta mirrorMeta) {
 	m := e.mirror
 	for _, s := range srcs {
+		if s.State == store.SrcBaseline {
+			m.known[s.Path] = s.State
+			m.checked[s.Path] = transcript.FileInfo{Size: s.Size, MTime: fromMS(s.MTime), Inode: s.Inode, Device: proofs[s.ID].Device}
+			continue
+		}
 		if _, ok := transcript.ParsePiThreadID(s.ThreadID); !ok && e.fixtureDiscovery == nil {
 			continue
 		}
@@ -379,56 +384,89 @@ func (e *Engine) mirrorLoop(ctx context.Context) {
 }
 
 func (e *Engine) runMirrorPoll(ctx context.Context) {
-	var discoverAfter time.Time
-	stat := time.NewTicker(e.t.MirrorStat)
-	defer stat.Stop()
-	disc := time.NewTicker(e.t.Discovery)
-	defer disc.Stop()
-	slice := time.NewTimer(mirrorSliceDelay)
-	defer slice.Stop()
-	slice.Stop()
-	var started time.Time
+	now := e.now()
+	statAt, discoverAt := now.Add(e.t.MirrorStat), now.Add(e.t.Discovery)
+	var sliceAt, nextWakeDiscovery time.Time
+	timer := time.NewTimer(min(e.t.MirrorStat, e.t.Discovery))
+	defer timer.Stop()
 	for {
-		e.tickEnd("mirror", started)
+		var rebind *rebindResult
+		var event mirrorEvent
 		select {
 		case <-ctx.Done():
 			return
-		case <-slice.C:
-			started = e.tickStart()
-		case <-stat.C:
-			started = e.tickStart()
-			if e.fixtureDiscovery != nil {
-				// The rollout parity fixture classifies its startup list on stat ticks.
-				e.fixtureDiscovery.first(ctx)
-			} else if e.mirror.firstPending {
-				e.discoverPi(ctx)
-			}
+		case <-timer.C:
 		case <-e.mirrorWake:
-			started = e.tickStart()
-			if !e.now().Before(discoverAfter) {
-				e.discover(ctx)
-				discoverAfter = e.now().Add(e.t.MirrorStat)
-			}
+			event = mirrorChanged
 		case result := <-e.mirror.rebindResults:
-			started = e.tickStart()
-			e.applyMirrorRebind(result)
+			rebind = &result
 		case <-e.historyWake:
-			started = e.tickStart()
-			e.mirrorHistory() // a resume history check was decided
-		case <-disc.C:
-			started = e.tickStart()
-			e.discover(ctx)
-			if e.fixtureDiscovery != nil {
-				e.fixtureDiscovery.old(ctx)
-			}
+			event = mirrorHistoryChanged
 		}
+		started := e.tickStart("mirror")
+		now := e.now()
+		if rebind != nil {
+			e.applyMirrorRebind(*rebind)
+		}
+		discovery := !now.Before(discoverAt)
+		if discovery {
+			discoverAt = nextPeriodicAt(discoverAt, now, e.t.Discovery)
+		}
+		if !now.Before(statAt) {
+			statAt = nextPeriodicAt(statAt, now, e.t.MirrorStat)
+			e.pollMirrorStartup(ctx, discovery)
+		}
+		e.handleMirrorEvent(ctx, event, discovery, now, &nextWakeDiscovery)
 		e.reconsiderBoundSources(ctx)
-		more := e.mirrorPoll(ctx)
-		slice.Stop()
-		if more {
-			slice.Reset(mirrorSliceDelay)
+		sliceAt = time.Time{}
+		if e.mirrorPoll(ctx) {
+			sliceAt = e.now().Add(mirrorSliceDelay)
 		}
 		e.catchUpReading.Store(e.catchUpPending())
+		e.tickEnd("mirror", &started)
+		timer.Reset(mirrorPollDelay(e.now(), statAt, discoverAt, sliceAt))
+	}
+}
+
+type mirrorEvent uint8
+
+const (
+	mirrorChanged mirrorEvent = iota + 1
+	mirrorHistoryChanged
+)
+
+func nextPeriodicAt(at, now time.Time, period time.Duration) time.Time {
+	return at.Add((now.Sub(at)/period + 1) * period)
+}
+
+func mirrorPollDelay(now, statAt, discoverAt, sliceAt time.Time) time.Duration {
+	wait := min(statAt.Sub(now), discoverAt.Sub(now))
+	if !sliceAt.IsZero() {
+		wait = min(wait, sliceAt.Sub(now))
+	}
+	return wait
+}
+
+func (e *Engine) pollMirrorStartup(ctx context.Context, discovery bool) {
+	if e.fixtureDiscovery != nil {
+		e.fixtureDiscovery.first(ctx)
+	} else if e.mirror.firstPending && !discovery {
+		e.discoverPi(ctx)
+	}
+}
+
+func (e *Engine) handleMirrorEvent(ctx context.Context, event mirrorEvent, discovery bool, now time.Time, nextWake *time.Time) {
+	if event == mirrorHistoryChanged {
+		e.mirrorHistory()
+	}
+	if discovery {
+		e.discover(ctx)
+		if e.fixtureDiscovery != nil {
+			e.fixtureDiscovery.old(ctx)
+		}
+	} else if event == mirrorChanged && !now.Before(*nextWake) {
+		e.discover(ctx)
+		*nextWake = now.Add(e.t.MirrorStat)
 	}
 }
 

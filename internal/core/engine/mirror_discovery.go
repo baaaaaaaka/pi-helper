@@ -175,13 +175,18 @@ func (e *Engine) trackBoundSession(src store.TranscriptSource, conv, catchUp int
 	return store.TranscriptSource{}, false
 }
 
+func baselineUnchanged(last, current transcript.FileInfo) bool {
+	return last.Size == current.Size && last.Inode == current.Inode &&
+		ms(last.MTime) == ms(current.MTime) && (last.Device == 0 || last.Device == current.Device)
+}
+
 // promoteBaseline starts mirroring a baselined rollout that grew: a person
 // continued an old session.
 func (e *Engine) promoteBaseline(ctx context.Context, f transcript.Found, atStart bool) {
 	e.mirror.mu.Lock()
 	last, seen := e.mirror.checked[f.Path]
 	e.mirror.mu.Unlock()
-	if seen && last == f.Info {
+	if seen && baselineUnchanged(last, f.Info) {
 		return
 	}
 	stay := func() {
@@ -191,11 +196,15 @@ func (e *Engine) promoteBaseline(ctx context.Context, f transcript.Found, atStar
 	}
 	var src store.TranscriptSource
 	var ok bool
-	if err := e.update(func(tx *store.Tx) error {
+	if err := e.st.Read(func(tx *store.Tx) error {
 		var err error
 		src, ok, err = tx.Source(f.Path)
 		return err
-	}); err != nil || !ok {
+	}); err != nil {
+		e.logf("mirror baseline lookup: %v", err)
+		return
+	}
+	if !ok {
 		return
 	}
 	if f.Info.Size <= src.Offset && f.Info.Inode == src.Inode {

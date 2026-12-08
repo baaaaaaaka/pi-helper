@@ -234,7 +234,7 @@ func bindAccount(ctx context.Context, st *store.Store, ch *chteams.Adapter) erro
 
 func (r teamsRuntime) engineConfig(st *store.Store, ch *chteams.Adapter, ag engine.Agent, tr engine.Transcriber, plan lease.Plan) engine.Config {
 	timing, readRate := engineTiming(r.seam)
-	var observe func(string, time.Time, time.Duration)
+	var observe func(string, engine.TickSample)
 	if r.log.ticks {
 		observe = r.log.observeTick
 	}
@@ -275,7 +275,10 @@ func (r teamsRuntime) publishEngine(ctx context.Context, e *engine.Engine, st *s
 
 func (r teamsRuntime) publishTeamsStatus(ctx context.Context, st *store.Store, gen int64, progress *channelProgress) {
 	p := publisher{write: func(s Snapshot) error {
-		if err := st.Fence(); err != nil {
+		if err := r.checkSnapshotOwner(gen); err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
 			return err
 		}
 		return writeSnapshot(r.cfg.SnapshotPath(), s)
@@ -283,7 +286,7 @@ func (r teamsRuntime) publishTeamsStatus(ctx context.Context, st *store.Store, g
 	ticker := time.NewTicker(snapshotInterval)
 	defer ticker.Stop()
 	for ctx.Err() == nil {
-		started := r.log.tickStart()
+		started := r.log.tickStart("teams-status")
 		now := r.now()
 		status, err := r.teamsStatus(st, gen, now)
 		status.LastRead = observedAt(progress.lastRead.Load())
@@ -293,13 +296,27 @@ func (r teamsRuntime) publishTeamsStatus(ctx context.Context, st *store.Store, g
 		} else if err := p.publish(now, status); err != nil {
 			r.log.failure("Teams snapshot publication")
 		}
-		r.log.tickEnd("teams-status", started)
+		r.log.tickEnd("teams-status", &started)
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
 		}
 	}
+}
+
+// A snapshot is diagnostic. Read the lease without taking the holder's
+// I/O lock, which the heartbeat and fenced Graph writes also need.
+func (r teamsRuntime) checkSnapshotOwner(gen int64) error {
+	info, err := lease.Read(r.cfg.Anchor)
+	if err != nil {
+		return err
+	}
+	if !info.HeadOK || info.HeadGen != gen || info.Head.Host != r.self.Host ||
+		info.Head.PID != r.self.PID || info.Head.State != lease.Active {
+		return store.ErrFenced
+	}
+	return nil
 }
 
 func (r teamsRuntime) teamsStatus(st *store.Store, gen int64, now time.Time) (Status, error) {

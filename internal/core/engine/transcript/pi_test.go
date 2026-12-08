@@ -217,3 +217,38 @@ func BenchmarkPiNativeHistory(b *testing.B) {
 		}
 	}
 }
+
+func TestPiCheckpointAdvancesPastAnEmittedNativePrompt(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "native.jsonl")
+	writePiFixture(t, path, piUser("one", "", "first"))
+	info, err := Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta, err := ReadMeta(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tracker := NewTracker(meta.ID, 0, 0, nil)
+	if out, err := tracker.ReadPi(t.Context(), path, 1<<20); err != nil || len(out) != 0 {
+		t.Fatalf("prompt was emitted before provenance was known: %v, %v", out, err)
+	}
+	addPiFixture(t, path, piUser("two", "one", "second"))
+	out, err := tracker.ReadPi(t.Context(), path, 1<<20)
+	if err != nil || len(out) != 1 || out[0].RecordID != "one" {
+		t.Fatalf("first prompt output = %v, %v", out, err)
+	}
+	off, line := tracker.Resume()
+	if off != info.Size || line != 2 {
+		t.Fatalf("cursor = %d/%d, want %d/2", off, line, info.Size)
+	}
+	resumed := NewTracker(meta.ID, off, line, nil)
+	if err := resumed.SetPiProof(path, info.Device, info.Inode, tracker.PiProof()); err != nil {
+		t.Fatal(err)
+	}
+	addPiFixture(t, path, piUser("three", "two", "third"))
+	out, err = resumed.ReadPi(t.Context(), path, 1<<20)
+	if err != nil || len(out) != 1 || out[0].RecordID != "two" {
+		t.Fatalf("resume did not emit only the next prompt: %v, %v", out, err)
+	}
+}

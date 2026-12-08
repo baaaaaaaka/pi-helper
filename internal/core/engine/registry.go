@@ -43,10 +43,10 @@ func (e *Engine) registryLoop(ctx context.Context) {
 	t := time.NewTimer(0)
 	defer t.Stop()
 	published := false
-	var started time.Time
+	var started Tick
+	defer started.Stop()
 	for {
-		e.tickEnd("registry", started)
-		started = time.Time{}
+		e.tickEnd("registry", &started)
 		select {
 		case <-ctx.Done():
 			if published {
@@ -65,7 +65,6 @@ func (e *Engine) registryLoop(ctx context.Context) {
 			if backoff > 0 {
 				continue
 			}
-			started = e.tickStart()
 			if !t.Stop() {
 				select {
 				case <-t.C:
@@ -73,6 +72,7 @@ func (e *Engine) registryLoop(ctx context.Context) {
 				}
 			}
 		}
+		started = e.tickStart("registry")
 		card, ok := e.registryCard(e.draining())
 		if !ok {
 			// The sender creates the inbox chat (requestChat) and wakes

@@ -530,9 +530,9 @@ func (e *Engine) mirrorGapLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			started := e.tickStart()
+			started := e.tickStart("mirror-gap")
 			e.releaseBlockedProgress()
-			e.tickEnd("mirror-gap", started)
+			e.tickEnd("mirror-gap", &started)
 		}
 	}
 }

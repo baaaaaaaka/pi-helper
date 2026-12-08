@@ -24,6 +24,10 @@ message catalog. Goal reserves its command and storage fields.
 
 ## Scheduling
 
+- Healthy activity scans cover cold work chats. Hot and control chats keep
+  timed polls. Scan outages use the existing paced and staggered fallback.
+  First reads for recovery and chats with history still catch up directly.
+
 - The mirror checks tracked sources when they are due. Local Linux file
   events advance the matching deadline. Idle watched sources use a staggered
   safety check with a five-minute production interval. Shared or unsupported
@@ -44,7 +48,7 @@ message catalog. Goal reserves its command and storage fields.
 
 ```sh
 go test -race -count=1 ./internal/core/engine/... ./internal/app/...
-go test -run '^$' -bench 'BenchmarkHotMirrorNotDue|BenchmarkPi' -benchmem ./internal/core/engine/...
+go test -run '^$' -bench 'BenchmarkHotMirrorNotDue|BenchmarkPi|BenchmarkQuietBindingsDispatch' -benchmem ./internal/core/engine/...
 ./scripts/check.sh
 ```
 

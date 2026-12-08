@@ -34,6 +34,9 @@ func (e *Engine) CycleDone() bool {
 	now := e.now()
 	if e.once.mark.IsZero() {
 		e.once.mark = now
+		for _, cs := range e.convs {
+			e.requestDirectReadLocked(cs, now)
+		}
 		e.mu.Unlock()
 		return false
 	}

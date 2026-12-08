@@ -60,11 +60,11 @@ func (t *Tracker) ReadPi(ctx context.Context, path string, budget int64) ([]Outp
 	if cp.Identity.HeaderID != id.HeaderID || (p.read.Offset != 0 && cp.Offset < p.read.Offset) {
 		return nil, ErrPiCursorChanged
 	}
-	p.read = cp
 	selected, err := t.consumePi(entries)
 	if err != nil {
 		return nil, err
 	}
+	p.read = cp
 	t.off, t.line = max(t.off, cp.Offset), max(t.line, cp.Line)
 	p.commitReady(cp)
 	return selected, nil
@@ -170,6 +170,11 @@ func (t *Tracker) piMessage(out []Output, r pitranscript.Output, entry session.E
 		if p.origin == "" || p.origin == piNative {
 			p.origin = piNative
 			out = append(out, *p.prompt)
+			// The next message settled the prior native prompt. Its existing
+			// proof can advance even when the new prompt still needs provenance.
+			if p.read.Offset == p.prompt.End && p.read.Offset >= p.floor {
+				p.safe = p.read
+			}
 		}
 		p.prompt = nil
 	}

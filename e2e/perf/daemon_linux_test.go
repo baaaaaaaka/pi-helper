@@ -57,6 +57,10 @@ func TestDaemonCPU(t *testing.T) {
 			samplerErr := watchDaemon(t, measure, sut.PID(), bench, fixture.big)
 			end := time.Now()
 			check(t, sut.Stop(t.Context()))
+			reads, members := logGraphRate(t, graph.Requests(fakegraph.RequestFilter{Instance: sut.Instance()}), from, end)
+			if load == "idle" && (reads != 0 || members != 0) {
+				t.Errorf("idle work chats used %d message reads and %d member checks", reads, members)
+			}
 			if fixture.big != "" {
 				verifyAppendProgress(t, fixture.anchor)
 			}

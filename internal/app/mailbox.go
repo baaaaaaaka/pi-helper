@@ -49,7 +49,7 @@ func (r teamsRuntime) runMailbox(ctx context.Context, mail *exchange.Store, owne
 	var after string
 	var nextExpiry time.Time
 	for ctx.Err() == nil {
-		started := r.log.tickStart()
+		started := r.log.tickStart("mailbox")
 		now := r.now()
 		if err := owner.store.Fence(); err != nil {
 			r.log.failure("Teams mailbox fence")
@@ -65,7 +65,7 @@ func (r teamsRuntime) runMailbox(ctx context.Context, mail *exchange.Store, owne
 				nextExpiry = now.Add(mailboxExpireEvery)
 			}
 		}
-		r.log.tickEnd("mailbox", started)
+		r.log.tickEnd("mailbox", &started)
 		select {
 		case <-ctx.Done():
 			return

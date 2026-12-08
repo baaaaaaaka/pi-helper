@@ -57,6 +57,7 @@ func (e *Engine) confirmationLabel(conv int64) (string, error) {
 	defer e.mu.Unlock()
 	cs := e.convs[conv]
 	if cs != nil && !cs.readOnce {
+		e.requestDirectReadLocked(cs, e.now())
 		return "", errEditLater
 	}
 	if conv == e.inboxID || cs == nil || cs.group {

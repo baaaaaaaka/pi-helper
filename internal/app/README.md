@@ -44,6 +44,9 @@ local daemon. `pih history open <session-id>` uses the same entry point.
 - On Unix, send `SIGUSR1` to the daemon to write a goroutine dump to
   `goroutines.txt` in the private runtime directory. The daemon keeps running.
 
+The Teams snapshot checks the lease generation with a read-only lookup.
+Filesystem wait during publication does not hold the lease holder's I/O lock.
+
 ## Tests
 
 Run `go test -race -count=1 ./internal/app/...` from the repository root.

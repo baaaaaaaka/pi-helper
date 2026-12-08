@@ -58,6 +58,11 @@ func Run(parent context.Context, cfg Config) (err error) {
 	}
 	log := &diagnostics{out: cfg.Log, now: cfg.Now, ticks: cfg.Seam != nil && os.Getenv("PIH_PERF_TICKS") == "1"}
 	if cfg.Seam != nil {
+		endTrace, traceErr := executionTrace(os.Getenv("PIH_PERF_TRACE"))
+		if traceErr != nil {
+			return traceErr
+		}
+		defer func() { err = errors.Join(err, endTrace()) }()
 		stop, profileErr := cpuProfile(os.Getenv("PIH_PERF_PPROF"))
 		if profileErr != nil {
 			return profileErr
@@ -173,16 +178,16 @@ func (r *localReport) run(ctx context.Context, hosts *hostPool, log *diagnostics
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			started := log.tickStart()
+			started := log.tickStart("local-status")
 			r.publish(&p, hosts, log)
-			log.tickEnd("local-status", started)
+			log.tickEnd("local-status", &started)
 		case <-reap.C:
-			started := log.tickStart()
+			started := log.tickStart("host-reap")
 			select {
 			case reapWork <- struct{}{}:
 			default:
 			}
-			log.tickEnd("host-reap", started)
+			log.tickEnd("host-reap", &started)
 		case <-signals:
 			if err := dumpGoroutines(r.cfg.RuntimeDir); err != nil {
 				log.failure("Goroutine dump")
