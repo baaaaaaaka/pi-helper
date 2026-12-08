@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -45,7 +46,12 @@ func (e *Engine) mirrorRead(ctx context.Context, f *mirrorFile, info transcript.
 	if f.tracker == nil {
 		f.tracker = e.mirrorTracker(f)
 	}
-	if err := e.advanceMirrorBatch(ctx, f, fh, actual); err != nil {
+	err = e.advanceMirrorBatch(ctx, f, fh, actual)
+	if errors.Is(err, transcript.ErrPiCursorChanged) {
+		e.queueMirrorRebind(f, actual)
+		return
+	}
+	if err != nil {
 		e.logf("mirror %s: %v", filepath.Base(f.src.Path), err)
 		e.resetMirrorReader(f)
 	}
@@ -64,7 +70,7 @@ func (e *Engine) matchMirrorWindow(f *mirrorFile, fh *os.File, info transcript.F
 }
 
 func (e *Engine) advanceMirrorBatch(ctx context.Context, f *mirrorFile, fh *os.File, info transcript.FileInfo) error {
-	outs, err := e.readMirrorBatch(f, fh, info)
+	outs, err := e.readMirrorBatch(ctx, f, fh, info)
 	if err != nil {
 		return err
 	}
@@ -231,7 +237,10 @@ func (e *Engine) settledMirrorProgress(conv int64, records []mirrorDelivery) {
 	}
 }
 
-func (e *Engine) readMirrorBatch(f *mirrorFile, fh *os.File, info transcript.FileInfo) ([]transcript.Output, error) {
+func (e *Engine) readMirrorBatch(ctx context.Context, f *mirrorFile, fh *os.File, info transcript.FileInfo) ([]transcript.Output, error) {
+	if _, pi := transcript.ParsePiThreadID(f.src.ThreadID); pi {
+		return e.readPiMirrorBatch(ctx, f, info)
+	}
 	off := f.tracker.Offset()
 	if info.Size == f.info.Size && !info.MTime.Equal(f.info.MTime) {
 		f.scan = transcript.BatchReader{}
@@ -257,6 +266,7 @@ func (e *Engine) readMirrorBatch(f *mirrorFile, fh *os.File, info transcript.Fil
 func (e *Engine) resetMirrorReader(f *mirrorFile) {
 	f.tracker = e.mirrorTracker(f)
 	f.scan = transcript.BatchReader{}
+	f.piScanEnd = 0
 }
 
 // renderMirror renders one mirrored record as v0.1.20 did: a prompt under

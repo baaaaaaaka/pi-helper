@@ -224,7 +224,7 @@ func (e *Engine) pollMirrorFile(ctx context.Context, f *mirrorFile, now time.Tim
 		return now.Add(every), false
 	}
 	safe := e.mirrorSafetyCheck(f, now, every, mirrorPollStatus{reason: reason, watched: watched})
-	if len(f.proof.Window) != 0 && sameFile(info, f.info) && f.scan.Position(f.readOffset()) >= info.Size {
+	if len(f.proof.Window) != 0 && sameFile(info, f.info) && f.scanPosition() >= info.Size {
 		e.mirrorBlocked(f, false)
 		if f.readOffset() >= info.Size {
 			e.settleProgressAtEOF(f, info, now)
@@ -245,9 +245,9 @@ func (e *Engine) readDueMirror(ctx context.Context, f *mirrorFile, info transcri
 	if blocked || err != nil {
 		return retry, false
 	}
-	before := f.scan.Position(f.readOffset())
+	before := f.scanPosition()
 	e.mirrorRead(ctx, f, info)
-	after := f.scan.Position(f.readOffset())
+	after := f.scanPosition()
 	switch {
 	case now.Before(f.retryAt):
 		return f.retryAt, true
