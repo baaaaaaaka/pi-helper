@@ -80,7 +80,8 @@ func newFixture(t testing.TB, slots int) *fixture {
 	pool, err := hostctl.New(hostctl.Config{
 		MaxHosts: slots + 1, MemoryBudget: int64(slots) * 100, PeakRSS: 100,
 		Now: func() time.Time { return f.clock },
-		Start: func(_ context.Context, key string) (hostctl.Host, error) {
+		Start: func(_ context.Context, req hostctl.Reservation) (hostctl.Host, error) {
+			key := req.Session.Path
 			h := &host{done: make(chan struct{})}
 			f.hosts[key] = h
 			return h, nil
@@ -179,7 +180,7 @@ func TestReservationsDuringStart(t *testing.T) {
 	ctx := context.Background()
 	p, err := hostctl.New(hostctl.Config{
 		MaxHosts: 1, MemoryBudget: 10, PeakRSS: 10, Now: func() time.Time { return time.Unix(1, 0) },
-		Start: func(context.Context, string) (hostctl.Host, error) {
+		Start: func(context.Context, hostctl.Reservation) (hostctl.Host, error) {
 			close(started)
 			<-unblock
 			return nil, context.Canceled

@@ -69,3 +69,42 @@ test("P1-16 ENOSPC rolls back an append and removes a staged first publication",
     fs.appendFileSync(f.path, '{"type":"custom","id":"next"}\n');
     assert.equal(fs.readFileSync(f.path, "utf8"), header + '{"type":"custom","id":"next"}\n');
 });
+
+test("protected descriptor callbacks return the original write data", async (t) => {
+    const f = await fixture(t);
+    const root = dirname(f.path);
+    fs.mkdirSync(root, { recursive: true });
+    const header = Buffer.from('{"type":"session","id":"callbacks","version":3}\n');
+    fs.writeFileSync(f.path, header);
+    const barrier = installWriteBarrier(root, options);
+    f.cleanup(async () => barrier.close());
+    const fd = fs.openSync(f.path, "a");
+    const buf = Buffer.from("buffer");
+    const vec = [Buffer.from("vec"), Buffer.from("tor")];
+    const assertWrite = (data, bytes, write) => new Promise<void>((resolve, reject) => {
+        write((error, count, original) => {
+            if (error) return reject(error);
+            try {
+                assert.equal(count, bytes);
+                assert.equal(original, data);
+                resolve();
+            } catch (failure) {
+                reject(failure);
+            }
+        });
+    });
+    try {
+        await assertWrite(buf, buf.length, (done) => fs.write(fd, buf, 0, buf.length, null, done));
+        await assertWrite("text", 4, (done) => fs.write(fd, "text", null, "utf8", done));
+        await assertWrite(vec, 6, (done) => fs.writev(fd, vec, null, done));
+    } finally {
+        await new Promise<void>((resolve, reject) => fs.close(fd, (error) => error ? reject(error) : resolve()));
+    }
+    const guarded = fs.openSync(f.path, "r+");
+    const writeError = await new Promise((resolve) => fs.write(guarded, buf, -1, 1, null, (...args) => resolve(args)));
+    fs.closeSync(guarded);
+    assert.equal(writeError[0].code, "ERR_OUT_OF_RANGE");
+    assert.equal(writeError[1], 0);
+    assert.equal(writeError[2], buf);
+    assert.equal(fs.readFileSync(f.path, "utf8"), header.toString() + "buffertextvector");
+});

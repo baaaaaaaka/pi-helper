@@ -1,4 +1,5 @@
-package exchange
+// Package sqlitepub manages the immutable publication marker of a SQLite database.
+package sqlitepub
 
 import (
 	"errors"
@@ -8,10 +9,10 @@ import (
 	"path/filepath"
 )
 
-const publicationMagic = "PIH-SQLITE-1\n"
+const Magic = "PIH-SQLITE-1\n"
 
-func inspectSQLite(path string) (os.FileInfo, error) {
-	sealed, err := publicationExists(path)
+func Inspect(path string) (os.FileInfo, error) {
+	sealed, err := Exists(path)
 	if err != nil {
 		return nil, err
 	}
@@ -40,7 +41,7 @@ func inspectSQLite(path string) (os.FileInfo, error) {
 	}
 	return info, err
 }
-func publicationExists(path string) (bool, error) {
+func Exists(path string) (bool, error) {
 	marker := path + ".published"
 	info, err := os.Lstat(marker)
 	if os.IsNotExist(err) {
@@ -49,27 +50,27 @@ func publicationExists(path string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if !info.Mode().IsRegular() || info.Size() != int64(len(publicationMagic)) {
+	if !info.Mode().IsRegular() || info.Size() != int64(len(Magic)) {
 		return false, fmt.Errorf("invalid SQLite publication marker: %s", marker)
 	}
 	f, err := os.Open(marker)
 	if err != nil {
 		return false, err
 	}
-	var b [len(publicationMagic)]byte
+	var b [len(Magic)]byte
 	_, readErr := io.ReadFull(f, b[:])
 	if err = errors.Join(readErr, f.Close()); err != nil {
 		return false, err
 	}
-	if string(b[:]) != publicationMagic {
+	if string(b[:]) != Magic {
 		return false, fmt.Errorf("invalid SQLite publication marker: %s", marker)
 	}
 	return true, nil
 }
 
-// The marker prevents a missing published mailbox from returning as a fresh one.
-func sealSQLite(path string) (err error) {
-	sealed, err := publicationExists(path)
+// Seal prevents missing published state from returning as a fresh database.
+func Seal(path string) (err error) {
+	sealed, err := Exists(path)
 	if err != nil || sealed {
 		return err
 	}
@@ -80,7 +81,7 @@ func sealSQLite(path string) (err error) {
 	}
 	tmp := f.Name()
 	defer func() { err = errors.Join(err, os.Remove(tmp)) }()
-	if _, err = f.WriteString(publicationMagic); err == nil {
+	if _, err = f.WriteString(Magic); err == nil {
 		err = f.Sync()
 	}
 	if err = errors.Join(err, f.Close()); err != nil {
@@ -90,8 +91,8 @@ func sealSQLite(path string) (err error) {
 		if !os.IsExist(err) {
 			return err
 		}
-		if _, err = publicationExists(path); err != nil {
-			return err
+		if published, err := Exists(path); err != nil || !published {
+			return errors.Join(err, fmt.Errorf("could not verify competing SQLite publication: %s", path))
 		}
 	}
 	return syncPublicationDirectory(dir)

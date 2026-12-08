@@ -42,6 +42,8 @@ const (
 type GoldenOptions struct {
 	// Skip leaves the scenario without a golden (reason required).
 	Skip string
+	// Compare returns the diff against an external golden or an error reading it.
+	Compare func(string) (string, error)
 	// UnorderedChats renders the messages of the chats whose title contains
 	// the key in a canonical order (by sender, then text) instead of the
 	// posting order, because the scenario does not fix that order. Value:
@@ -499,6 +501,9 @@ func (s *Scenario) checkGolden(actual string) string {
 		s.T.Error("golden: transcript exceeds fixture size limit")
 		return "error"
 	}
+	if compare := s.Opts.Golden.Compare; compare != nil {
+		return s.checkExternalGolden(actual, compare)
+	}
 	path := s.goldenPath()
 	update := os.Getenv(EnvUpdateGolden) == "1"
 	result := ""
@@ -533,6 +538,20 @@ func (s *Scenario) checkGolden(actual string) string {
 	}
 	s.T.Errorf("GOLDEN %s: the transcript differs from %s (%s=1 accepts it)\n%s", s.ID, path, EnvUpdateGolden, UnifiedDiff(string(want), actual, path, "actual"))
 	return "mismatch"
+}
+
+func (s *Scenario) checkExternalGolden(actual string, compare func(string) (string, error)) string {
+	report, err := compare(actual)
+	switch {
+	case err != nil:
+		s.T.Errorf("GOLDEN %s: %v", s.ID, err)
+		return "error"
+	case report != "":
+		s.T.Errorf("GOLDEN %s: unapproved transcript difference\n%s", s.ID, report)
+		return "mismatch"
+	default:
+		return "match"
+	}
 }
 
 func writeGolden(path, actual string) error {

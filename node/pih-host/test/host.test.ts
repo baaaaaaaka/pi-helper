@@ -269,8 +269,10 @@ test("P1-4 replacing a session with the same Pi ID fences the previous path", ti
     const second = await x.f.command({ op: "request", seq: 2 });
     const body = JSON.stringify(second.messages);
     assert.ok(body.includes("B only") && !body.includes("A only") && !body.includes("must not reach B"));
-    assert.deepEqual(await x.command({ type: "fork_point", target: x.host.target }),
+    assert.deepEqual(await x.command({ type: "fork_point", target: x.host.target, runId: "turn-2" }),
         { target: x.host.target, entryId: final.entryId });
+    assert.deepEqual(await x.command({ type: "fork_point", target: x.host.target, runId: "turn-1" }),
+        { target: x.host.target, entryId: null });
 });
 
 test("P1-4 an extension input submitted at settlement reaches the next model request", timeout, async (t) => {
@@ -332,4 +334,22 @@ test("P1-5 native follow-up preserves image content and custom details after abo
     const request = await x.f.command({ op: "request", seq: 3 });
     assert.equal(JSON.stringify(request.messages).split(image.data).length - 1, 1);
     assert.ok(!JSON.stringify(users).includes("canceled steer"));
+});
+
+test("a full Teams queue still recognizes an admitted input", timeout, async (t) => {
+    const x = await hosted(t);
+    await x.f.command({ op: "reply", pause: "full-queue", text: "first reply" });
+    await x.deliver("active", "active input");
+    await x.f.command({ op: "wait", pause: "full-queue" });
+    try {
+        const queueCapacity = 128;
+        for (let i = 0; i < queueCapacity; i++) {
+            assert.deepEqual(await x.deliver("queued-" + i, "queued input"), { status: "queued" });
+        }
+        assert.deepEqual(await x.deliver("active", "duplicate"), { status: "already_admitted" });
+        assert.deepEqual(await x.deliver("queued-0", "duplicate"), { status: "already_admitted" });
+        await assert.rejects(x.deliver("overflow", "new input"), /queue is full/);
+    } finally {
+        await x.f.command({ op: "release", pause: "full-queue" });
+    }
 });

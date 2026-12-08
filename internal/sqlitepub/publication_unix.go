@@ -1,6 +1,6 @@
 //go:build !windows
 
-package exchange
+package sqlitepub
 
 import (
 	"errors"

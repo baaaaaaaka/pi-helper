@@ -4,19 +4,17 @@ package attach
 import (
 	"bufio"
 	"context"
-	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"strconv"
 	"sync"
 	"sync/atomic"
+
+	"github.com/baaaaaaaka/pi-helper/internal/hostframe"
 )
 
 const (
-	maxFrame     = 16 * 1024 * 1024
 	maxDimension = 1000
 	maxEvents    = 64
 	maxBuffered  = 2 * 1024 * 1024
@@ -144,44 +142,12 @@ func (s *Session) send(q request) (string, error) {
 	defer s.mu.Unlock()
 	s.seq++
 	q.ID = strconv.FormatUint(s.seq, 10)
-	err := writeFrame(s.conn, q)
+	err := hostframe.Write(s.conn, q)
 	return q.ID, err
 }
 
-func writeFrame(w io.Writer, data any) error {
-	body, err := json.Marshal(data)
-	if err != nil {
-		return err
-	}
-	if len(body) > maxFrame {
-		return errors.New("host request exceeds frame limit")
-	}
-	frame := make([]byte, 4+len(body))
-	binary.BigEndian.PutUint32(frame, uint32(len(body)))
-	copy(frame[4:], body)
-	n, err := w.Write(frame)
-	if err == nil && n != len(frame) {
-		err = io.ErrShortWrite
-	}
-	return err
-}
-
 func (s *Session) read() (event, error) {
-	var header [4]byte
-	var ev event
-	if _, err := io.ReadFull(s.reader, header[:]); err != nil {
-		return ev, err
-	}
-	size := binary.BigEndian.Uint32(header[:])
-	if size == 0 || size > maxFrame {
-		return ev, errors.New("invalid host frame size")
-	}
-	body := make([]byte, size)
-	if _, err := io.ReadFull(s.reader, body); err != nil {
-		return ev, err
-	}
-	err := json.Unmarshal(body, &ev)
-	return ev, err
+	return hostframe.Read[event](s.reader)
 }
 
 func (s *Session) Done() <-chan struct{} { return s.done }

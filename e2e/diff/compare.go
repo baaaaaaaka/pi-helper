@@ -73,28 +73,60 @@ func (m Manifest) Goldens() []string {
 	return out
 }
 
-// Compare verifies the byte hash before normalizing and reports the remaining differences.
-func (m Manifest) Compare(baselinePath, actualName string, baseline, actual []byte) (string, error) {
-	hash, ok := m[baselinePath]
-	if !ok || !strings.HasSuffix(baselinePath, ".golden") {
-		return "", fmt.Errorf("golden %q is absent from the manifest", baselinePath)
+// Verify authenticates the frozen bytes before any approved edits are applied.
+func (m Manifest) Verify(path string, baseline []byte) error {
+	hash, ok := m[path]
+	if !ok || !strings.HasSuffix(path, ".golden") {
+		return fmt.Errorf("golden %q is absent from the manifest", path)
 	}
-	if len(baseline) > MaxGoldenBytes || len(actual) > MaxGoldenBytes {
-		return "", fmt.Errorf("golden exceeds %d bytes", MaxGoldenBytes)
+	if err := checkGoldenBounds(baseline); err != nil {
+		return err
 	}
 	if sha256.Sum256(baseline) != hash {
-		return "", fmt.Errorf("%s failed frozen SHA-256 verification", baselinePath)
+		return fmt.Errorf("%s failed frozen SHA-256 verification", path)
 	}
-	if bytes.Count(baseline, []byte("\n")) > maxGoldenLines || bytes.Count(actual, []byte("\n")) > maxGoldenLines {
-		return "", fmt.Errorf("golden exceeds line limit")
+	return nil
+}
+
+// Compare verifies the byte hash before normalizing and reports the remaining differences.
+func (m Manifest) Compare(baselinePath, actualName string, baseline, actual []byte) (string, error) {
+	if err := m.Verify(baselinePath, baseline); err != nil {
+		return "", err
 	}
+	if err := checkGoldenBounds(actual); err != nil {
+		return "", err
+	}
+	return compareGoldens(baselinePath, actualName, baseline, actual), nil
+}
+
+// CompareGoldens compares the approved baseline and actual transcript.
+func CompareGoldens(baselinePath, actualName string, baseline, actual []byte) (string, error) {
+	for _, text := range [][]byte{baseline, actual} {
+		if err := checkGoldenBounds(text); err != nil {
+			return "", err
+		}
+	}
+	return compareGoldens(baselinePath, actualName, baseline, actual), nil
+}
+
+func checkGoldenBounds(text []byte) error {
+	if len(text) > MaxGoldenBytes {
+		return fmt.Errorf("golden exceeds %d bytes", MaxGoldenBytes)
+	}
+	if bytes.Count(text, []byte("\n")) > maxGoldenLines {
+		return fmt.Errorf("golden exceeds line limit")
+	}
+	return nil
+}
+
+func compareGoldens(baselinePath, actualName string, baseline, actual []byte) string {
 	if bytes.Equal(baseline, actual) {
-		return "", nil
+		return ""
 	}
 	want := harness.NormalizeTranscript(withoutCallDiagnostics(string(baseline)))
 	got := harness.NormalizeTranscript(withoutCallDiagnostics(string(actual)))
 	oldLines, newLines := strings.Split(want, "\n"), strings.Split(got, "\n")
-	return harness.UnifiedDiffLines(oldLines, newLines, baselinePath, actualName, approvedLines(oldLines)), nil
+	return harness.UnifiedDiffLines(oldLines, newLines, baselinePath, actualName, approvedLines(oldLines))
 }
 
 const callDiagnosticsHeading = "== codex turns (per thread; threads by kind, directory and first prompt; turns in start order)"

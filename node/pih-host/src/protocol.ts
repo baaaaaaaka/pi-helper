@@ -27,7 +27,7 @@ export type Request = { id: string } & (
     | { type: "cancel"; target: SessionTarget; selector: string }
     | { type: "set_model"; target: SessionTarget; provider: string; model: string }
     | { type: "set_thinking"; target: SessionTarget; level: Thinking }
-    | { type: "fork_point"; target: SessionTarget }
+    | { type: "fork_point"; target: SessionTarget; runId?: string }
     | { type: "generate_title" | "name_if_empty"; target: SessionTarget; text: string }
     | { type: "idle_check" }
     | { type: "save_and_stop"; token: string }
@@ -145,7 +145,7 @@ function valid(q: Record<string, unknown>) {
         case "save_and_stop": return typeof q.token === "string" && q.token.length > 0;
         case "idle_check": return true;
         case "deliver": return deliver(q);
-        case "fork_point": return target(q.target);
+        case "fork_point": return target(q.target) && (q.runId === undefined || typeof q.runId === "string" && q.runId.length > 0);
         case "generate_title":
         case "name_if_empty":
             return target(q.target) && typeof q.text === "string" && q.text.length > 0 && q.text.length <= MAX_TITLE_BYTES;

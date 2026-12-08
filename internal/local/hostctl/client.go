@@ -2,20 +2,18 @@ package hostctl
 
 import (
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"strconv"
 	"time"
 
+	"github.com/baaaaaaaka/pi-helper/internal/hostframe"
 	"github.com/baaaaaaaka/pi-helper/internal/local/attach"
 )
 
 const (
-	maxControlFrame  = 16 << 20
 	maxControlEvents = 1 << 20
 	controlTimeout   = 5 * time.Second
 )
@@ -94,11 +92,11 @@ func withControl(ctx context.Context, endpoint attach.Endpoint, fn func(*control
 func (c *controlClient) call(q controlRequest, result any) error {
 	c.next++
 	q.ID = strconv.FormatUint(c.next, 10)
-	if err := writeControl(c.conn, q); err != nil {
+	if err := hostframe.Write(c.conn, q); err != nil {
 		return err
 	}
 	for i := 0; i < maxControlEvents; i++ {
-		ev, err := readControl(c.conn)
+		ev, err := hostframe.Read[controlEvent](c.conn)
 		if err != nil {
 			return err
 		}
@@ -114,39 +112,4 @@ func (c *controlClient) call(q controlRequest, result any) error {
 		return json.Unmarshal(ev.Result, result)
 	}
 	return errors.New("host response exceeded event limit")
-}
-
-func writeControl(w io.Writer, value controlRequest) error {
-	body, err := json.Marshal(value)
-	if err != nil {
-		return err
-	}
-	if len(body) > maxControlFrame {
-		return errors.New("host request exceeds frame limit")
-	}
-	frame := make([]byte, 4, 4+len(body))
-	binary.BigEndian.PutUint32(frame, uint32(len(body)))
-	n, err := w.Write(append(frame, body...))
-	if err == nil && n != 4+len(body) {
-		return io.ErrShortWrite
-	}
-	return err
-}
-
-func readControl(r io.Reader) (controlEvent, error) {
-	var header [4]byte
-	var ev controlEvent
-	if _, err := io.ReadFull(r, header[:]); err != nil {
-		return ev, err
-	}
-	size := binary.BigEndian.Uint32(header[:])
-	if size == 0 || size > maxControlFrame {
-		return ev, errors.New("invalid host frame size")
-	}
-	body := make([]byte, size)
-	if _, err := io.ReadFull(r, body); err != nil {
-		return ev, err
-	}
-	err := json.Unmarshal(body, &ev)
-	return ev, err
 }

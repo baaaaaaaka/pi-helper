@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/baaaaaaaka/pi-helper/internal/sqlitepub"
 	_ "modernc.org/sqlite"
 )
 
@@ -61,7 +62,7 @@ func open(path string, mode fileMode) (*Store, error) {
 }
 
 func prepareFile(path string, mode fileMode) error {
-	info, err := inspectSQLite(path)
+	info, err := sqlitepub.Inspect(path)
 	if mode == readWrite && errors.Is(err, os.ErrNotExist) {
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 			return err
@@ -69,7 +70,7 @@ func prepareFile(path string, mode fileMode) error {
 		if err := createFile(path); err != nil {
 			return err
 		}
-		info, err = inspectSQLite(path)
+		info, err = sqlitepub.Inspect(path)
 	}
 	if err != nil {
 		return err
@@ -137,7 +138,7 @@ func openSchema(db *sql.DB, path string, mode fileMode) error {
 		return checkVersion(v)
 	}
 	if v == 0 {
-		sealed, err := publicationExists(path)
+		sealed, err := sqlitepub.Exists(path)
 		if err != nil {
 			return err
 		}
@@ -153,7 +154,7 @@ func openSchema(db *sql.DB, path string, mode fileMode) error {
 	} else if err := checkVersion(v); err != nil {
 		return err
 	}
-	return sealSQLite(path)
+	return sqlitepub.Seal(path)
 }
 
 func initSchema(db *sql.DB) (err error) {

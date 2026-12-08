@@ -55,3 +55,19 @@ func TestApprovalRequiresExactFrozenLines(t *testing.T) {
 		}
 	}
 }
+
+func BenchmarkCompareApproved(b *testing.B) {
+	path := goldenPath("turns", "fixture")
+	const before, after = "   | model - gpt-5-codex, tier - standard\n", "   | model - fake/probe\n"
+	const messages = 128
+	body := strings.Repeat("   | model answer\n", messages)
+	baseline := []byte("title\n" + before + body)
+	actual := []byte("title\n" + after + body)
+	manifest := diff.Manifest{path: sha256.Sum256(baseline)}
+	rules := []approval{{ux: "H5", path: path, line: 2, before: before, after: after}}
+	for b.Loop() {
+		if report, err := compareApproved(manifest, path, baseline, actual, rules); err != nil || report != "" {
+			b.Fatalf("compare = %q, %v", report, err)
+		}
+	}
+}

@@ -15,16 +15,14 @@ import (
 	"github.com/baaaaaaaka/pi-helper/internal/core/lease"
 	"github.com/baaaaaaaka/pi-helper/internal/core/piagent"
 	"github.com/baaaaaaaka/pi-helper/internal/core/sessionlease"
-	"github.com/baaaaaaaka/pi-helper/internal/local/attach"
 	"github.com/baaaaaaaka/pi-helper/internal/local/hostctl"
 )
 
 const (
-	hostSlots                             = 8
-	peakHostRSS                           = 256 << 20
-	hostMemoryBudget                      = hostSlots * peakHostRSS
-	hostReapEvery                         = 30 * time.Second
-	reserveHost      hostctl.DeliveryMode = "reserve"
+	hostSlots        = 8
+	peakHostRSS      = 256 << 20
+	hostMemoryBudget = hostSlots * peakHostRSS
+	hostReapEvery    = 30 * time.Second
 )
 
 type PiRuntime struct {
@@ -73,15 +71,7 @@ func (h *hostPool) models(ctx context.Context) (piagent.PiModels, error) {
 	return piagent.PiModels{Node: pi.Node, Entry: pi.Entry, Cwd: h.cfg.Home, AgentDir: h.cfg.AgentDir, Now: h.cfg.Now}, err
 }
 
-type reservationKey struct{}
-
-type hostReservation struct {
-	cwd   string
-	conv  int64
-	lease *hostLease
-}
-
-func (h *hostPool) acquire(ctx context.Context, conv int64, target session.SessionID, cwd string) (*hostLease, error) {
+func (h *hostPool) acquire(ctx context.Context, conv int64, target session.SessionID, cwd string) (hostctl.Lease, error) {
 	if target.Path == "" {
 		if cwd == "" {
 			cwd = h.cfg.Home
@@ -98,19 +88,22 @@ func (h *hostPool) acquire(ctx context.Context, conv int64, target session.Sessi
 			return nil, err
 		}
 	}
-	receipt := &hostReservation{cwd: cwd, conv: conv}
-	if err := h.ctl.Deliver(context.WithValue(ctx, reservationKey{}, receipt), target.Path, hostctl.Delivery{Mode: reserveHost}); err != nil {
-		return nil, err
-	}
-	if target.HeaderID != "" && target != receipt.lease.host.id {
-		receipt.lease.Release()
-		return nil, errors.New("Pi host opened a different session")
-	}
-	return receipt.lease, nil
+	return h.ctl.Acquire(ctx, hostctl.Reservation{Session: target, Cwd: cwd, ConversationID: conv})
 }
 
 func (h *hostPool) Acquire(ctx context.Context, conv int64, target session.SessionID, cwd string) (piagent.HostLease, error) {
-	return h.acquire(ctx, conv, target, cwd)
+	lease, err := h.acquire(ctx, conv, target, cwd)
+	if err != nil {
+		return nil, err
+	}
+	return agentLease{lease}, nil
+}
+
+type agentLease struct{ hostctl.Lease }
+
+func (l agentLease) Endpoint() piagent.Endpoint {
+	ep := l.Lease.Endpoint()
+	return piagent.Endpoint{Socket: ep.Path, Token: ep.Token}
 }
 
 func (h *hostPool) Find(_ context.Context, id session.SessionID) (piagent.HostLease, bool, error) {
@@ -124,7 +117,10 @@ func (h *hostPool) Find(_ context.Context, id session.SessionID) (piagent.HostLe
 	if errors.Is(err, hostctl.ErrHostExited) {
 		return nil, false, nil
 	}
-	return lease, err == nil, err
+	if err != nil {
+		return nil, false, err
+	}
+	return agentLease{lease}, true, nil
 }
 
 func (h *hostPool) terminal(ctx context.Context, selector string) (endpointLease, error) {
@@ -139,16 +135,8 @@ func (h *hostPool) terminal(ctx context.Context, selector string) (endpointLease
 		}
 		return nil, err
 	}
-	return terminalLease{ref}, nil
+	return ref, nil
 }
-
-type terminalLease struct{ ref *hostLease }
-
-func (l terminalLease) Endpoint() attach.Endpoint {
-	ep := l.ref.Endpoint()
-	return attach.Endpoint{Path: ep.Socket, Token: ep.Token}
-}
-func (l terminalLease) Release() { l.ref.Release() }
 
 func (h *hostPool) newPath(cwd string) (string, error) {
 	if !filepath.IsAbs(cwd) {

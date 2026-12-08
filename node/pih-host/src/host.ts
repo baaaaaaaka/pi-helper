@@ -293,7 +293,7 @@ class HostedSession {
             case "set_thinking": return this.setThinking(request);
             case "fork_point":
                 this.checkTarget(request.target);
-                return { entryId: latestForkPoint(runtime.session.sessionManager), target: this.target };
+                return { entryId: latestForkPoint(runtime.session.sessionManager, request.runId), target: this.target };
             case "generate_title":
                 this.checkTarget(request.target);
                 return activity.track(() => generateTitle(runtime, request.text, this.parts.options.now(), signal));

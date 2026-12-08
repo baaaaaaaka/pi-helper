@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"github.com/baaaaaaaka/pi-helper/internal/channel/teams/sqlitestate"
+	"github.com/baaaaaaaka/pi-helper/internal/limitbuffer"
 )
 
 type TeamsPathMode string
@@ -219,17 +219,8 @@ func pathCommand(ctx context.Context, dir, file string, args ...string) (string,
 	cmd := exec.CommandContext(ctx, file, args...)
 	cmd.Dir = dir
 	cmd.WaitDelay = time.Second
-	var out pathProbeOutput
-	cmd.Stdout = &out
+	out := limitbuffer.New(maxTeamsPathBytes, "shell PATH output exceeds limit")
+	cmd.Stdout = out
 	err := cmd.Run()
 	return out.String(), err
-}
-
-type pathProbeOutput struct{ bytes.Buffer }
-
-func (b *pathProbeOutput) Write(p []byte) (int, error) {
-	if len(p) > maxTeamsPathBytes-b.Len() {
-		return 0, errors.New("shell PATH output exceeds limit")
-	}
-	return b.Buffer.Write(p)
 }

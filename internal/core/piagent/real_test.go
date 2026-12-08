@@ -75,7 +75,7 @@ func TestRealPiRunLookupAndFork(t *testing.T) {
 
 func checkFork(t *testing.T, f realEnv, thread string) {
 	t.Helper()
-	fork, err := f.agent.Fork(t.Context(), 1, thread, "", f.cwd)
+	fork, err := f.agent.Fork(t.Context(), 1, thread, "first", f.cwd)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,4 +226,25 @@ func TestRealPiInterruptInjectedInput(t *testing.T) {
 	}
 	checkResult(t, first, engine.StatusInterrupted, "")
 	checkResult(t, injected, engine.StatusInterrupted, "")
+}
+
+func TestRealPiDuplicateRemainsUncertain(t *testing.T) {
+	f := realFixture(t)
+	f.reply(t, fakemodel.Text("first reply"))
+	var thread string
+	req := engine.TurnRequest{ConvID: 1, TurnKey: "same-key", Cwd: f.cwd, Text: "first input"}
+	out, err := f.agent.Run(t.Context(), req, engine.TurnHooks{
+		ThreadStarted: func(id string) error { thread = id; return nil },
+	})
+	if err != nil || out.Status != engine.StatusCompleted || thread == "" {
+		t.Fatalf("first run = %+v, %v; thread = %q", out, err, thread)
+	}
+	req.ThreadID = thread
+	out, err = f.agent.Run(t.Context(), req, engine.TurnHooks{})
+	if !errors.Is(err, engine.ErrUnknownOutcome) || out.NotStarted {
+		t.Fatalf("duplicate run = %+v, %v", out, err)
+	}
+	if calls := len(f.model.RequestTimes()); calls != 1 {
+		t.Fatalf("duplicate reached the model: %d calls", calls)
+	}
 }

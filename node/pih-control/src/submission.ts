@@ -286,10 +286,10 @@ export class Submissions {
     deliver(input: Delivery) {
         if (this.state === "closed") throw new Error("Host is closing");
         if (!this.current || !sameTarget(this.current.target, input.target)) return "wrong_target";
+        const key = JSON.stringify([input.target.path, input.target.id, input.inputId]);
+        if (this.recent.has(key)) return "already_admitted";
         if (input.expectedRun !== undefined && input.expectedRun !== this.run?.runId) return "steer_expired";
         if (this.pending.length >= MAX_PENDING) throw new Error("Teams input queue is full");
-        const key = JSON.stringify([input.target.path, input.target.id, input.inputId]);
-        if (this.recent.has(key)) throw new Error("Input is already admitted: " + input.inputId);
         if (this.recent.size === MAX_RECENT_INPUTS) this.recent.delete(this.recent.values().next().value!);
         this.recent.add(key);
         this.pending.push(input);

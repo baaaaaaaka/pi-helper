@@ -10,8 +10,7 @@ package harness
 // and the reason).
 //
 // Teardown order: idle check (if the helper is quiescent) → Stop every
-// helper → clean exit and leaked processes → CPU budget → transcript golden
-// → the request-log invariants.
+// helper → process and request invariants → model calls → transcript golden → verdict.
 
 import (
 	"context"
@@ -204,10 +203,15 @@ func (s *Scenario) teardown() {
 	instances := s.stopInstances(res, suts)
 	s.checkLeaks(res)
 	cpu := s.checkCPU(res, instances)
-	golden := s.checkGolden(s.GoldenTranscript())
 	s.checkRequests(res, instances)
 	s.checkHistory(res)
-	s.emitVerdict(s.reportInvariants(res), golden, cpu)
+	invariants := s.reportInvariants(res)
+	golden := "error"
+	defer func() { s.emitVerdict(invariants, golden, cpu) }()
+	if s.Opts.CheckModel != nil {
+		s.Opts.CheckModel()
+	}
+	golden = s.checkGolden(s.GoldenTranscript())
 }
 
 func (s *Scenario) stopInstances(res *invResults, suts []SUT) []InstanceRecord {

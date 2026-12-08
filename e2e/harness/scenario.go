@@ -80,6 +80,8 @@ type Options struct {
 	Invariants Invariants
 	// Golden adjusts the transcript golden (golden.go).
 	Golden GoldenOptions
+	// CheckModel verifies the model requests after all SUT instances stop.
+	CheckModel func()
 }
 
 // Scenario owns one isolated run.

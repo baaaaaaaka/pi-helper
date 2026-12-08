@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/baaaaaaaka/pi-helper/internal/core/engine"
+	"github.com/baaaaaaaka/pi-helper/internal/limitbuffer"
 )
 
 const (
@@ -50,7 +51,7 @@ type modelProcess struct {
 	cmd     *exec.Cmd
 	in      io.WriteCloser
 	replies *bufio.Scanner
-	stderr  *modelBuffer
+	stderr  *limitbuffer.Buffer
 	queries int
 }
 
@@ -247,7 +248,7 @@ func (l *modelLookup) close() {
 
 func startModelProcess(pi PiModels) (*modelProcess, error) {
 	cmd := exec.Command(pi.Node, "--input-type=module", "--eval", modelsScript, pi.Entry, pi.Cwd, pi.AgentDir, strconv.Itoa(maxModelQueries))
-	p := &modelProcess{cmd: cmd, stderr: new(modelBuffer)}
+	p := &modelProcess{cmd: cmd, stderr: limitbuffer.New(maxModelOutput, "Pi model discovery exceeded output limit")}
 	cmd.Dir, cmd.Stderr, cmd.WaitDelay = pi.Cwd, p.stderr, modelExitLimit
 	out, err := cmd.StdoutPipe()
 	if err != nil {
@@ -307,13 +308,4 @@ func (p *modelProcess) cancel() {
 	if err := p.kill(); err != nil {
 		log.Print("piagent: could not terminate the model registry process")
 	}
-}
-
-type modelBuffer struct{ bytes.Buffer }
-
-func (b *modelBuffer) Write(p []byte) (int, error) {
-	if len(p) > maxModelOutput-b.Len() {
-		return 0, errors.New("Pi model discovery exceeded output limit")
-	}
-	return b.Buffer.Write(p)
 }

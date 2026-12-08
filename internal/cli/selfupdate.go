@@ -207,8 +207,8 @@ func (o *rootOptions) installRelease(ctx context.Context, cmd *cobra.Command, so
 	}
 	target, err := store.Install(ctx, binary.Path, release.Version, func(ctx context.Context, runtime self.Runtime) error {
 		check := exec.CommandContext(ctx, runtime.Path, "selftest", "--config", path)
-		var output limitedBuffer
-		check.Stdout, check.Stderr = &output, &output
+		output := newPiOutput()
+		check.Stdout, check.Stderr = output, output
 		if err := check.Run(); err != nil {
 			return fmt.Errorf("pih readiness check: %w: %s", err, output.String())
 		}
