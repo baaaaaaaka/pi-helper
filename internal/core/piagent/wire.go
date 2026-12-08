@@ -29,18 +29,19 @@ func (t target) session() session.SessionID {
 }
 
 type request struct {
-	Type     string  `json:"type"`
-	ID       string  `json:"id"`
-	Token    string  `json:"token,omitempty"`
-	Target   *target `json:"target,omitempty"`
-	InputID  string  `json:"inputId,omitempty"`
-	Text     *string `json:"text,omitempty"`
-	Images   []image `json:"images,omitempty"`
-	Mode     string  `json:"mode,omitempty"`
-	Selector string  `json:"selector,omitempty"`
-	Provider string  `json:"provider,omitempty"`
-	Model    string  `json:"model,omitempty"`
-	Level    string  `json:"level,omitempty"`
+	Type        string  `json:"type"`
+	ID          string  `json:"id"`
+	Token       string  `json:"token,omitempty"`
+	Target      *target `json:"target,omitempty"`
+	InputID     string  `json:"inputId,omitempty"`
+	Text        *string `json:"text,omitempty"`
+	Images      []image `json:"images,omitempty"`
+	Mode        string  `json:"mode,omitempty"`
+	ExpectedRun string  `json:"expectedRun,omitempty"`
+	Selector    string  `json:"selector,omitempty"`
+	Provider    string  `json:"provider,omitempty"`
+	Model       string  `json:"model,omitempty"`
+	Level       string  `json:"level,omitempty"`
 }
 
 type event struct {

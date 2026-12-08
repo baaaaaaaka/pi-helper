@@ -43,7 +43,8 @@ func (m mailboxOwner) ExecuteCLI(ctx context.Context, req exchange.CLIRequest) (
 	return exchange.CLIResult(res), err
 }
 
-func (r teamsRuntime) runMailbox(ctx context.Context, mail *exchange.Store, owner mailboxOwner) {
+func (r teamsRuntime) runMailbox(ctx context.Context, notifier *teamsWorkflowNotifier, owner mailboxOwner) {
+	mail := notifier.mail
 	ticker := time.NewTicker(mailboxInterval)
 	defer ticker.Stop()
 	var after string
@@ -54,7 +55,7 @@ func (r teamsRuntime) runMailbox(ctx context.Context, mail *exchange.Store, owne
 		if err := owner.store.Fence(); err != nil {
 			r.log.failure("Teams mailbox fence")
 		} else {
-			if err := applyWorkflowRequest(owner.store, mail); err != nil {
+			if err := notifier.applyPending(); err != nil {
 				r.log.failure("Teams Workflow request")
 			}
 			after = r.drainMailbox(ctx, mail, owner, now, after)

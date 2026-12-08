@@ -30,17 +30,13 @@ func TestFormulaRenderedAsCodeAndImage(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "turns", "FORMULA", harness.Options{
 		Guarantees: []string{"D13"}, Budget: 150 * time.Second, NoStart: true,
-		Title: "formula delivery is code during renderer install, code plus image after install, and code if Graph rejects the image",
+		Title: "a display formula is posted as TeX code plus a rendered image; during the renderer install and when Graph refuses the image it is code only, never held or dropped",
 	})
-	modelCount(s, 4)
+	modelCount(s, 3)
 	fifo, started := installFormulaStandIns(s)
 	s.StartSUT()
 	control := readyControlChat(s)
 	work, _ := newWorkChat(s, control, "formula")
-	cold := askFormula(s, control.ID, work.ID, s.Token("cold"))
-	s.Check("cold Node acquisition leaves only TeX code", cold.Hosted == 0 && strings.Contains(cold.Content, formulaCode),
-		"code block, no image", cold.Content)
-	pollAfter(s, work.ID)
 	during := askFormula(s, control.ID, work.ID, s.Token("during"))
 	s.Require("renderer installation starts without holding the answer", commandLimit, func() (bool, string) {
 		_, err := os.Stat(started)

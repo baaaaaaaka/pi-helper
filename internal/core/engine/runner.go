@@ -797,6 +797,7 @@ func (e *Engine) finish(ctx context.Context, cs *convState, tr store.Turn, out T
 		msgs           []store.OutMsg
 		err            error
 		notify         bool
+		upgrade        bool
 	)
 	base := fmt.Sprintf("turn:%d", tr.ID)
 	switch {
@@ -813,6 +814,13 @@ func (e *Engine) finish(ctx context.Context, cs *convState, tr store.Turn, out T
 		}
 		state, errText = store.TurnFailed, out.Error
 		msgs, err = e.statusNotice(base+":failed", retryWindowExpiredText(out))
+	case out.Status != StatusCompleted && piTooOld(out.Error):
+		state, errText = store.TurnFailed, out.Error
+		if out.NotStarted {
+			state = store.TurnNotStarted
+		}
+		upgrade = e.cfg.CodexUpgrader != nil
+		msgs, err = e.piTooOldNotice(base, errText)
 	case out.ActiveWriter:
 		e.waitForWriter(ctx, cs, tr, out)
 		return
@@ -864,20 +872,24 @@ func (e *Engine) finish(ctx context.Context, cs *convState, tr store.Turn, out T
 				return err
 			}
 		}
-		if notify || state == store.TurnFailed || state == store.TurnNotStarted {
-			summary, err := turnPrompt(tx, tr)
-			if err != nil {
+		if upgrade {
+			if err := e.requestPiUpgradeForTurn(tx, tr); err != nil {
 				return err
 			}
+		}
+		if notify || state == store.TurnFailed || state == store.TurnNotStarted {
 			kind, text := "", clipText(out.Final, 400)
 			if !notify {
 				kind, text = notifyAttention, catalogText("runner.finish.the-request-did-not-finish-open")
 			}
-			return e.addNotify(tx, pendingNotify{Turn: tr.ID, Conv: cs.id, Kind: kind, Text: text, Request: requestSummary(summary)})
+			return e.addTurnNotification(tx, tr, out, kind, text)
 		}
 		return nil
 	}) {
 		return
+	}
+	if upgrade {
+		wake(e.updateWake)
 	}
 	if tr.TranscriptProgress {
 		if tr.CodexTurnID == "" {
@@ -896,6 +908,18 @@ func (e *Engine) finish(ctx context.Context, cs *convState, tr store.Turn, out T
 	cs.capWake = time.Time{}
 	cs.lastTurnEnd = e.now()
 	e.mu.Unlock()
+}
+
+func (e *Engine) addTurnNotification(tx *store.Tx, tr store.Turn, out TurnOutcome, kind, text string) error {
+	n := pendingNotify{Turn: tr.ID, Conv: tr.ConvID, Kind: kind, Text: text}
+	if !out.JoinedNativeRun || kind == notifyAttention {
+		prompt, err := turnPrompt(tx, tr)
+		if err != nil {
+			return err
+		}
+		n.Request = requestSummary(prompt)
+	}
+	return e.addNotify(tx, n)
 }
 
 // commitFinish runs a turn's finish transaction. A failure (busy

@@ -19,13 +19,14 @@ func TestControlQuestion(t *testing.T) {
 		Budget:     150 * time.Second,
 	})
 	modelCount(s, 3)
+	slow := s.Token("slow")
 	control := readyControlChat(s)
 	chats := len(s.Graph.Chats())
 	checkControlQuestionContext(s, control.ID)
 
 	expectCommand(s, control.ID, "ask", "usage: ask <question>")
 	s.Check("bare ask runs nothing", len(s.Model.RequestTimes()) == 2, "two prior requests only", fmt.Sprint(len(s.Model.RequestTimes())))
-	checkControlQuestionCancel(s, control.ID)
+	checkControlQuestionCancel(s, control.ID, slow)
 	pollAfter(s, control.ID)
 	s.Check("a control answer gets no separate finished notice", countIn(s, control.ID, "The answer is ready in the work chat") == 0,
 		"0 notices", fmt.Sprint(s.Transcript(control.ID, 4)))
@@ -60,8 +61,7 @@ func checkControlQuestionContext(s *scenario, chat string) {
 	checkModelProfile(s, 2, "probe", "low")
 }
 
-func checkControlQuestionCancel(s *scenario, chat string) {
-	slow := s.Token("slow")
+func checkControlQuestionCancel(s *scenario, chat, slow string) {
 	block := fakemodel.NewBarrier()
 	enqueue(s, block)
 	post(s, chat, "please think about "+slow)

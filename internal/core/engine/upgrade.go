@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -300,6 +301,37 @@ func (e *Engine) requestCodexUpgrade(tx *store.Tx, cmd cmdJob) error {
 	if req.Conv == 0 {
 		req.Conv, req.Inbound, req.Quote = cmd.conv, cmd.inbound, cmd.quote
 	}
+	return tx.SetCodexRequest(req)
+}
+
+func piTooOld(text string) bool {
+	text = strings.ToLower(text)
+	return strings.Contains(text, "newer version of pi") ||
+		strings.Contains(text, "pi cli is too old")
+}
+
+func (e *Engine) piTooOldNotice(base, diagnostic string) ([]store.OutMsg, error) {
+	text := catalogText("upgrade.text-codex-too-old-manual")
+	if e.cfg.CodexUpgrader != nil {
+		text = catalogText("upgrade.text-codex-too-old")
+	}
+	text = catalogText("runner.finish.codex-said", text, userError(diagnostic))
+	return e.statusNotice(base+":pi-too-old", text)
+}
+
+func (e *Engine) requestPiUpgradeForTurn(tx *store.Tx, tr store.Turn) error {
+	var req codexRequest
+	if _, err := readCodexRequest(tx, &req); err != nil {
+		return err
+	}
+	if req.ID == "" {
+		req.ID = randHex(4)
+	}
+	target := store.CodexTarget{Conv: tr.ConvID, Inbound: tr.InboundID}
+	if slices.Contains(req.Targets, target) {
+		return nil
+	}
+	req.Targets = append(req.Targets, target)
 	return tx.SetCodexRequest(req)
 }
 

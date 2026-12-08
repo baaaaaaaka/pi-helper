@@ -129,6 +129,22 @@ test("P1-5 queued and running cancellation select exactly one input", timeout, a
     assert.ok(JSON.stringify(request.messages).includes("keep"));
 });
 
+test("pinned Teams input expires when the run ends without another boundary", timeout, async (t) => {
+    const x = await hosted(t);
+    const target = x.host.target;
+    const steer = (inputId: string, expectedRun: string) =>
+        x.command({ type: "deliver", target, inputId, mode: "steer", expectedRun, text: "must not launch" });
+    await x.f.command({ op: "reply", pause: "first", text: "final" });
+    await x.deliver("current", "running");
+    await x.f.command({ op: "wait", pause: "first" });
+    assert.deepEqual(await steer("wrong", "previous"), { status: "steer_expired" });
+    assert.deepEqual(await steer("pinned", "current"), { status: "queued" });
+    await x.f.command({ op: "release", pause: "first" });
+    await x.out.find((e) => e.type === "input" && e.status === "steer_expired" && e.inputId === "pinned");
+    assert.equal((await x.ended("current")).outcome, "completed");
+    assert.equal((await x.includeFile()).some((e) => e.data?.inputId === "pinned"), false);
+});
+
 test("P1-6 final uses the actual assistant entry after settle-time extension entries", timeout, async (t) => {
     const x = await hosted(t, async (f) => {
         await writeFile(join(f.cwd, ".pi", "extensions", "settle.ts"), `

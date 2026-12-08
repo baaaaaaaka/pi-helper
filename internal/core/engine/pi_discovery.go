@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
+	"strings"
 
 	"github.com/baaaaaaaka/pi-helper/internal/agent/session"
 	"github.com/baaaaaaaka/pi-helper/internal/core/engine/transcript"
@@ -57,10 +59,23 @@ func (e *Engine) discoverPi(ctx context.Context) {
 			d.cold = (d.cold + 1) % total
 		}
 	}
+	if m.firstPending {
+		prioritizeRecentPiSessions(d.pending)
+	}
 	d.pending = d.pending[e.considerFor(ctx, d.pending, firstWalkClassify):]
 	if done && m.firstPending && len(d.pending) == 0 {
 		e.finishPiDiscovery()
 	}
+}
+
+// Match cxp's startup priority within each bounded scan batch.
+func prioritizeRecentPiSessions(found []transcript.Found) {
+	slices.SortFunc(found, func(a, b transcript.Found) int {
+		if order := b.Info.MTime.Compare(a.Info.MTime); order != 0 {
+			return order
+		}
+		return strings.Compare(a.Path, b.Path)
+	})
 }
 
 func (e *Engine) closePiDiscovery() {

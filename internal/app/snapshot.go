@@ -38,6 +38,7 @@ type Status struct {
 	ReadGateUntil, WriteGateUntil time.Time
 	LastRead, LastWrite           time.Time
 	Workflow                      exchange.WorkflowRequest
+	Teams                         TeamsDetails
 }
 
 type Snapshot struct {

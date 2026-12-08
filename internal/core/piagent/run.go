@@ -20,6 +20,10 @@ func (a *Adapter) Run(ctx context.Context, req engine.TurnRequest, hooks engine.
 	if err != nil {
 		return notStarted(ctx, err)
 	}
+	id, err = a.resolveSession(id)
+	if err != nil {
+		return notStarted(ctx, err)
+	}
 	lease, err := a.cfg.Hosts.Acquire(ctx, req.ConvID, id, req.Cwd)
 	if err != nil {
 		return hostStartFailure(ctx, err)
@@ -167,6 +171,7 @@ func (a *Adapter) settled(ctx context.Context, r *attempt, ev event, hooks engin
 	out, found, err := a.Lookup(ctx, 0, ThreadID(r.target.session()), r.key)
 	if err == nil && found && out.CodexTurnID == ev.RunID && out.Status != engine.StatusUnknown && out.Status != engine.StatusInProgress {
 		r.started(hooks, out.CodexTurnID)
+		out.JoinedNativeRun = out.CodexTurnID != r.key
 		return out, nil
 	}
 	if err == nil {

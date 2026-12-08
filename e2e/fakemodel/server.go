@@ -39,7 +39,10 @@ type Reply struct {
 	Status     int
 	Error      string
 	RetryAfter int // seconds
+	ChatUsage  ChatUsage
 }
+
+type ChatUsage struct{ Input, Output int }
 
 type Request struct {
 	At   time.Time
@@ -97,7 +100,7 @@ func (s *Server) Enqueue(replies ...Reply) error {
 }
 
 func validateReply(r Reply) error {
-	if len(r.Steps) > maxSteps || !validStatus(r.Status) || r.RetryAfter < 0 || len(r.Error) > maxBody {
+	if len(r.Steps) > maxSteps || !validStatus(r.Status) || r.RetryAfter < 0 || len(r.Error) > maxBody || r.ChatUsage.Input < 0 || r.ChatUsage.Output < 0 {
 		return errors.New("invalid fake model reply")
 	}
 	if r.Status != 0 && len(r.Steps) > 0 {
@@ -294,7 +297,7 @@ type wire interface {
 func stream(ctx context.Context, w http.ResponseWriter, kind protocol, seq int, model string, reply Reply) error {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
-	var out wire = &chatWire{w: w, id: fmt.Sprintf("chatcmpl-%d", seq), model: model}
+	var out wire = &chatWire{w: w, id: fmt.Sprintf("chatcmpl-%d", seq), model: model, usage: reply.ChatUsage}
 	if kind == responses {
 		out = &responsesWire{w: w, id: fmt.Sprintf("resp_%d", seq), model: model, items: []fields{}}
 	}

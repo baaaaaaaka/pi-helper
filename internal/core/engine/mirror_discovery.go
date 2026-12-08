@@ -272,7 +272,10 @@ func (e *Engine) track(src store.TranscriptSource, catchUp int64) {
 // mirrorSession creates a work conversation for a local session and tracks
 // its rollout from offset.
 func (e *Engine) mirrorSession(ctx context.Context, src store.TranscriptSource, meta transcript.SessionMeta, offset, catchUp int64) {
-	first := e.firstSessionPrompt(src.Path)
+	first := ""
+	if offset == 0 {
+		first = e.firstSessionPrompt(src.Path)
+	}
 	machine := e.machineLabel() // reads the store: not inside the transaction
 	var id, bound int64
 	var label string

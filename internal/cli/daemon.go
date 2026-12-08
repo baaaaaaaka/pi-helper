@@ -43,6 +43,13 @@ func openSession(cmd *cobra.Command, args []string) error {
 }
 
 func (o *rootOptions) runTeams(cmd *cobra.Command, _ []string) error {
+	interval, err := cmd.Flags().GetDuration("interval")
+	if err != nil {
+		return err
+	}
+	if cmd.Flags().Changed("interval") && interval <= 0 {
+		return errors.New("--interval must be positive")
+	}
 	cfg, err := o.daemonConfig(cmd)
 	if err != nil {
 		return err
@@ -60,6 +67,21 @@ func (o *rootOptions) runTeams(cmd *cobra.Command, _ []string) error {
 	}
 	if desc != "" {
 		return errors.New(desc)
+	}
+	if cmd.Flags().Changed("interval") {
+		cfg.Teams.Interval = interval
+	}
+	cfg.TeamsStart = app.TeamsForeground
+	once, err := cmd.Flags().GetBool("once")
+	if err != nil {
+		return err
+	}
+	if once {
+		cfg.Teams.Mode = app.TeamsOnce
+		if err := launchDaemon(cmd, cfg); err != nil || cmd.Context().Err() != nil {
+			return err
+		}
+		return writeLine(cmd, "Teams poll cycle complete (--once); exiting")
 	}
 	return launchDaemon(cmd, cfg)
 }
@@ -113,7 +135,11 @@ func (o *rootOptions) daemonConfig(cmd *cobra.Command) (app.Config, error) {
 	}
 	cfg.Host, cfg.Seam, cfg.Now = host, seam, time.Now
 	cfg.TeamsPathConfig = app.TeamsPathConfig(r.configPath)
+	cfg.TeamsASRCommand = os.Getenv("PIH_TEAMS_ASR_COMMAND")
 	cfg.Version, cfg.Log = buildVersion(), cmd.ErrOrStderr()
+	if os.Getenv("PIH_PI_ENTRY") == "" {
+		cfg.PiUpgrader = managedPiUpgrade{r}
+	}
 	cfg.OpenPi = func(ctx context.Context) (app.PiRuntime, error) {
 		closePi, err := r.openPi(ctx)
 		return app.PiRuntime{Node: r.node, Entry: r.entry, Close: closePi}, err

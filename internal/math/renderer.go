@@ -90,13 +90,14 @@ func openRenderer(ctx context.Context, cfg Config, fonts *fontSource) (*managedR
 		err := fmt.Errorf("math: Node executable path %q is not absolute", runtime.Node)
 		return nil, errors.Join(err, runtime.Close())
 	}
-	return &managedRenderer{
-		runtime: runtime,
-		renderer: &teams.NodeMath{
-			Dir: cfg.Dir, Node: runtime.Node, Npm: cfg.Npm, Fonts: cfg.Fonts,
-			HTTP: fonts.client(), FontTimeout: fontCacheTimeout,
-		},
-	}, nil
+	renderer := &teams.NodeMath{
+		Dir: cfg.Dir, Node: runtime.Node, Npm: cfg.Npm, Fonts: cfg.Fonts,
+		HTTP: fonts.client(), FontTimeout: fontCacheTimeout,
+	}
+	if err := renderer.Prepare(ctx); err != nil {
+		return nil, errors.Join(err, runtime.Close())
+	}
+	return &managedRenderer{runtime: runtime, renderer: renderer}, nil
 }
 
 func (r *Renderer) Render(ctx context.Context, sources []string) ([]teams.MathResult, error) {

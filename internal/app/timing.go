@@ -43,3 +43,15 @@ func engineTiming(seam *testseam.Seam) (engine.Timing, float64) {
 	}
 	return t, seam.AccountReadRate()
 }
+
+// teamsPollIntervalTiming applies `pih teams run --interval d` (F-CLI-3):
+// the control chat, the activity scan and recently active chats are read
+// every d; the fastest tier never waits longer than d and the idle tiers
+// never read more often than d.
+func teamsPollIntervalTiming(t engine.Timing, d time.Duration) engine.Timing {
+	d = max(d, t.Tick)
+	t.Control, t.ScanInterval, t.Warm = d, d, d
+	t.Hot = min(t.Hot, d)
+	t.Cool, t.Cold = max(t.Cool, d), max(t.Cold, d)
+	return t
+}

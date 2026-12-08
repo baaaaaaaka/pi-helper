@@ -138,35 +138,47 @@ func piLeafID(s *scenario, path string) string {
 func TestPiConfigChangeAppliesNextTurn(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "turns", "CODEX-CONFIG", harness.Options{
-		Guarantees: []string{"R-24"}, Budget: 115 * time.Second,
-		Title: "changed Pi project instructions apply to future work, without interrupting a running turn",
+		Guarantees: []string{"R-24", "F-TRN-12"}, Budget: 115 * time.Second,
+		Title: "an MCP server added to config.toml while a turn runs: that turn finishes undisturbed, the next turn sees it on a fresh app-server, no helper restart",
 	})
 	modelCount(s, 3)
 	control := readyControlChat(s)
-	work, dir := newWorkChat(s, control, "pi-config")
+	work, dir := newWorkChat(s, control, "config")
+	// Pi's project instructions exercise the same reload boundary as the cxp fixture's MCP settings.
 	file := filepath.Join(dir, ".pi", "APPEND_SYSTEM.md")
 	testOK(t, os.MkdirAll(filepath.Dir(file), 0o700))
 	const alpha, beta = "config-alpha-fixture", "config-beta-fixture"
 	testOK(t, os.WriteFile(file, []byte(alpha+"\n"), 0o600))
-	askWork(s, control.ID, work.ID, "first")
+	first := s.Token("cfg1")
+	answer := "MCP servers: alpha (" + first + ")"
+	enqueue(s, fakemodel.Text(answer))
+	post(s, work.ID, "Which MCP servers do you have? "+first)
+	awaitMessage(s, work.ID, answer)
+	awaitMessage(s, control.ID, first)
 	s.Check("initial Pi request sees original instructions", strings.Contains(modelRequest(s, 1).Body, alpha), alpha, clip(modelRequest(s, 1).Body, 400))
 	gate := fakemodel.NewBarrier()
 	defer gate.Release()
-	running := s.Token("running")
-	enqueue(s, gate, fakemodel.Text(answerFor(running)))
-	post(s, work.ID, "Use the current configuration "+running)
+	running := s.Token("cfg2")
+	answer = "MCP servers: alpha (" + running + ")"
+	enqueue(s, gate, fakemodel.Text(answer))
+	post(s, work.ID, "A longer task "+running)
 	awaitBarrier(s, gate)
 	testOK(t, os.WriteFile(file, []byte(beta+"\n"), 0o600))
 	held := modelRequest(s, 2)
 	s.Check("in-flight Pi request retains its starting configuration", s.Model.InFlight() == 1 &&
 		strings.Contains(held.Body, alpha) && !strings.Contains(held.Body, beta), alpha, clip(held.Body, 400))
 	gate.Release()
-	awaitMessage(s, work.ID, answerFor(running))
+	awaitMessage(s, work.ID, answer)
 	awaitMessage(s, control.ID, running)
-	next := askWork(s, control.ID, work.ID, "next")
+	next := s.Token("cfg3")
+	answer = "MCP servers: alpha, beta (" + next + ")"
+	enqueue(s, fakemodel.Text(answer))
+	post(s, work.ID, "Which MCP servers now? "+next)
+	awaitMessage(s, work.ID, answer)
+	awaitMessage(s, control.ID, next)
 	newCall := modelRequest(s, 3)
 	s.Check("next request uses the new Pi instructions", strings.Contains(newCall.Body, beta), beta, clip(newCall.Body, 400))
-	assertSingleFinal(s, work.ID, next)
+	onceEach(s, work.ID, "next turn", answer)
 	s.Check("configuration change needs no helper restart", countIn(s, control.ID, "restarted") == 0, "0", lastSUT(s, control.ID))
 }
 

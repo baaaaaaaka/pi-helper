@@ -20,7 +20,7 @@ func TestOwnerThawedBeforeStaleKeepsTheState(t *testing.T) {
 	s := newScenario(t, "sharedhome", "TAKEOVER-THAW-EARLY", harness.Options{
 		Guarantees: []string{"F-XM-1", "R-1"}, Budget: leaseScenarioLimit,
 		Seam:  harness.Seam{Hostname: "host-a", Knobs: map[string]string{"Takeover": "30s"}},
-		Title: "an owner resumed before lease expiry answers; the standby stays silent",
+		Title: "shared home: an owner that hangs for less than the stale bound keeps the state; the standby never takes over",
 	})
 	modelCount(s, 2)
 	control := readyControlChat(s)
@@ -29,7 +29,7 @@ func TestOwnerThawedBeforeStaleKeepsTheState(t *testing.T) {
 	freezeOwner(s)
 	token := s.Token("held")
 	enqueue(s, fakemodel.Text(answerFor(token)))
-	post(s, chat, "While owner A is frozen "+token)
+	post(s, chat, "While A hangs "+token)
 	testThaw(s)
 	awaitMessage(s, chat, answerFor(token))
 	awaitMessage(s, control.ID, token)
@@ -43,7 +43,7 @@ func TestBatchHostDefersToInteractive(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "sharedhome", "TAKEOVER-BATCH", harness.Options{
 		Guarantees: []string{"F-XM-1"}, Budget: leaseScenarioLimit, Seam: sharedLeaseSeam("host-a"),
-		Title: "a batch-job standby defers to an interactive host during takeover",
+		Title: "shared home: when the owner hangs, an interactive standby takes over before a batch-job standby that noticed first",
 	})
 	modelCount(s, 2)
 	control := readyControlChat(s)
@@ -57,7 +57,7 @@ func TestBatchHostDefersToInteractive(t *testing.T) {
 	s.Check("batch host remains on standby", b.Running() && !servesTeams(b), "B running without ownership", b.Output())
 	assertPeerQuiet(s, b, 0)
 	token := s.Token("held")
-	answerByPeer(s, c, chat, "Interactive owner answers "+token, token)
+	answerByPeer(s, c, chat, "After A hangs "+token, token)
 	checkOwnerNotice(s, control.ID, "host-c")
 }
 
@@ -65,11 +65,11 @@ func TestCrashMidTakeover(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "sharedhome", "TAKEOVER-CRASH-MID", harness.Options{
 		Guarantees: []string{"F-XM-1", "R-13"}, Budget: leaseScenarioLimit, Seam: sharedLeaseSeam("host-a"),
-		Title: "a second standby recovers the same chats after the successor crashes during takeover",
+		Title: "shared home: a standby killed in the middle of a takeover leaves no state that blocks: a third host takes over from the last owner's store",
 	})
 	modelCount(s, 2)
 	control := readyControlChat(s)
-	chat := warmOwner(s, control, "crash-mid")
+	chat := warmOwner(s, control, "crashmid")
 	b := startStandby(s, "B", "host-b")
 	s.CrashSUT()
 	hold := s.Graph.AddFault(fakegraph.Fault{Name: "successor-start-held", Method: "GET", Kind: fakegraph.FaultLatency, Latency: commandLimit, Times: 1,
@@ -82,7 +82,7 @@ func TestCrashMidTakeover(t *testing.T) {
 	testOK(t, c.Start(s.Ctx()))
 	s.Require("host C owns the lease", commandLimit, func() (bool, string) { return servesTeams(c), c.Output() })
 	token := s.Token("held")
-	answerByPeer(s, c, chat, "After interrupted takeover "+token, token)
+	answerByPeer(s, c, chat, "After A hangs "+token, token)
 	checkOwnerNotice(s, control.ID, "host-c")
 }
 
@@ -91,22 +91,24 @@ func TestStandbyTakeoverOnStaleOwner(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "sharedhome", "STANDBY-TAKEOVER", harness.Options{
 		Guarantees: []string{"F-XM-1", "R-13"}, Budget: leaseScenarioLimit, Seam: sharedLeaseSeam("host-a"),
-		Title: "a hung owner stops serving; a standby takes over and the old owner is fenced",
+		Title: "shared home: a foreground start on a second host is refused, a service-run standby waits with no Graph traffic, takes over within 2-3 min after the owner hangs and announces it once; the old owner is fenced and makes no Graph write",
 	})
 	modelCount(s, 3)
 	control := readyControlChat(s)
 	chat := warmOwner(s, control, "standby")
-	refused := sharedPeer(s, "foreground", "host-refused")
-	testOK(t, refused.Start(s.Ctx()))
-	waitLeaseReport(s, refused)
-	s.Check("foreground start with a live owner is refused", !servesTeams(refused), "no ownership", refused.Output())
-	assertPeerQuiet(s, refused, 0)
-	testOK(t, refused.Stop(s.Ctx()))
+	from := s.Graph.LastSeq()
+	refused := s.RunCLIAs(commandLimit, harness.CLIAs{
+		Hostname: "host-refused", Env: map[string]string{"XDG_RUNTIME_DIR": t.TempDir()}, Poll: true,
+	}, "teams", "run")
+	s.Check("foreground start with a live owner is refused", refused.Code > 0 && strings.Contains(refused.Combined, "host-a"),
+		"exits naming the live owner", refused.Combined)
+	reqs := s.Graph.Requests(fakegraph.RequestFilter{Since: from, Instance: "pih-cli"})
+	s.Check("the refused start sends no Graph requests", len(reqs) == 0, "0", fmt.Sprint(reqs))
 	b := startStandby(s, "B", "host-b")
 	freezeOwner(s)
-	checkStaleTakeover(s, b, control.ID, chat)
-	token := s.Token("next")
-	answerByPeer(s, b, chat, "After the fence "+token, token)
+	checkStaleTakeover(s, b, control.ID, chat, "After A hangs")
+	token := s.Token("after")
+	answerByPeer(s, b, chat, "B keeps serving "+token, token)
 	chats := 0
 	for _, current := range s.Graph.Chats() {
 		if strings.HasPrefix(current.Topic, "🏠") {
@@ -120,7 +122,7 @@ func TestStandbyWaitsOutAFrozenWriter(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "sharedhome", "STANDBY-LOCKED", harness.Options{
 		Guarantees: []string{"F-XM-1", "R-13", "R-1"}, Budget: leaseScenarioLimit, Seam: sharedLeaseSeam("host-a"),
-		Title: "a SQLite write lock held by the frozen owner does not block takeover",
+		Title: "shared home: an owner frozen inside a store write does not block the takeover: the standby copies the store without its lock, keeps every session, answers once, and the old owner makes no Graph write",
 	})
 	modelCount(s, 2)
 	control := readyControlChat(s)
@@ -131,14 +133,19 @@ func TestStandbyWaitsOutAFrozenWriter(t *testing.T) {
 	testOK(t, err)
 	defer release()
 	freezeOwner(s)
-	checkStaleTakeover(s, b, control.ID, chat)
+	checkStaleTakeover(s, b, control.ID, chat, "While A is frozen")
 }
 
 func warmOwner(s *scenario, control fakegraph.ChatInfo, dir string) string {
 	s.T.Helper()
+	return warmOwnerWithPrompt(s, control, dir, "Owner A answers")
+}
+
+func warmOwnerWithPrompt(s *scenario, control fakegraph.ChatInfo, dir, prompt string) string {
+	s.T.Helper()
 	work, _ := newWorkChat(s, control, dir)
 	token := s.Token("first")
-	answerPrompt(s, work.ID, "Owner A answers "+token, token)
+	answerPrompt(s, work.ID, prompt+" "+token, token)
 	awaitMessage(s, control.ID, token)
 	waitOutboxSettled(s, entryStore(s))
 	return work.ID
@@ -173,11 +180,11 @@ func testThaw(s *scenario) {
 	}
 }
 
-func checkStaleTakeover(s *scenario, next harness.SUT, control, chat string) {
+func checkStaleTakeover(s *scenario, next harness.SUT, control, chat, prompt string) {
 	s.T.Helper()
 	token := s.Token("held")
 	enqueue(s, fakemodel.Text(answerFor(token)))
-	post(s, chat, "While A is frozen "+token)
+	post(s, chat, prompt+" "+token)
 	s.Require("standby obtains the stale lease", commandLimit, func() (bool, string) { return servesTeams(next), next.Output() })
 	answer := answerFor(token)
 	_, _ = s.WaitSUTMessage(chat, answer, commandLimit)

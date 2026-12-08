@@ -39,7 +39,7 @@ func TestRemovedCLICommands(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "commands", "DELETED-CLI", harness.Options{
 		Guarantees: []string{"removed-commands", "UX:J2"},
-		Title:      "`pih teams recover|probe-chat|drain`, `auth file-write`, `path mode captured-terminal|service`: unknown; auth read commands work; kept `path mode account-default` works",
+		Title:      "`cxp teams recover|probe-chat|drain`, `auth file-write`, `path mode captured-terminal|service`: unknown; auth read commands work; kept `path mode account-default` works",
 		Budget:     60 * time.Second,
 		NoStart:    true,
 	})

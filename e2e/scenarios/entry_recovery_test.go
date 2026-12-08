@@ -19,6 +19,7 @@ import (
 	"github.com/baaaaaaaka/pi-helper/e2e/fakegraph"
 	"github.com/baaaaaaaka/pi-helper/e2e/harness"
 	"github.com/baaaaaaaka/pi-helper/internal/app"
+	"github.com/baaaaaaaka/pi-helper/internal/core/store"
 	"github.com/baaaaaaaka/pi-helper/internal/service"
 	"github.com/baaaaaaaka/pi-helper/internal/update/self"
 )
@@ -189,27 +190,47 @@ func seedResumeCheck(s *scenario, path, chat, historic string, local localSessio
 func TestEntryWatchdogRuntimeLegacyLauncher(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "entry", "ENTRY-WATCHDOG-LEGACY", harness.Options{
-		Guarantees: []string{"entry-point", "F-XM-4"}, Budget: 90 * time.Second,
-		Title: "an unpinned watchdog honors the stopped native store and follows activation and rollback",
+		Guarantees: []string{"entry-point", "F-XM-4"}, Budget: 90 * time.Second, NoStart: true,
+		Title: "a watchdog entered by an older launcher without a pinned version follows activation and rollback",
 	})
-	control := readyControlChat(s)
-	work, _ := newWorkChat(s, control, "watchdog")
+	stop := s.RunCLIAs(commandLimit, harness.CLIAs{Poll: true}, "teams", "stop")
+	s.Check("watchdog fixture is stopped", stop.Code == 0, "exit 0", stop.Stdout+stop.Stderr)
 	path := entryStore(s)
-	waitOutboxSettled(s, path)
-	s.StopSUT()
-	db := openEntryFixture(s, path)
-	var label string
-	testOK(t, db.QueryRowContext(t.Context(), "SELECT label FROM conversations WHERE ext_chat_id=?", work.ID).Scan(&label))
-	out, code := s.RunCLI(commandLimit, "teams", "stop")
-	s.Check("watchdog fixture is stopped", code == 0, "exit 0", out)
+	work := seedWatchdogWork(s, path)
 	before := s.Graph.LastSeq()
 	watchdog := watchdogFixture(s)
 	watchdog.start(app.Stopped)
 	watchdog.checkVersions()
 	s.Check("the stopped watchdog stays off Graph", len(s.Graph.Requests(fakegraph.RequestFilter{Since: before})) == 0, "0 Graph requests", fmt.Sprint(s.RequestTail(8)))
+	db := openEntryFixture(s, path)
 	var actual string
-	testOK(t, db.QueryRowContext(t.Context(), "SELECT label FROM conversations WHERE ext_chat_id=?", work.ID).Scan(&actual))
-	s.Check("the stopped watchdog preserves the native chat", actual == label, label, actual)
+	testOK(t, db.QueryRowContext(t.Context(), "SELECT label FROM conversations WHERE ext_chat_id=?", work.ExtChatID).Scan(&actual))
+	s.Check("the stopped watchdog preserves the native chat", actual == work.Label, work.Label, actual)
+}
+
+func seedWatchdogWork(s *scenario, path string) store.NewConversation {
+	s.T.Helper()
+	fixture := filepath.Join(s.T.TempDir(), "core.sqlite")
+	st, err := store.OpenWith(fixture, store.Options{Now: s.Opts.Now})
+	testOK(s.T, err)
+	s.T.Cleanup(func() {
+		if st != nil {
+			testOK(s.T, st.Close())
+		}
+	})
+	_, err = st.Acquire(store.Ident{Host: harness.MachineLabel, PID: os.Getpid()})
+	testOK(s.T, err)
+	work := store.NewConversation{Label: "s001", Kind: store.KindWork, Channel: "teams", ExtChatID: "19:watchdog@thread.v2"}
+	testOK(s.T, st.Update(func(tx *store.Tx) error {
+		_, err := tx.CreateConversation(work)
+		return err
+	}))
+	testOK(s.T, st.Release())
+	testOK(s.T, st.Close())
+	st = nil
+	// The production kill switch prevents writes to the destination store.
+	testOK(s.T, os.Rename(fixture, path))
+	return work
 }
 
 func TestEntryWatchdogRuntimeUpgradeAndRollback(t *testing.T) {
