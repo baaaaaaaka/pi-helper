@@ -1,5 +1,9 @@
 # pih 状态（每小时更新，最新在上）
 
+## 2026-12-09 06:01
+- ASR 资产 r2：7 个平台全部构建成功；用已构建资产转写真实音频的验证中，linux-x64、linux-arm64、macos-x64 通过，macos-arm64 排队中，win-x64 / win-arm64 在启动 llama-server 时报 0xc0000106。P7 在本机（WSL 可直接运行 Windows 程序）复现并修复。修好后发布 r2 并写回 pins。
+- CI 保持全绿。
+
 ## 2026-12-09 04:53
 - CI 保持全绿（macOS / Windows / Ubuntu 原生检查、交叉编译、Linux 离线集成）。
 - ASR 资产：7 个平台全部能构建（Windows x64 改用 Clang 20 + MSVC 14.44）。两次构建的产物不逐字节一致，所以按工作流设计以 asset_rev=r2 发布；发布成功后把 r2 的 pins 写回代码，再跑一次"从已发布资产下载并转写真实音频"的验证。
