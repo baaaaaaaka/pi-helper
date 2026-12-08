@@ -4,7 +4,6 @@ import (
 	"context"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/baaaaaaaka/pi-helper/internal/core/store"
 )
@@ -79,7 +78,10 @@ func TestNewTUIBindsNativeThreadOrClosesUnboundConversation(t *testing.T) {
 
 func TestOpenTUIBlocksUpgradeWithoutDrainingNormalWork(t *testing.T) {
 	a := &tuiAgent{fakeAgent: newAgent(), done: make(chan struct{})}
-	r := newRig(t, func(c *Config) { c.Agent = a })
+	r := newRig(t, func(c *Config) {
+		c.Agent = a
+		c.Timing.ChatRate = c.Timing.Tick
+	})
 	r.ag = a.fakeAgent
 	work := r.newWork(t.TempDir())
 	r.ch.PostUser(work, "seed")
@@ -92,10 +94,17 @@ func TestOpenTUIBlocksUpgradeWithoutDrainingNormalWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer release()
 	drained := make(chan bool, 1)
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	go func() { drained <- r.e.drain(ctx, 5*time.Second) }()
+	go func() { drained <- r.e.drain(ctx, r.e.t.CodexDrain) }()
+	// This fixture has no registry loop to consume the drain's wake.
+	select {
+	case <-r.e.registryWake:
+	case <-testDeadline(t):
+		t.Fatal("updater did not enter drain")
+	}
 	// New work must still be admitted while the updater waits for a window.
 	r.ch.PostUser(work, "while window open")
 	r.wait("work continues during update wait", func() bool { return len(r.own(work, "ANSWER to while window open")) == 1 })

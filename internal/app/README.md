@@ -48,7 +48,7 @@ local daemon. `pih history open <session-id>` uses the same entry point.
   `goroutines.txt` in the private runtime directory. The daemon keeps running.
 
 The Teams publisher checks the lease generation without holding the lease I/O lock.
-The history query reads activity without starting or pinning a Pi host.
+The history probe has a 100 ms budget and reads activity without starting or pinning a Pi host.
 
 ## Tests
 
