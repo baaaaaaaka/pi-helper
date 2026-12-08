@@ -24,6 +24,7 @@ func TestGlobalDefaultsFromTheConfig(t *testing.T) {
 	settings := readSettings(t, path)
 	settings["defaultModel"] = "quick"
 	settings["defaultThinkingLevel"] = "medium"
+	delete(settings, "modelThinkingLevels")
 	settings["quietStartup"] = true
 	data, err := json.Marshal(settings)
 	testOK(t, err)

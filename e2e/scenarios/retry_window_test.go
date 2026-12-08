@@ -20,7 +20,7 @@ func TestCapacityWindowResetsAfterProgress(t *testing.T) {
 	s := newScenario(t, "turns", "CAP-WINDOW", harness.Options{
 		Guarantees: []string{"capacity-retry-5min", "UX:H3", "UX:H4"}, Budget: 100 * time.Second,
 		Seam:  harness.Seam{Knobs: map[string]string{"CapacityRetry": retryWindow.String(), "CapacityBackoff": "300ms"}},
-		Title: "capacity recovery renews its retry window after substantive work",
+		Title: "capacity error, then a continuation that works longer than the retry window and hits capacity again: retried again, answered once",
 	})
 	modelCount(s, 3)
 	control := readyControlChat(s)

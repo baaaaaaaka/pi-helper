@@ -715,20 +715,10 @@ func (e *Engine) loadTitleFacts(conv int64) (titleFacts, error) {
 func (e *Engine) autoName(f titleFacts) string {
 	name := ""
 	if target, ok := transcript.ParsePiThreadID(f.th.ThreadID); ok {
-		name, _ = transcript.PiSummary(target.Path, firstPromptMax)
-		if name == "" && f.first == "" && f.c.Title != "" {
-			// Preserve the topic derived from the first prompt if a transcript
-			// rewrite removed that prompt. A header-only session starts with
-			// the directory title and can still be named after its first turn.
-			placeholder := workTitle(e.machineLabel(), "", "", f.th.Cwd)
-			if f.c.Title != placeholder {
-				return ""
-			}
-		}
-		if f.path == "" {
-			f.path = target.Path
-		}
-	} else if e.fixtureDiscovery != nil && f.th.ThreadID != "" {
+		name, prompt := transcript.PiSummary(firstNonEmpty(f.path, target.Path), firstPromptMax)
+		return firstNonEmpty(strings.TrimSpace(name), promptTitle(f.first), promptTitle(prompt))
+	}
+	if e.fixtureDiscovery != nil && f.th.ThreadID != "" {
 		home := f.th.CodexHome
 		if home == "" && e.cfg.SessionsDir != "" {
 			home = filepath.Dir(e.cfg.SessionsDir)

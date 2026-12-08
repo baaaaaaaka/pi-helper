@@ -108,6 +108,38 @@ func TestOversizeMetadataAndNextEntry(t *testing.T) {
 	}
 }
 
+func TestMirrorResumesPastMalformedRecordAndWaitsForPartialLine(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "broken.jsonl")
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0o600)
+	checkError(t, err)
+	t.Cleanup(func() { checkError(t, f.Close()) })
+	prefix := testHeader + treeEntry("first", "") + "{bad JSON}\n"
+	tail := treeEntry("second", "first")
+	writeString(t, f, prefix+tail[:len(tail)-1])
+
+	strict, err := Open(path)
+	checkError(t, err)
+	if _, _, err := strict.Next(t.Context(), 0); err == nil {
+		t.Fatal("strict reader accepted malformed record")
+	}
+	mirror, err := ResumeMirror(path, Checkpoint{})
+	checkError(t, err)
+	entries, cp, err := mirror.Next(t.Context(), 0)
+	checkError(t, err)
+	if len(entries) != 1 || entries[0].ID != "first" || cp.EntryID != "first" ||
+		cp.Line != 3 || cp.Offset != int64(len(prefix)) {
+		t.Fatalf("mirror returned %d entries at %+v", len(entries), cp)
+	}
+	mirror, err = ResumeMirror(path, cp)
+	checkError(t, err)
+	writeString(t, f, "\n")
+	entries, cp, err = mirror.Next(t.Context(), 0)
+	checkError(t, err)
+	if len(entries) != 1 || entries[0].ID != "second" || cp.Line != 4 {
+		t.Fatalf("resumed mirror returned %d entries at %+v", len(entries), cp)
+	}
+}
+
 func TestSnapshotChangeKeepsCheckpoint(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "session.jsonl")
 	checkError(t, os.WriteFile(path, []byte(testHeader+treeEntry("first", "")), 0o600))

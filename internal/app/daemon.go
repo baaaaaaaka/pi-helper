@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/baaaaaaaka/pi-helper/internal/agent/session"
 	"github.com/baaaaaaaka/pi-helper/internal/assets"
 	"github.com/baaaaaaaka/pi-helper/internal/core/engine"
 	"github.com/baaaaaaaka/pi-helper/internal/core/lease"
@@ -26,12 +27,17 @@ type Network struct {
 	Close  func() error
 }
 
+type TeamsStartMode string
+
+const TeamsForeground TeamsStartMode = "foreground"
+
 type Config struct {
 	RuntimeDir, StateDir, AgentDir, CacheDir, Home string
 	Host, HostEntry, Version                       string
 	TeamsPathConfig, TeamsASRCommand               string
 	Teams                                          *TeamsConfig
 	PiUpgrader                                     engine.CodexUpgrader
+	TeamsStart                                     TeamsStartMode
 	Seam                                           *testseam.Seam
 	Now                                            func() time.Time
 	Log                                            io.Writer
@@ -104,7 +110,7 @@ func runDaemon(parent context.Context, cfg Config, network Network, self lease.I
 	local := &localReport{cfg: cfg, self: self, mode: LocalOnly}
 	brokerDone := make(chan error, 1)
 	workers.Go(func() { brokerDone <- broker.run(ctx) })
-	restart := make(chan error, 1)
+	teamsExit := make(chan error, 1)
 	if cfg.Teams != nil {
 		local.observe(Standby, 0)
 		var configDir string
@@ -113,22 +119,27 @@ func runDaemon(parent context.Context, cfg Config, network Network, self lease.I
 		}
 		teams := teamsRuntime{cfg: cfg.Teams, self: self, now: cfg.Now, http: network.HTTP, assets: network.Assets,
 			log: log, seam: cfg.Seam, sessions: cfg.SessionsDir(), cache: cfg.CacheDir, version: cfg.Version,
-			configDir: configDir, home: cfg.Home, asrCommand: cfg.TeamsASRCommand,
+			configDir: configDir, home: cfg.Home, asrCommand: cfg.TeamsASRCommand, start: cfg.TeamsStart,
 			observe: local.observe, piUpgrader: cfg.PiUpgrader, agent: func(ctx context.Context) (engine.Agent, error) {
 				models, err := hosts.models(ctx)
 				if err != nil {
 					return nil, err
 				}
-				return piagent.New(piagent.Config{Hosts: hosts, Pi: models}), nil
+				return piagent.New(piagent.Config{Hosts: hosts, Pi: models, ResolveSession: func(id session.SessionID) (session.SessionID, error) {
+					return resolveTeamSession(cfg.SessionsDir(), id)
+				}}), nil
 			}}
 		workers.Go(func() {
 			err := teams.run(ctx)
-			if errors.Is(err, engine.ErrRestart) || cfg.Teams.Mode == TeamsOnce {
-				restart <- err
-			} else if ctx.Err() == nil {
-				local.observe(Stopped, 0)
-				log.failure("Teams engine")
+			if ctx.Err() != nil {
+				return
 			}
+			if errors.Is(err, engine.ErrRestart) || cfg.TeamsStart == TeamsForeground || cfg.Teams.Mode == TeamsOnce {
+				teamsExit <- err
+				return
+			}
+			local.observe(Stopped, 0)
+			log.failure("Teams engine")
 		})
 	}
 	workers.Go(func() { local.run(ctx, hosts, log) })
@@ -136,7 +147,7 @@ func runDaemon(parent context.Context, cfg Config, network Network, self lease.I
 	select {
 	case <-parent.Done():
 		return nil
-	case err := <-restart:
+	case err := <-teamsExit:
 		return err
 	case err := <-brokerDone:
 		if parent.Err() != nil {

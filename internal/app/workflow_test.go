@@ -9,7 +9,8 @@ import (
 	"github.com/baaaaaaaka/pi-helper/internal/core/store"
 )
 
-func TestWorkflowMailboxAppliesAndAcknowledges(t *testing.T) {
+func workflowFixture(t *testing.T) (*teamsWorkflowNotifier, exchange.WorkflowRequest) {
+	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "core.sqlite")
 	keyFile := filepath.Join(dir, "webhook")
@@ -20,7 +21,11 @@ func TestWorkflowMailboxAppliesAndAcknowledges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.Close()
+	t.Cleanup(func() {
+		if err := st.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	if _, err := st.Acquire(store.Ident{Host: "owner", PID: 1}); err != nil {
 		t.Fatal(err)
 	}
@@ -28,24 +33,57 @@ func TestWorkflowMailboxAppliesAndAcknowledges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer mail.Close()
-	notifier := teamsWorkflowNotifier{st: st}
-	want := exchange.WorkflowRequest{Enabled: true, WebhookURLFile: keyFile}
+	t.Cleanup(func() {
+		if err := mail.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	return &teamsWorkflowNotifier{st: st, mail: mail, dir: dir},
+		exchange.WorkflowRequest{Enabled: true, WebhookURLFile: keyFile}
+}
+
+func TestWorkflowMailboxAppliesAndAcknowledges(t *testing.T) {
+	notifier, want := workflowFixture(t)
 	for _, req := range []exchange.WorkflowRequest{want, {}} {
-		if err := mail.SetWorkflow("change", req); err != nil {
+		if err := notifier.mail.SetWorkflow("change", req); err != nil {
 			t.Fatal(err)
 		}
-		if err := applyWorkflowRequest(st, mail); err != nil {
+		if err := notifier.applyPending(); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := readWorkflow(st); err != nil || got != req {
+		if got, err := ReadWorkflow(notifier.st); err != nil || got != req {
 			t.Fatalf("stored workflow = %+v, %v; want %+v", got, err, req)
 		}
 		if got := notifier.Available(); got != req.Enabled {
 			t.Fatalf("notifier available = %v, want %v", got, req.Enabled)
 		}
-		if _, _, pending, err := mail.Workflow(); pending || err != nil {
+		if _, _, pending, err := notifier.mail.Workflow(); pending || err != nil {
 			t.Fatalf("pending after apply = %v, %v", pending, err)
 		}
+	}
+}
+
+func TestWorkflowChatOverridesEarlierMailboxSetting(t *testing.T) {
+	notifier, want := workflowFixture(t)
+	const chatURL = "https://workflow.example.test/chat"
+	if err := notifier.mail.SetWorkflow("before-chat", want); err != nil {
+		t.Fatal(err)
+	}
+	if err := notifier.SetWebhook(chatURL); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := notifier.url(); err != nil || got != chatURL {
+		t.Fatalf("webhook after chat command = %q, %v", got, err)
+	}
+	if _, _, pending, err := notifier.mail.Workflow(); pending || err != nil {
+		t.Fatalf("older mailbox request remains = %v, %v", pending, err)
+	}
+	info, err := os.Stat(filepath.Join(notifier.dir, workflowChatSecretName))
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("chat secret permissions: %v, %v", info, err)
+	}
+	if err := notifier.DisableWebhook(); err != nil || notifier.Available() {
+		t.Fatalf("disable webhook: %v", err)
 	}
 }

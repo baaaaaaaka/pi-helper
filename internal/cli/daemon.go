@@ -71,6 +71,7 @@ func (o *rootOptions) runTeams(cmd *cobra.Command, _ []string) error {
 	if cmd.Flags().Changed("interval") {
 		cfg.Teams.Interval = interval
 	}
+	cfg.TeamsStart = app.TeamsForeground
 	once, err := cmd.Flags().GetBool("once")
 	if err != nil {
 		return err

@@ -16,7 +16,7 @@ func TestControlModelCommands(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "commands", "CMD-MODEL-CTL", harness.Options{
 		Guarantees: []string{"F-TRN-7", "UX:C1", "UX:G3"},
-		Title:      "Control model commands select the model used by control questions",
+		Title:      "`model status|list|switch|reset` in the Control chat change the control questions' model, with v0.1.20's texts",
 		Budget:     120 * time.Second,
 	})
 	modelCount(s, 1)

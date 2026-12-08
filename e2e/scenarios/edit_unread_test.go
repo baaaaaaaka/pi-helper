@@ -20,12 +20,13 @@ func TestUnreadMark(t *testing.T) {
 		Budget:     150 * time.Second,
 	})
 	modelCount(s, 2)
+	readyMirror(s)
 	control := readyControlChat(s)
 	work, _ := newWorkChat(s, control, "unread")
 	t1 := askWork(s, control.ID, work.ID, "one")
 	t2 := askWork(s, control.ID, work.ID, "two")
 	checkUnreadMarks(s, work.ID, control.ID, t1, t2)
-	checkCatchupDoesNotMarkUnread(s)
+	checkCatchupDoesNotMarkUnread(s, control.ID)
 }
 
 func checkUnreadMarks(s *scenario, work, control, t1, t2 string) {
@@ -53,10 +54,9 @@ func checkUnreadMarks(s *scenario, work, control, t1, t2 string) {
 	s.Check("each answer marks the chat unread once, from that answer on", same, fmt.Sprintf("%v", want), fmt.Sprintf("%v", got))
 	ctl := s.Graph.Requests(fakegraph.RequestFilter{Route: "POST /chats/{chat}/markChatUnreadForUser", ChatID: control})
 	s.Check("the control chat is not marked unread", len(ctl) == 0, "0", fmt.Sprint(len(ctl)))
-
 }
 
-func checkCatchupDoesNotMarkUnread(s *scenario) {
+func checkCatchupDoesNotMarkUnread(s *scenario, control string) {
 	s.StopSUT()
 	old := s.Token("old")
 	seedLocalSession(s, 2, s.Env.WorkDir(s.T, "caught-up"), dashboardFixtureTime(), "Earlier local work", "Old answer "+old)
@@ -74,6 +74,7 @@ func checkCatchupDoesNotMarkUnread(s *scenario) {
 	if caught.ID != "" {
 		pollAfter(s, caught.ID)
 	}
+	awaitMessage(s, control, "New local Pi chats (1)")
 	writes := 0
 	for _, rq := range s.Graph.Requests(fakegraph.RequestFilter{ChatID: caught.ID, Since: from}) {
 		if rq.Route == "POST /chats/{chat}/markChatUnreadForUser" || rq.Route == "PATCH /chats/{chat}" || rq.Route == "PATCH /chats/{chat}/messages/{message}" {
