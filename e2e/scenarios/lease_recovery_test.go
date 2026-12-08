@@ -9,6 +9,7 @@ import (
 	"github.com/baaaaaaaka/pi-helper/e2e/fakegraph"
 	"github.com/baaaaaaaka/pi-helper/e2e/fakemodel"
 	"github.com/baaaaaaaka/pi-helper/e2e/harness"
+	"github.com/baaaaaaaka/pi-helper/e2e/vtclient"
 )
 
 const takeoverNoticeText = "The helper now runs on"
@@ -96,6 +97,7 @@ func TestStandbyTakeoverOnStaleOwner(t *testing.T) {
 	modelCount(s, 3)
 	control := readyControlChat(s)
 	chat := warmOwner(s, control, "standby")
+	closeTakeoverSession(s)
 	from := s.Graph.LastSeq()
 	refused := s.RunCLIAs(commandLimit, harness.CLIAs{
 		Hostname: "host-refused", Env: map[string]string{"XDG_RUNTIME_DIR": t.TempDir()}, Poll: true,
@@ -127,6 +129,7 @@ func TestStandbyWaitsOutAFrozenWriter(t *testing.T) {
 	modelCount(s, 2)
 	control := readyControlChat(s)
 	chat := warmOwner(s, control, "locked")
+	closeTakeoverSession(s)
 	b := startStandby(s, "B", "host-b")
 	path := entryStore(s)
 	release, err := harness.HoldStoreWriteLock(path, commandLimit)
@@ -134,6 +137,18 @@ func TestStandbyWaitsOutAFrozenWriter(t *testing.T) {
 	defer release()
 	freezeOwner(s)
 	checkStaleTakeover(s, b, control.ID, chat, "While A is frozen")
+}
+
+func closeTakeoverSession(s *scenario) {
+	s.T.Helper()
+	// The SQLite owner and Pi's session writer have independent leases.
+	// Leave the existing session closed so the successor can reopen it.
+	terminal := attachTerminal(s, onePiSession(s))
+	terminal.input(s, "/new\r")
+	terminal.awaitFrame(s, func(frame vtclient.Snapshot) bool {
+		return strings.Contains(strings.Join(frame.Lines, "\n"), "New session started")
+	})
+	testOK(s.T, terminal.link.Close())
 }
 
 func warmOwner(s *scenario, control fakegraph.ChatInfo, dir string) string {
@@ -187,9 +202,10 @@ func checkStaleTakeover(s *scenario, next harness.SUT, control, chat, prompt str
 	post(s, chat, prompt+" "+token)
 	s.Require("standby obtains the stale lease", commandLimit, func() (bool, string) { return servesTeams(next), next.Output() })
 	answer := answerFor(token)
-	_, _ = s.WaitSUTMessage(chat, answer, commandLimit)
+	awaitMessage(s, chat, answer)
 	finals := s.SUTMessagesContaining(chat, answer)
 	s.Check("standby answers exactly once in the existing chat", len(finals) == 1 && finals[0].Instance == next.Instance(), next.Instance(), fmt.Sprint(finals))
+	awaitMessage(s, control, token)
 	checkOwnerNotice(s, control, "host-b")
 	from, before := s.Graph.LastSeq(), s.SUT.Output()
 	testThaw(s)
