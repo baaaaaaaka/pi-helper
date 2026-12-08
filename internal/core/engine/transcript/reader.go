@@ -12,6 +12,8 @@ import (
 // outputs) are skipped without being buffered.
 const MaxLine = 16 << 20
 
+const lineReadBlock = 64 << 10
+
 // Line is one complete record line (without its newline).
 type Line struct {
 	Off, End int64 // byte range of the line including its newline
@@ -51,7 +53,7 @@ func ReadLimited(f *os.File, off, maxBytes int64, maxRecords int) (lines []Line,
 		}
 		align = b[0] != '\n'
 	}
-	r := bufio.NewReaderSize(io.NewSectionReader(f, off, 1<<62), 64<<10)
+	r := bufio.NewReaderSize(io.NewSectionReader(f, off, 1<<62), lineReadBlock)
 	pos := off
 	var read int64
 	for (maxBytes <= 0 || read < maxBytes) && (maxRecords <= 0 || len(lines) < maxRecords) {
@@ -94,51 +96,74 @@ func ignoreEOF(err error) error {
 // without being buffered (B6: a 2 MB tool output no longer allocates
 // about 5 MB).
 func readLine(r *bufio.Reader) (data []byte, n int64, over, cut, complete bool, err error) {
-	var buf []byte
-	checked := false // the head was looked at (a long line's head is final)
+	var line lineBuffer
 	for {
-		chunk, e := r.ReadSlice('\n')
-		n += int64(len(chunk))
-		full := errors.Is(e, bufio.ErrBufferFull)
+		chunk, err := r.ReadSlice('\n')
 		switch {
-		case over:
-		case cut:
-			if n > MaxLine {
-				over, cut, buf = true, false, nil // as before: an oversize line is not parsed
-			}
-		case int64(len(buf)+len(chunk)) > MaxLine:
-			over, buf = true, nil
-		case full && len(buf) == 0 && len(chunk) > cheapRecordAt:
-			checked = true
-			if _, ok := parseHead(chunk, true); ok {
-				buf, cut = append([]byte(nil), chunk[:cutHead]...), true
-			} else {
-				buf = append(buf, chunk...)
-			}
+		case err == nil:
+			line.add(chunk, lineEnd)
+			return line.data(), line.n, line.over, line.cut, true, nil
+		case errors.Is(err, bufio.ErrBufferFull):
+			line.add(chunk, lineFragment)
 		default:
-			buf = append(buf, chunk...)
-			if full && !checked && len(buf) > cheapRecordAt {
-				checked = true
-				if _, ok := parseHead(buf, true); ok {
-					buf, cut = append([]byte(nil), buf[:cutHead]...), true
-				}
-			}
-		}
-		switch {
-		case e == nil:
-			if !over && !cut {
-				buf = buf[:len(buf)-1]
-				if len(buf) > 0 && buf[len(buf)-1] == '\r' {
-					buf = buf[:len(buf)-1]
-				}
-			}
-			return buf, n, over, cut, true, nil
-		case full:
-			continue
-		default:
-			return nil, n, over, cut, false, e
+			line.add(chunk, lineEnd)
+			return nil, line.n, line.over, line.cut, false, err
 		}
 	}
+}
+
+type lineBuffer struct {
+	buf                []byte
+	n                  int64
+	checked, cut, over bool
+}
+
+type linePart int
+
+const (
+	lineFragment linePart = iota
+	lineEnd
+)
+
+func (l *lineBuffer) add(chunk []byte, part linePart) {
+	l.n += int64(len(chunk))
+	switch {
+	case l.over:
+	case l.n > MaxLine:
+		l.over, l.cut, l.buf = true, false, nil
+	case l.cut:
+	case !l.checked && (l.n > lineReadBlock || l.n == lineReadBlock && part == lineFragment):
+		l.classify(chunk)
+	default:
+		l.buf = append(l.buf, chunk...)
+	}
+}
+
+func (l *lineBuffer) classify(chunk []byte) {
+	l.checked = true
+	if len(l.buf) == 0 {
+		if _, ok := parseHead(chunk[:lineReadBlock], true); ok {
+			l.buf, l.cut = append([]byte(nil), chunk[:cutHead]...), true
+			return
+		}
+		l.buf = append(l.buf, chunk...)
+		return
+	}
+	l.buf = append(l.buf, chunk...)
+	if _, ok := parseHead(l.buf[:lineReadBlock], true); ok {
+		l.buf, l.cut = append([]byte(nil), l.buf[:cutHead]...), true
+	}
+}
+
+func (l *lineBuffer) data() []byte {
+	if l.over || l.cut {
+		return l.buf
+	}
+	buf := l.buf[:len(l.buf)-1]
+	if len(buf) > 0 && buf[len(buf)-1] == '\r' {
+		buf = buf[:len(buf)-1]
+	}
+	return buf
 }
 
 // FileInfo is what the mirror compares between scans.

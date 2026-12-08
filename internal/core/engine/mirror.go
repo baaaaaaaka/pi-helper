@@ -1,33 +1,33 @@
 package engine
 
 import (
-	"bytes"
 	"context"
+<<<<<<< HEAD
 	"crypto/sha256"
 	"errors"
+=======
+>>>>>>> mod/F4
 	"fmt"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/baaaaaaaka/pi-helper/internal/channel"
 	"github.com/baaaaaaaka/pi-helper/internal/core/engine/transcript"
 	"github.com/baaaaaaaka/pi-helper/internal/core/store"
 )
 
 // The mirror posts the turns a person runs in Pi itself (TUI, IDE) to
 // the session's work chat: the prompt ("🧑‍💻 User: …") and the final answer of
-// every turn the helper did not run. Unchanged files cost one stat per
-// tick and no store access.
+// every turn the helper did not run.
 
 const (
-	mirrorChunk      = 1 << 20 // bytes read per Read call
-	mirrorPassMax    = 8 << 20 // bytes read per file per pass
-	firstPromptMax   = 256 << 10
-	mirrorRecordsMax = 256
+	mirrorChunk       = 1 << 20   // bytes read per Read call
+	mirrorPassMax     = 256 << 10 // transcript bytes read per tick
+	mirrorPassRecords = 32
+	firstPromptMax    = 256 << 10
+	mirrorRecordsMax  = 256
 )
 
 type mirrorState struct {
@@ -38,6 +38,8 @@ type mirrorState struct {
 	progressTurns   map[string]int64
 	skipTurns       map[string]bool // helper-owned Pi turn id -> shared transport
 	files           map[string]*mirrorFile
+	poll            *mirrorSchedule
+	watch           *mirrorWatch
 	blocked         map[int64]map[string]blockedMirrorThread
 	rebindJobs      chan rebindRequest
 	rebindActive    chan rebindRequest
@@ -97,6 +99,7 @@ const oldWalkFiles = 256
 type mirrorFile struct {
 	src           store.TranscriptSource
 	tracker       *transcript.Tracker
+	scan          transcript.BatchReader
 	info          transcript.FileInfo
 	proof         store.MirrorCheckpoint
 	proofHash     mirrorHash
@@ -114,7 +117,9 @@ type mirrorFile struct {
 	fails   int
 	retryAt time.Time
 	// nextStat is when mirrorPoll stats the rollout next (B1).
-	nextStat time.Time
+	nextStat       time.Time
+	pollIndex      int
+	catchUpPending bool
 	// catchUpEnd is the file end when this process began catching the
 	// rollout up (catchUpSet once known): see catchingUp.
 	catchUpEnd int64
@@ -146,6 +151,13 @@ type mirrorFile struct {
 // content and notifies nobody. A record past that end is live and can
 // produce an owner notification for its final.
 func (f *mirrorFile) catchingUp(o transcript.Output) bool { return o.End <= f.catchUpEnd }
+
+func (f *mirrorFile) readOffset() int64 {
+	if f.tracker != nil {
+		return f.tracker.Offset()
+	}
+	return f.src.Offset
+}
 
 // catchUpFrom sets the catch-up end of a rollout first seen in state at:
 // what it held then if it existed when the engine started (atStart), else
@@ -246,12 +258,8 @@ func (e *Engine) mirrorInit() error {
 	if err != nil {
 		return err
 	}
-	var legacy map[string]string
-	if err := e.st.Read(func(tx *store.Tx) error {
-		var err error
-		legacy, err = tx.MetaPrefix(metaRealignPrefix)
-		return err
-	}); err != nil {
+	meta, err := e.loadMirrorMeta()
+	if err != nil {
 		return err
 	}
 	m.progressTurns, m.progressClients, err = e.st.TranscriptProgressTurns()
@@ -281,6 +289,29 @@ func (e *Engine) mirrorInit() error {
 	m.rebindJobs = make(chan rebindRequest, min(max(len(srcs), 16), 1024))
 	e.mirror = m
 	e.importLoad() // import.go
+	e.restoreMirrorFiles(srcs, proofs, meta)
+	e.mirrorHistory()
+	return nil
+}
+
+type mirrorMeta struct{ legacy, namespaces map[string]string }
+
+func (e *Engine) loadMirrorMeta() (mirrorMeta, error) {
+	var data mirrorMeta
+	err := e.st.Read(func(tx *store.Tx) error {
+		var err error
+		data.legacy, err = tx.MetaPrefix(metaRealignPrefix)
+		if err != nil {
+			return err
+		}
+		data.namespaces, err = tx.MetaPrefix(metaMirrorNSPrefix)
+		return err
+	})
+	return data, err
+}
+
+func (e *Engine) restoreMirrorFiles(srcs []store.TranscriptSource, proofs map[int64]store.MirrorCheckpoint, meta mirrorMeta) {
+	m := e.mirror
 	for _, s := range srcs {
 		if _, ok := transcript.ParsePiThreadID(s.ThreadID); !ok && e.fixtureDiscovery == nil {
 			continue
@@ -295,17 +326,20 @@ func (e *Engine) mirrorInit() error {
 		proof := proofs[s.ID]
 		f := &mirrorFile{src: s, proof: proof,
 			info:          transcript.FileInfo{Size: s.Size, MTime: fromMS(s.MTime), Inode: s.Inode, Device: proof.Device},
-			legacyRealign: interruptedMirrorRealign(legacy[realignKey(s.ID)], s.Offset)}
+			legacyRealign: interruptedMirrorRealign(meta.legacy[realignKey(s.ID)], s.Offset)}
 		if f.legacyRealign {
 			e.mirrorBlocked(f, true)
 			e.logf("mirror: %s paused after interrupted legacy recovery (chat %d); review before running helper publish-history full", filepath.Base(s.Path), s.ConvID)
 		}
+<<<<<<< HEAD
 		f.tracker = e.mirrorTracker(f)
 		e.importRestore(f) // import.go
+=======
+		f.ns = meta.namespaces[mirrorNSKey(s.ID)]
+		e.restoreMirrorImport(f)
+>>>>>>> mod/F4
 		m.files[s.Path] = f
 	}
-	e.mirrorHistory()
-	return nil
 }
 
 func (e *Engine) convOpen(id int64) bool {
@@ -331,6 +365,7 @@ func (e *Engine) mirrorLoop(ctx context.Context) {
 	verify.Go(func() { e.mirrorVerifyLoop(verifyCtx, e.mirror.rebindJobs) })
 	verify.Go(func() { e.mirrorVerifyLoop(verifyCtx, e.mirror.rebindActive) })
 	defer func() { cancelVerify(); verify.Wait() }()
+<<<<<<< HEAD
 	if e.fixtureDiscovery != nil {
 		e.fixtureDiscovery.start()
 	} else {
@@ -343,17 +378,33 @@ func (e *Engine) mirrorLoop(ctx context.Context) {
 			}
 		}()
 	}
+=======
+	e.startFirstWalk()
+	m := e.mirror
+	m.watch = openMirrorWatch()
+	defer m.watch.close()
+	e.initMirrorSchedule()
+	e.runMirrorPoll(ctx)
+}
+
+func (e *Engine) runMirrorPoll(ctx context.Context) {
+>>>>>>> mod/F4
 	var discoverAfter time.Time
 	stat := time.NewTicker(e.t.MirrorStat)
 	defer stat.Stop()
 	disc := time.NewTicker(e.t.Discovery)
 	defer disc.Stop()
+	slice := time.NewTimer(mirrorSliceDelay)
+	defer slice.Stop()
+	slice.Stop()
 	var started time.Time
 	for {
 		e.tickEnd("mirror", started)
 		select {
 		case <-ctx.Done():
 			return
+		case <-slice.C:
+			started = e.tickStart()
 		case <-stat.C:
 			started = e.tickStart()
 			// One start-up batch per stat tick, and none at start: the
@@ -385,7 +436,11 @@ func (e *Engine) mirrorLoop(ctx context.Context) {
 			}
 		}
 		e.reconsiderBoundSources(ctx)
-		e.mirrorPoll(ctx)
+		more := e.mirrorPoll(ctx)
+		slice.Stop()
+		if more {
+			slice.Reset(mirrorSliceDelay)
+		}
 		e.catchUpReading.Store(e.catchUpPending())
 	}
 }
@@ -401,6 +456,7 @@ func (e *Engine) catchUpPending() bool {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+<<<<<<< HEAD
 	for _, f := range m.files {
 		if !f.blocked && f.catchUpSet && f.tracker.Offset() < f.catchUpEnd {
 			return true
@@ -808,6 +864,9 @@ func (e *Engine) mirrorPoll(ctx context.Context) {
 			f.nextStat = now.Add(e.t.MirrorStat) // more to read: next tick
 		}
 	}
+=======
+	return m.poll.pending > 0
+>>>>>>> mod/F4
 }
 
 // sameFile reports whether two stats of a rollout show the same file. The
@@ -855,6 +914,7 @@ func (e *Engine) removeMirrorFile(f *mirrorFile) {
 	e.mirror.mu.Lock()
 	defer e.mirror.mu.Unlock()
 	e.setMirrorBlocked(f, false)
+<<<<<<< HEAD
 	delete(e.mirror.files, f.src.Path)
 	e.mirror.known[f.src.Path] = store.SrcIgnored
 }
@@ -1241,4 +1301,7 @@ func (e *Engine) renderMirrorMode(ctx context.Context, conv int64, thread string
 			Body: p.Body, BodyHash: hashBytes(p.Hash), ProgressGroup: group})
 	}
 	return append(out, files...), nil
+=======
+	e.mirror.ignoreFileLocked(f.src.Path)
+>>>>>>> mod/F4
 }

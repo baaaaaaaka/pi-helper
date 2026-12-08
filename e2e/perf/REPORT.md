@@ -150,3 +150,95 @@ store 改为逐 chat 在现有活跃索引中定位下一个队首，跳过前�
 入口和依赖见 [README.md](README.md)。CPU profile 可用对应 Go 测试的
 `-cpuprofile FILE` 选项重现。默认的 `go test -timeout` 不足以覆盖完整 L-GRAPH，
 应以专门的 3 小时超时启动。该报告不把 fixture 理论值或冒烟结果当作 B-THR-1 通过。
+
+## F4 daemon CPU
+
+使用 M26b 的 L-INDEX、L-BIG 和 L-GRAPH fixture、采样器及门槛。
+正式 CPU 窗口关闭 pprof。诊断在一次性离线容器中生成 CPU 与分配 profile。
+使用 Go 1.26.3、Node 22.21.1 和 Pi 1.8.0。
+
+旧 mirror 每次唤醒遍历所有绑定源，到期文件还会逐一 stat。旧版 60 秒
+CPU profile 共 1.26 s 样本，`mirrorPoll` 累计 0.16 s，stat 约 0.10 s。
+用 10,000 个未到期的源隔离调度成本，三次基准的中位数从
+83.09 µs/op 降到 41.20 ns/op，两版均为 0 B/op 和 0 allocs/op。
+mirror 用 deadline 堆取到期源。Linux 本地文件事件提前对应源的 deadline。
+冷源由错开的检查兜底，共享文件系统继续用原来的 stat 周期。
+
+每轮 mirror 处理至多 64 次检查或一个读取批次。批次最多扫描 256 KiB
+转录正文、产出 32 条完整输入记录。扫描中的长行保留进程内位置，换行后才推进读取游标。
+终止位置、检查点和投递仍按原规则提交。扫描预算覆盖 JSONL 正文扫描。
+长 turn 的检查点哈希、渲染及单次文件系统操作仍可能超出 20 ms。
+
+短诊断的分配 profile 显示，启动时读取源表是 mirror 的主要分配项。
+F4 批量读已有的镜像元数据，延迟为静止源建立 tracker。
+比较两次诊断，`mirrorInit` 累计分配由约 192 MB 降到约 178 MB。
+这两次分配 profile 均包含启动，SQLite 读取和垃圾回收。
+
+Node 空闲时的两次 V8 压缩相隔约 0.61 s。第一次使堆使用由 61.3 MiB
+降到 49.6 MiB，第二次降到 49.4 MiB。F4 保留第一次。
+原 host-reap tick 同步等待子进程退出。现在定时器提交一份有界工作，
+由一个 worker 等待退出。host-reap 打点计量提交耗时。
+lease、状态快照的频率沿用 M26b。仍按原周期查询宿主是否满足回收条件。
+
+原生 Pi 文件名不经过 rollout 启动发现。L-BIG 的完整验收仍检查
+5 个有追加文件的游标推进。Teams 文案与镜像交付另由冻结的 cxp golden
+和引擎测试覆盖。
+
+### 剩余空闲开销
+
+另一次诊断在启动后 15 秒开启 Go CPU profile。169.42 秒内共采到
+380 ms CPU。`net/http` 的读、写循环分别累计 70 ms 和 50 ms。
+receiver 自身调度累计 50 ms，Go runtime 调度累计 60 ms。初次 Graph
+收件需要核对 chat 当前成员，成员读取累计 50 ms。这些累计样本有重叠。
+这一轮未在 mirror 主循环取到 CPU 样本。诊断把 Go 并发上限调到 4，
+三分钟平均从 0.389% 变为 0.350%，均超过 0.2%。提交版沿用默认并发上限。
+
+### 完整窗口
+
+每个窗口 600 秒，采样周期 100 ms，均有 6,001 个样本。下表采用
+最后一轮空闲和追加同时运行时的结果。所有门槛沿用 M26b。
+
+| 预算 | 门槛 | M26b | F4 并行窗口 | 判定 |
+| --- | --- | --- | --- | --- |
+| B-CPU-1，空闲平均 | ≤0.2% | 0.550% | 0.332% | 未达标 |
+| B-CPU-2，空闲 1 秒峰值 | ≤10% | 14% | 6% | 通过 |
+| B-CPU-3，空闲最长 tick | ≤20 ms | mirror 42.21 ms | mirror 0.90 ms，全部 loop 112.94 ms（teams-status） | mirror 通过，全部 loop 未达标 |
+| B-CPU-5，追加 1 秒峰值 | ≤10% | 14% | 6% | 通过 |
+| B-CPU-5，追加最长 tick | ≤20 ms | mirror 998.26 ms | mirror 231.68 ms，全部 loop 734.93 ms（teams-status） | 未达标 |
+
+F4 并行窗口的追加平均 CPU 从 0.592% 降到 0.505%。进程树采样峰值 RSS
+在空闲由 322.96 MiB 变为 337.91 MiB，在追加由 342.21 MiB 变为 335.50 MiB。
+追加完成 600 轮，5 个追加源的游标均推进。host-reap 追加最长 tick
+从 102.87 ms 降到 0.019 ms。空闲 local-status 有一次 26.97 ms。
+追加 mirror 有两次超限，local-status 和 teams-status 各有一次超限。
+这些计时是墙钟耗时，未分离系统调用等待与进程调度。
+
+首轮完整空闲平均 0.338%，1 秒峰值 7%，mirror 最长 1.30 ms，
+全部 loop 最长 10.08 ms。该轮追加完成 600 轮，1 秒峰值 7%，
+全部 loop 最长 15.43 ms（mirror），追加用例通过。
+另一次完整空闲平均 0.343%，1 秒峰值 5%，mirror 最长 1.32 ms，
+全部 loop 最长 7.11 ms。该轮追加与其他窗口部分重叠，
+1 秒峰值 8.00%，有一次 mirror tick 为 33.86 ms。三个空闲窗口均超过 B-CPU-1。
+
+单独运行追加时，完成 600 轮且 5 个源的游标均推进。平均 CPU 为 0.465%，
+1 秒峰值为 7%。2,070 个 mirror tick 最长 4.56 ms，全部 loop 最长 7.68 ms（activity）。
+所有 loop 均有样本且无超限，B-CPU-5 通过。进程树采样峰值 RSS 为 340.34 MiB。
+并行窗口的超限保留在上表。单独运行的结果未复现这些长 tick。
+
+复测沿用 [README.md](README.md) 的容器环境。在各自的容器中分别运行
+`go test -v -count=1 -timeout=15m -run '^TestDaemonCPU$/^idle$' ./e2e/perf`、
+`^TestDaemonCPU$/^append$` 或 `^TestDaemonCPU$/^io$`。
+L-GRAPH 沿用 M26b 的 `PIH_PERF_GRAPH_DRAIN=scaled`。
+
+### 回归
+
+| 用例 | M26b | F4 | 结果 |
+| --- | --- | --- | --- |
+| B-IO-1，10 分钟业务写入 | 0 次，0 B | 0 次，0 B | 通过 |
+| B-IO-1，lease 写入 | 60 次，61,440 B | 60 次，61,440 B | 按原周期 |
+| B-IO-1，快照写入 | 52 次，21,506 B | 50 次，23,134 B | 单独计量 |
+| B-THR-1，L-GRAPH 10× | 14m28.751s | 14m21.501s | 通过，换算 2h23m35.010s，门槛 2h26m46.5s |
+
+L-GRAPH 成功写入 28,419 次，尝试 28,475 次，outbox 排空。
+只读和同值写入、超大行、投递顺序、历史 TUI 响应和索引恢复、两种磁盘满短写均通过。
+引擎竞态测试、Teams golden 和使用真实 Pi 的一次性容器集成也通过。

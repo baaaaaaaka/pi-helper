@@ -351,7 +351,11 @@ func (e *Engine) importApplyOne(j importJob) bool {
 	if old != nil && !job.Rewind && old.src.ConvID == job.Conv && old.src.ID == src.ID {
 		old.ns = job.NS // a sync: the cursor did not move
 		old.historyEnd = job.Until
+<<<<<<< HEAD
 		old.historyKind = job.Kind
+=======
+		e.mirror.scheduleSoonLocked(old, time.Time{})
+>>>>>>> mod/F4
 	} else {
 		f := &mirrorFile{src: src, info: transcript.FileInfo{Size: src.Size, MTime: fromMS(src.MTime), Inode: src.Inode},
 			ns: job.NS, catchUpEnd: job.Until, catchUpSet: true, historyEnd: job.Until, historyKind: job.Kind}
@@ -367,10 +371,8 @@ func (e *Engine) importApplyOne(j importJob) bool {
 		if old != nil {
 			e.setMirrorBlocked(old, false)
 		}
-		e.mirror.files[path] = f
+		e.mirror.addFileLocked(f)
 	}
-	delete(e.mirror.known, path)
-	delete(e.mirror.checked, path)
 	e.mirror.mu.Unlock()
 	e.wakeSender()
 	return true
@@ -400,7 +402,13 @@ func (e *Engine) importRestore(f *mirrorFile) {
 	}
 	if ns, _, err := e.st.Meta(mirrorNSKey(f.src.ID)); err == nil {
 		f.ns = ns
+	} else {
+		e.logf("mirror namespace: %v", err)
 	}
+	e.restoreMirrorImport(f)
+}
+
+func (e *Engine) restoreMirrorImport(f *mirrorFile) {
 	if !e.importIndexed(f.src.ConvID) {
 		return
 	}
@@ -410,7 +418,9 @@ func (e *Engine) importRestore(f *mirrorFile) {
 	}
 	if j.KeepTeams {
 		f.keepTeams = j.Until
-		f.tracker.KeepTeams(j.Until)
+		if f.tracker != nil {
+			f.tracker.KeepTeams(j.Until)
+		}
 	}
 	f.catchUpEnd = max(f.catchUpEnd, j.Until)
 	f.historyEnd = j.Until

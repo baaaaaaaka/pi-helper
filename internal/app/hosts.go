@@ -236,6 +236,19 @@ func (h *hostPool) close() error {
 	return err
 }
 
+// Graceful shutdown waits on the child process. Keep that wait out of the
+// local status scheduler so a slow Pi exit cannot stall status publication.
+func (h *hostPool) reapLoop(ctx context.Context, work <-chan struct{}) {
+	for ctx.Err() == nil {
+		select {
+		case <-ctx.Done():
+			return
+		case <-work:
+			h.reap(ctx)
+		}
+	}
+}
+
 func (h *hostPool) reap(ctx context.Context) {
 	for _, host := range h.hosts() {
 		if err := host.refresh(ctx); err != nil && ctx.Err() == nil {

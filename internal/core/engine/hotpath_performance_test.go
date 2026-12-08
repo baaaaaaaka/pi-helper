@@ -88,6 +88,7 @@ func BenchmarkHotMirrorNotDue(b *testing.B) {
 		b.Fatal("stat before deadline")
 		return transcript.FileInfo{}, nil
 	}
+	e.initMirrorSchedule()
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {

@@ -19,6 +19,9 @@ local daemon. `pih history open <session-id>` uses the same entry point.
   Its lock permits one daemon per runtime directory.
 - A managed Pi host serves one session. The terminal and Teams adapter share
   the host pool. An active attachment or turn prevents idle reaping.
+  One worker processes reap requests, so host shutdown can wait without
+  holding the local snapshot loop. Managed Node hosts limit V8 to one
+  compaction per idle memory reduction cycle.
 - The local stack stays active without Teams credentials or ownership. Only
   the Teams lease holder opens the business store, runs the engine, and
   drains CLI requests. Graph mutations check the lease fence before sending.
@@ -41,3 +44,4 @@ Run the `pih_daemon_integration` tests in a disposable Linux container with
 loopback access, a built `pih`, Node, and the pinned Pi. Set
 `PIH_M24_CONTAINER=1`, `PIH_M24_BINARY`, `PIH_HOST_ENTRY` and `PIH_PI_ENTRY`.
 Each scenario sets up a temporary HOME and uses a fake Graph and model.
+The M26b/F4 performance test commands are in [e2e/perf](../../e2e/perf/README.md).

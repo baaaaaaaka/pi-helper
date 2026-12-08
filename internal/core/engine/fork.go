@@ -480,8 +480,7 @@ func (e *Engine) forkSweep() {
 			continue
 		}
 		e.mirror.mu.Lock()
-		delete(e.mirror.files, path)
-		e.mirror.known[path] = store.SrcIgnored
+		e.mirror.ignoreFileLocked(path)
 		e.mirror.mu.Unlock()
 	}
 }
