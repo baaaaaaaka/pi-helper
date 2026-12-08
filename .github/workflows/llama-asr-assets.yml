@@ -63,6 +63,7 @@ jobs:
   # Spoken samples in the containers Teams clients and phones send.
   media:
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - name: Speak and encode
         run: |
@@ -85,6 +86,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     name: linux-${{ matrix.arch }} (manylinux2014, glibc 2.17)
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -130,6 +132,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     name: macos-${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -187,6 +190,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     name: windows-${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
     # matrix.runner is always a Windows image (pwsh is available), but actionlint
     # cannot see that through the matrix; keep the default shell explicit so it
     # does not check these PowerShell steps as bash (runs-on is a matrix value).
@@ -199,13 +203,12 @@ jobs:
         include:
           # x64: every CPU variant (loaded at run time) plus the Vulkan plugin,
           # which is kept in gpu/ and only loaded when the helper asks for the GPU.
-          # Clang 22 reports b9437's x86 quants.c pointer conversions as errors.
-          - { arch: x64, runner: windows-2025, vcvars: x64, msystem: UCRT64, msys: mingw-w64-ucrt-x86_64-gcc, cmake: "-DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DGGML_VULKAN=ON -DCMAKE_C_FLAGS=-Wno-error=incompatible-pointer-types" }
+          # MSVC 14.44 supports the image's Clang 20; the default 14.52 requires Clang 22.
+          - { arch: x64, runner: windows-2025, vcvars: "x64 -vcvars_ver=14.44", msystem: UCRT64, msys: mingw-w64-ucrt-x86_64-gcc, cmake: "-DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DGGML_VULKAN=ON" }
           # arm64: built natively so it can be smoke-tested; armv8.2-a instead of
           # upstream's armv8.7-a so first-generation Windows-on-ARM devices work.
           - { arch: arm64, runner: windows-11-arm, vcvars: arm64, msystem: CLANGARM64, msys: mingw-w64-clang-aarch64-clang, cmake: "-DCMAKE_C_COMPILER_TARGET=arm64-pc-windows-msvc -DCMAKE_CXX_COMPILER_TARGET=arm64-pc-windows-msvc -DCMAKE_C_FLAGS=-march=armv8.2-a -DCMAKE_CXX_FLAGS=-march=armv8.2-a" }
     env:
-      LLVM_VERSION: 22.1.0
       VULKAN_VERSION: 1.4.313.2
     steps:
       - uses: actions/checkout@v4
@@ -216,18 +219,6 @@ jobs:
           internal/asr/ci/ffmpeg-fetch-source.sh ffmpeg-src
       - name: Install Ninja
         run: choco install ninja -y --no-progress
-      - name: Install LLVM for Windows x64
-        if: matrix.arch == 'x64'
-        run: |
-          # MSVC 14.52's STL requires at least Clang 22.
-          $installer = "$env:RUNNER_TEMP\llvm.exe"
-          $install = "$env:RUNNER_TEMP\asr-llvm"
-          $version = $env:LLVM_VERSION
-          curl.exe --fail --silent --show-error --location --output $installer "https://github.com/llvm/llvm-project/releases/download/llvmorg-$version/LLVM-$version-win64.exe"
-          if ($LASTEXITCODE -ne 0) { throw "Failed to download LLVM $version" }
-          $process = Start-Process -FilePath $installer -ArgumentList "/S", "/D=$install" -Wait -PassThru
-          if ($process.ExitCode -ne 0) { throw "LLVM $version installer exited with $($process.ExitCode)" }
-          "LLVM_BIN=$install\bin" >> $env:GITHUB_ENV
       - name: Install Vulkan SDK (build only; not shipped)
         if: matrix.arch == 'x64'
         run: |
@@ -243,15 +234,10 @@ jobs:
           rem The VC++ runtime is shipped app-local (Package). A static CRT in every
           rem DLL crashes llama-server (0xC0000409) while it loads the model.
           set CRT=-DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL
-          set "CC=clang"
-          set "CXX=clang++"
-          if defined LLVM_BIN (
-            set "CC=%LLVM_BIN%\clang.exe"
-            set "CXX=%LLVM_BIN%\clang++.exe"
-          )
-          "%CXX%" --version || exit /b 1
+          echo MSVC toolset: %VCToolsVersion%
+          clang++ --version || exit /b 1
           cd src
-          cmake -S . -B ..\build -G Ninja %COMMON_CMAKE% %CRT% "-DCMAKE_C_COMPILER=%CC%" "-DCMAKE_CXX_COMPILER=%CXX%" ${{ matrix.cmake }} || exit /b 1
+          cmake -S . -B ..\build -G Ninja %COMMON_CMAKE% %CRT% -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ ${{ matrix.cmake }} || exit /b 1
           cmake --build ..\build || exit /b 1
       - name: Package llama.cpp
         run: |

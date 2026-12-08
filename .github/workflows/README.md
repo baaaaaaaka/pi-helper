@@ -10,12 +10,12 @@
   `pih-auto-update-p0` 或 `pih-auto-update-p1` 选择优先级，默认 `p2`。
   发布包含六个平台的二进制、Node 运行时源码、安装器和 `checksums.txt`。
   现有安装器和自更新支持 Linux amd64、macOS amd64/arm64、Windows amd64。
-- ASR 采用独立的 `llama-asr-*` 标签和 `SHA256SUMS`，模型与运行时由 ASR 管理。
+- `llama-asr-assets.yml` 手动构建并验证六平台 ASR 资产。验证通过后可用 `publish` 发布独立的 `llama-asr-*` 标签和 `SHA256SUMS`。
 
 ## 本地验证
 
 ```sh
-actionlint .github/workflows/{ci,nightly-pi-compat,release}.yml
+actionlint .github/workflows/{ci,nightly-pi-compat,release,llama-asr-assets}.yml
 python3 -B .github/workflows/test_release_update_index.py
 ./scripts/check.sh
 go test -race -count=1 -p 1 ./...
@@ -55,6 +55,6 @@ go test -run '^$' -bench '^BenchmarkPendingIndexBuildAndSize$' -benchtime=1x -be
 ## 原生 CI 回归检查
 
 macOS Intel 的 Go race 测试最多并行两个包，每包并行四个测试，包超时 20 分钟。
-macOS ARM64 ASR 在 macOS 26 ARM64 构建和验证。Windows x64 ASR 固定 LLVM 22.1.0，保留 MSVC STL 检查、本地 CRT 和 `incompatible-pointer-types` 警告。
+macOS ARM64 ASR 在 macOS 26 构建和验证。Windows x64 用预装 Clang 20.1.8 和 MSVC 14.44，随包提供 CRT。构建限时为 Linux 15 分钟、macOS 和 Windows 30 分钟，样本生成限 5 分钟。
 POSIX 安装测试按真实安装目录核对提示和 PATH。Node 以文件 URL 导入 Pi 入口，以文件路径启动 CLI。
-用离线合同和 `go test -race -count=1 ./internal/proxy/... ./e2e/install/...` 验证。用 `actionlint` 检查工作流，用 `bash -n` 检查 `internal/asr/ci/*.sh`。
+用离线合同和 `go test -race -count=1 ./internal/proxy/... ./e2e/install/...` 验证。用 `bash -n` 检查 `internal/asr/ci/*.sh`。
