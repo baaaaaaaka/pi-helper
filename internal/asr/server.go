@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -88,7 +89,11 @@ func tryStartServer(ctx context.Context, p *paths, device string, cfg ManagedCon
 		return nil, newError(KindCache, "write server key", err, "")
 	}
 	cmd := exec.Command(p.server, serverArgs(p, device, keyFile, port)...)
-	cmd.Dir = filepath.Dir(p.server)
+	// Windows searches the executable directory for DLLs. CreateProcess
+	// rejects a working directory beyond its path limit.
+	if runtime.GOOS != "windows" {
+		cmd.Dir = filepath.Dir(p.server)
+	}
 	cmd.Env = childEnv(gpuPluginEnv(p.server, device)...)
 	s := &llamaServer{
 		url: "http://127.0.0.1:" + strconv.Itoa(port), key: key, keyFile: keyFile,

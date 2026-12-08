@@ -126,7 +126,7 @@ func (r *historyBindingsReader) read(path string) ([]session.SessionID, error) {
 }
 
 func loadHistoryBindings(path string) (_ []session.SessionID, err error) {
-	f, err := os.Open(path)
+	f, err := openSnapshot(path)
 	if err != nil {
 		return nil, err
 	}

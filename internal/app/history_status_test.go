@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -25,7 +26,7 @@ func TestHistoryStatusSocketOnlyUsesReadHandler(t *testing.T) {
 	root, err := os.MkdirTemp("", "phr-")
 	testOK(t, err)
 	t.Cleanup(func() { testOK(t, os.RemoveAll(root)) })
-	want := []HistoryActivity{{Session: historyTestID("one"), State: HistoryRunningTeams}}
+	want := []HistoryActivity{{Session: historyTestID(root, "one"), State: HistoryRunningTeams}}
 	b, err := listenAttach(root, func(context.Context, string) (endpointLease, error) {
 		t.Error("status request tried to attach")
 		return nil, errors.New("unexpected attachment")
@@ -73,7 +74,7 @@ func TestHistoryBindingSnapshotTracksBoundChatAndAtomicReplacement(t *testing.T)
 	t.Cleanup(func() { testOK(t, st.Close()) })
 	_, err = st.Acquire(store.Ident{Host: "fixture", PID: 1})
 	testOK(t, err)
-	first, second := historyTestID("one"), historyTestID("two")
+	first, second := historyTestID(root, "one"), historyTestID(root, "two")
 	chat := addHistoryBinding(t, st, first, "chat-one")
 	addHistoryBinding(t, st, second, "")
 	path := filepath.Join(root, historyBindingsName)
@@ -95,9 +96,17 @@ func TestHistoryBindingSnapshotTracksBoundChatAndAtomicReplacement(t *testing.T)
 	testOK(t, st.Update(func(tx *store.Tx) error {
 		return tx.Bind(store.Thread{ConvID: chat, ThreadID: piagent.ThreadID(second), Cwd: root})
 	}))
+	old, err := openSnapshot(path)
+	testOK(t, err)
+	t.Cleanup(func() { testOK(t, old.Close()) })
 	publisher.dirty = true
 	publish()
 	checkHistoryBindings(t, &reader, path, []session.SessionID{second})
+	oldBody, err := io.ReadAll(old)
+	testOK(t, err)
+	if !strings.Contains(string(oldBody), piagent.ThreadID(first)) {
+		t.Fatalf("open reader lost the original snapshot: %s", oldBody)
+	}
 	testOK(t, os.Remove(path))
 	checkHistoryBindings(t, &reader, path, nil)
 }
@@ -124,8 +133,8 @@ func addHistoryBinding(t *testing.T, st *store.Store, id session.SessionID, chat
 	return conv
 }
 
-func historyTestID(name string) session.SessionID {
-	return session.SessionID{Path: "/work/" + name + ".jsonl", HeaderID: "daily"}
+func historyTestID(root, name string) session.SessionID {
+	return session.SessionID{Path: filepath.Join(root, name+".jsonl"), HeaderID: "daily"}
 }
 
 func TestHistoryStatusReadsSelectedProfileWithoutCreatingState(t *testing.T) {
@@ -147,7 +156,7 @@ func TestHistoryStatusReadsSelectedProfileWithoutCreatingState(t *testing.T) {
 	testOK(t, chteams.UpdateAuthConfig(config, map[string]string{"tenant_id": "tenant"}))
 	cfg := teamsScope(stateDir, "tenant", "q4")
 	testOK(t, os.MkdirAll(filepath.Dir(cfg.Anchor), 0700))
-	id := historyTestID("bound")
+	id := historyTestID(root, "bound")
 	testOK(t, writeHistoryBindings(cfg.historyBindingsPath(), historyBindingsSnapshot{
 		Generation: 1, WrittenAt: time.Unix(10, 0), Threads: []string{"legacy", piagent.ThreadID(id)},
 	}))
@@ -159,10 +168,12 @@ func TestHistoryStatusReadsSelectedProfileWithoutCreatingState(t *testing.T) {
 
 func BenchmarkHistoryBindings(b *testing.B) {
 	const workChats = 10000
-	path := filepath.Join(b.TempDir(), historyBindingsName)
+	root := b.TempDir()
+	path := filepath.Join(root, historyBindingsName)
+	idRoot := filepath.Join(filepath.VolumeName(root)+string(filepath.Separator), "work")
 	threads := make([]string, workChats)
 	for i := range threads {
-		threads[i] = piagent.ThreadID(historyTestID(fmt.Sprintf("sessions/project/session-%05d", i)))
+		threads[i] = piagent.ThreadID(historyTestID(idRoot, fmt.Sprintf("sessions/project/session-%05d", i)))
 	}
 	testOK(b, writeHistoryBindings(path, historyBindingsSnapshot{Generation: 1, WrittenAt: time.Unix(10, 0), Threads: threads}))
 	b.Run("decode", func(b *testing.B) {

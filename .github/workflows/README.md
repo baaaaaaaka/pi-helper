@@ -34,3 +34,20 @@ Linux 端到端入口为 `scripts/e2e-container.sh`、`bash e2e/terminal/run.sh`
 和 `e2e/install/container.sh`。每项使用独立的 scratch 目录。
 `build-release.sh <tag> <empty-output-dir>` 从标签所在的干净 checkout 打包，
 并验证每个二进制内嵌的版本。该脚本适用于无网络的本地打包验证。
+
+## P1 原生平台验收
+
+P1 负责原生 CI 兼容性。入口是 `ci.yml` 的 `native` 任务。Node 版本由
+`setup-node` 固定，公式测试从 `PIH_TEST_NODE` 或 `PATH` 取得可执行文件。
+Pi 合同使用 `PIH_PI_ENTRY` 和可选的 `PIH_PI_CLI`，Linux 离线容器通过
+`PIH_DEV_ASSETS` 接收资产目录。
+
+会话检查点仍以规范化文件路径和持久化证明校验。快照读者可在发布时
+继续读取旧文件。外部 ASR FIFO 和 Unix 权限测试通过构建约束隔离。
+真实进程场景使用一次性容器。离线交叉检查和索引构建测量可用以下命令。
+
+```sh
+CGO_ENABLED=0 GOOS=windows go vet ./...
+CGO_ENABLED=0 GOOS=darwin go vet ./...
+go test -run '^$' -bench '^BenchmarkPendingIndexBuildAndSize$' -benchtime=1x -benchmem ./internal/core/store
+```

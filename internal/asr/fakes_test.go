@@ -16,6 +16,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -360,7 +361,14 @@ type fixture struct {
 
 // runtimeFiles is the fake runtime archive content: llama-server plus a library.
 func runtimeFiles(server []byte) map[string][]byte {
-	return map[string][]byte{exeName("llama-server"): server, "libggml-base.so": []byte("not really a library")}
+	lib := "libggml-base.so"
+	switch runtime.GOOS {
+	case "windows":
+		lib = "ggml-base.dll"
+	case "darwin":
+		lib = "libggml-base.dylib"
+	}
+	return map[string][]byte{exeName("llama-server"): server, lib: []byte("not really a library")}
 }
 
 var (

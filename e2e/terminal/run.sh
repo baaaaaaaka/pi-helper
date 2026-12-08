@@ -3,7 +3,7 @@ set -euo pipefail
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 scratch="$(realpath "$1")"
 shift
-dev="$HOME/.local/share/pih-dev"
+dev="${PIH_DEV_ASSETS:-$HOME/.local/share/pih-dev}"
 
 docker run --pull=never --rm --network none --user "$(id -u):$(id -g)" --workdir /repo \
   --mount "type=bind,src=$repo,dst=/repo,readonly" \

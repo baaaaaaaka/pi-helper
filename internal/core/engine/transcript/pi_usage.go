@@ -41,9 +41,9 @@ func PiUsage(ctx context.Context, root string, chats [][]string) ([]ChatUsage, e
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		meta, err := ReadMeta(f.Path)
+		meta, err := piUsageMeta(f.Path)
 		if err == nil && meta.ForkedFrom != "" {
-			parent := filepath.Clean(meta.ForkedFrom)
+			parent := meta.ForkedFrom
 			children[parent] = append(children[parent], meta)
 		}
 	}
@@ -93,11 +93,27 @@ func piChatUsage(ctx context.Context, threads []string, children map[string][]Se
 	return out
 }
 
+func piUsageMeta(path string) (SessionMeta, error) {
+	meta, err := ReadMeta(path)
+	if err != nil || meta.ForkedFrom == "" {
+		return meta, err
+	}
+	parent := meta.ForkedFrom
+	if !filepath.IsAbs(parent) {
+		parent = filepath.Join(filepath.Dir(meta.Path), parent)
+	}
+	if canonical, err := filepath.EvalSymlinks(parent); err == nil {
+		parent = canonical
+	}
+	meta.ForkedFrom = filepath.Clean(parent)
+	return meta, nil
+}
+
 func loadPiUsage(ctx context.Context, files map[string]*piUsageFile, path string) *piUsageFile {
 	if f := files[path]; f != nil {
 		return f
 	}
-	meta, err := ReadMeta(path)
+	meta, err := piUsageMeta(path)
 	f := &piUsageFile{meta: meta, err: err}
 	files[path] = f
 	if err == nil {
@@ -206,7 +222,7 @@ func piRolloutUsage(ctx context.Context, f *piUsageFile, files map[string]*piUsa
 	}
 	var inherited map[string]struct{}
 	if path := f.meta.ForkedFrom; path != "" {
-		parent := loadPiUsage(ctx, files, filepath.Clean(path))
+		parent := loadPiUsage(ctx, files, path)
 		if parent.err != nil {
 			out.Problem = "immediate parent transcript could not be read"
 		} else {

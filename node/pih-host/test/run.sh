@@ -7,11 +7,9 @@ node_supported() {
         process.exit(major > 22 || (major === 22 && minor >= 19) ? 0 : 1)' 2>/dev/null
 }
 
-node_bin=node
-if ! node_supported "$node_bin"; then
-    node_bin="$HOME/.local/share/pih-dev/node/bin/node"
-    node_supported "$node_bin" || { echo "M09 tests need Node 22.19 or later" >&2; exit 1; }
-fi
+node_bin=${PIH_TEST_NODE:-node}
+node_supported "$node_bin" || { echo "M09 tests need Node 22.19 or later on PATH or in PIH_TEST_NODE" >&2; exit 1; }
+: "${PIH_PI_ENTRY:?Set PIH_PI_ENTRY to dist/index.js in the installed Pi package}"
 
 if [[ ! -v PIH_FAKE_MODEL ]]; then
     scratch=$("$node_bin" -e 'const { mkdtempSync } = require("node:fs");

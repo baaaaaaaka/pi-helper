@@ -3,7 +3,7 @@
 # Usage: scripts/e2e-container.sh <scratch-dir> [go test args...]
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"; scratch="$1"; shift; mkdir -p "$scratch"
-dev="$HOME/.local/share/pih-dev"
+dev="${PIH_DEV_ASSETS:-$HOME/.local/share/pih-dev}"
 docker run --pull=never --rm --network none --user "$(id -u):$(id -g)" --workdir /repo \
   --mount "type=bind,src=$repo,dst=/repo,readonly" \
   --mount type=bind,src=/home/baka/project/codex-helper,dst=/cxp,readonly \

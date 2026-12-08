@@ -140,6 +140,29 @@ func TestMirrorResumesPastMalformedRecordAndWaitsForPartialLine(t *testing.T) {
 	}
 }
 
+func TestResumeAcceptsCheckpointPathAlias(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "session.jsonl")
+	checkError(t, os.WriteFile(path, []byte(testHeader+treeEntry("first", "")), 0o600))
+	r, err := Open(path)
+	checkError(t, err)
+	_, cp, err := r.Next(t.Context(), 0)
+	checkError(t, err)
+	cp.Path = dir + string(os.PathSeparator) + "." + string(os.PathSeparator) + filepath.Base(path)
+	resumed, err := ResumeMirror(path, cp)
+	checkError(t, err)
+	entries, next, err := resumed.Next(t.Context(), 0)
+	checkError(t, err)
+	if len(entries) != 0 || next.Offset != cp.Offset || next.Path != r.SessionID().Path {
+		t.Fatalf("resumed checkpoint = %+v, entries = %+v", next, entries)
+	}
+	other := filepath.Join(dir, "other.jsonl")
+	checkError(t, os.WriteFile(other, []byte(testHeader+treeEntry("first", "")), 0o600))
+	if _, err := ResumeMirror(other, cp); err == nil {
+		t.Fatal("accepted checkpoint for another file with the same header")
+	}
+}
+
 func TestSnapshotChangeKeepsCheckpoint(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "session.jsonl")
 	checkError(t, os.WriteFile(path, []byte(testHeader+treeEntry("first", "")), 0o600))

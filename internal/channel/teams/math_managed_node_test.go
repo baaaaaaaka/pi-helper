@@ -3,8 +3,8 @@ package teams
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"runtime"
 	"testing"
 )
 
@@ -13,15 +13,11 @@ func managedTestNode(t *testing.T) string {
 	if node := os.Getenv("PIH_TEST_NODE"); node != "" {
 		return node
 	}
-	home, err := os.UserHomeDir()
+	node, err := exec.LookPath("node")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatal("set PIH_TEST_NODE or add Node to PATH:", err)
 	}
-	bin := "node"
-	if runtime.GOOS == "windows" {
-		bin += ".exe"
-	}
-	return filepath.Join(home, ".local", "share", "pih-dev", "node", "bin", bin)
+	return node
 }
 
 func TestNodeMathUsesManagedExecutable(t *testing.T) {

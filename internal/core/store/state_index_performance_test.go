@@ -4,8 +4,9 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 )
+
+const oldPendingIndexSQL = `CREATE INDEX outbox_pending ON outbox(conv_id,seq) WHERE state IN ('queued','sending','unknown')`
 
 const pendingStateIndexSQL = `CREATE INDEX outbox_state_counts ON outbox(state) WHERE state IN ('queued','sending','unknown')`
 
@@ -85,40 +86,9 @@ func BenchmarkPendingStateIndexWrites(b *testing.B) {
 	}
 }
 
-func TestPendingStateIndexBuildAndSize(t *testing.T) {
-	s, _ := openTest(t)
-	restoreOldPendingIndex(t, s)
-	c := newWork(t, s, "index-cost")
-	if _, err := s.w.Exec(`DROP INDEX IF EXISTS outbox_state_counts`); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Update(func(tx *Tx) error {
-		_, err := tx.exec(`WITH RECURSIVE n(x) AS(SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<100000) INSERT INTO outbox(conv_id,delivery_key,seq,kind,body,state,created_at) SELECT ?,'s-'||x,x,'progress',?,'queued',1 FROM n`, c, strings.Repeat("x", 1024))
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	var before, after, pageSize int64
-	if err := s.w.QueryRow(`PRAGMA page_count`).Scan(&before); err != nil {
-		t.Fatal(err)
-	}
-	start := time.Now()
-	if _, err := s.w.Exec(pendingStateIndexSQL); err != nil {
-		t.Fatal(err)
-	}
-	elapsed := time.Since(start)
-	if err := s.w.QueryRow(`PRAGMA page_count`).Scan(&after); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.w.QueryRow(`PRAGMA page_size`).Scan(&pageSize); err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("100000 rows: index build=%s extra-pages=%d extra-bytes=%d", elapsed, after-before, (after-before)*pageSize)
-}
-
 func restoreOldPendingIndex(t testing.TB, s *Store) {
 	t.Helper()
-	if _, err := s.w.Exec(`DROP INDEX outbox_pending; CREATE INDEX outbox_pending ON outbox(conv_id,seq) WHERE state IN ('queued','sending','unknown')`); err != nil {
+	if _, err := s.w.Exec("DROP INDEX outbox_pending; " + oldPendingIndexSQL); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -145,28 +115,60 @@ func BenchmarkPendingIndexEnqueue(b *testing.B) {
 	}
 }
 
-func TestPendingIndexReplacementBuildAndSize(t *testing.T) {
-	s, _ := openTest(t)
-	c := newWork(t, s, "replacement-cost")
-	restoreOldPendingIndex(t, s)
+func BenchmarkPendingIndexBuildAndSize(b *testing.B) {
+	const newIndex = "CREATE INDEX outbox_pending ON outbox(conv_id,seq,state) WHERE state IN ('queued','sending','unknown')"
+	for _, tc := range []struct {
+		name, prepare, build string
+	}{
+		{"state-counts", "DROP INDEX IF EXISTS outbox_state_counts", pendingStateIndexSQL},
+		{"replacement", "DROP INDEX outbox_pending; " + oldPendingIndexSQL, "DROP INDEX outbox_pending; " + newIndex},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			s := benchmarkEngineStore(b)
+			restoreOldPendingIndex(b, s)
+			seedPendingIndexBuild(b, s)
+			var delta int64
+			b.ResetTimer()
+			for range b.N {
+				b.StopTimer()
+				execIndexBuild(b, s, tc.prepare)
+				before := pendingIndexBytes(b, s)
+				b.StartTimer()
+				execIndexBuild(b, s, "BEGIN IMMEDIATE; "+tc.build+"; COMMIT")
+				b.StopTimer()
+				delta = pendingIndexBytes(b, s) - before
+			}
+			b.ReportMetric(float64(delta), "index-B")
+		})
+	}
+}
+
+func seedPendingIndexBuild(b *testing.B, s *Store) {
+	b.Helper()
+	const rows = 100_000
 	if err := s.Update(func(tx *Tx) error {
-		_, err := tx.exec(`WITH RECURSIVE n(x) AS(SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<100000) INSERT INTO outbox(conv_id,delivery_key,seq,kind,body,state,created_at) SELECT ?,'r-'||x,x,'progress',?,'queued',1 FROM n`, c, strings.Repeat("x", 1024))
+		_, err := tx.exec(`WITH RECURSIVE n(x) AS(SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<?)
+INSERT INTO outbox(conv_id,delivery_key,seq,kind,body,state,created_at)
+SELECT 1,'r-'||x,x,'progress',?,'queued',1 FROM n`, rows, strings.Repeat("x", 1024))
 		return err
 	}); err != nil {
-		t.Fatal(err)
+		b.Fatal(err)
 	}
-	used := func() int64 {
-		var pages, free int64
-		mustT(t, s.w.QueryRow(`PRAGMA page_count`).Scan(&pages))
-		mustT(t, s.w.QueryRow(`PRAGMA freelist_count`).Scan(&free))
-		return pages - free
+}
+
+func pendingIndexBytes(b *testing.B, s *Store) int64 {
+	b.Helper()
+	var bytes int64
+	if err := s.w.QueryRow(`SELECT (p.page_count - f.freelist_count) * s.page_size
+FROM pragma_page_count p, pragma_freelist_count f, pragma_page_size s`).Scan(&bytes); err != nil {
+		b.Fatal(err)
 	}
-	before := used()
-	start := time.Now()
-	_, err := s.w.Exec(`BEGIN IMMEDIATE; DROP INDEX outbox_pending; CREATE INDEX outbox_pending ON outbox(conv_id,seq,state) WHERE state IN ('queued','sending','unknown'); COMMIT`)
-	mustT(t, err)
-	elapsed := time.Since(start)
-	var size int64
-	mustT(t, s.w.QueryRow(`PRAGMA page_size`).Scan(&size))
-	t.Logf("100000 rows: replacement=%s extra-used-pages=%d extra-used-bytes=%d", elapsed, used()-before, (used()-before)*size)
+	return bytes
+}
+
+func execIndexBuild(b *testing.B, s *Store, statement string) {
+	b.Helper()
+	if _, err := s.w.Exec(statement); err != nil {
+		b.Fatal(err)
+	}
 }

@@ -1,3 +1,5 @@
+//go:build unix
+
 package scenarios
 
 import (
@@ -16,6 +18,9 @@ import (
 
 // cxp edits/edits_test.go
 func TestVoiceTranscriptEdit(t *testing.T) {
+	if os.Getenv(containerEnv) != "1" {
+		t.Skip("real Pi scenarios run in a disposable offline container")
+	}
 	harness.Parallel(t)
 	script, release := voiceReleaseGate(t)
 	s := newScenario(t, "edits", "EDIT-VOICE", harness.Options{

@@ -49,9 +49,8 @@ Pi 1.8 的整屏重绘、固定 fullscreen 和退出分流依赖导出类的内�
 ./scripts/check.sh
 ```
 
-`PIH_PI_ENTRY` 与 `PIH_PI_CLI` 默认使用
-`~/.local/share/pih-dev/pi-1.8.0/lib/node_modules/@earendil-works/pi-coding-agent/dist/`
-中的 `index.js` 与 `cli.js`。未设 `PIH_FAKE_MODEL` 时用 Go 构建。
+把 `PIH_PI_ENTRY` 设为已安装 Pi 包的 `dist/index.js`。`PIH_PI_CLI` 默认指向同目录的
+`cli.js`。测试从 `PIH_TEST_NODE` 或 `PATH` 选择 Node。未设 `PIH_FAKE_MODEL` 时用 Go 构建。
 临时目录以 Node 的 `os.tmpdir()` 为根，遵循 `TMPDIR`。
 一键脚本运行原生探针和基准。Pi 1.8 的两项已知探针失败标为 TODO。
 

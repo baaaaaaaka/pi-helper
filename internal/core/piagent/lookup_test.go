@@ -19,7 +19,6 @@ func TestLookupRequiresDurableEndForTerminalOutcome(t *testing.T) {
 	const aborted = `{"type":"custom","id":"end","parentId":"assistant","customType":"pih.run","data":{"runId":"turn","entryId":"assistant","outcome":"aborted"}}
 `
 	path := filepath.Join(t.TempDir(), "session.jsonl")
-	thread := ThreadID(session.SessionID{Path: path, HeaderID: "session"})
 	adapter := New(Config{})
 	for _, tc := range []struct {
 		name, tail, status string
@@ -32,6 +31,7 @@ func TestLookupRequiresDurableEndForTerminalOutcome(t *testing.T) {
 			if err := os.WriteFile(path, []byte(admitted+tc.tail), 0600); err != nil {
 				t.Fatal(err)
 			}
+			thread := lookupTestThread(t, path)
 			out, found, err := adapter.Lookup(t.Context(), 0, thread, "turn")
 			if err != nil || !found || out.Status != tc.status || out.Final != "" {
 				t.Fatalf("Lookup = (%+v, %v, %v), want %s with no final", out, found, err, tc.status)
@@ -51,9 +51,18 @@ func TestLookupReturnsActualFinalModel(t *testing.T) {
 	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
 		t.Fatal(err)
 	}
-	id := ThreadID(session.SessionID{Path: path, HeaderID: "session"})
+	id := lookupTestThread(t, path)
 	got, found, err := (&Adapter{}).Lookup(t.Context(), 1, id, "turn")
 	if err != nil || !found || got.Status != engine.StatusCompleted || got.Final != "done" || got.Model != "actual-provider/actual/model" {
 		t.Fatalf("final outcome = %+v, found=%v, err=%v", got, found, err)
 	}
+}
+
+func lookupTestThread(t *testing.T, path string) string {
+	t.Helper()
+	reader, err := session.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ThreadID(session.SessionID{Path: reader.SessionID().Path, HeaderID: "session"})
 }

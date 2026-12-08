@@ -96,7 +96,15 @@ func readLocalEnv(ctx context.Context, db *sql.DB) (env map[string]string, err e
 }
 
 func openLocal(path, mode string) (*sql.DB, error) {
-	uri := url.URL{Scheme: "file", Path: path, RawQuery: "mode=" + mode}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	slash := filepath.ToSlash(abs)
+	if len(slash) >= 2 && slash[1] == ':' {
+		slash = "/" + slash
+	}
+	uri := url.URL{Scheme: "file", Path: slash, RawQuery: "mode=" + mode}
 	return sql.Open("sqlite", uri.String())
 }
 

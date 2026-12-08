@@ -39,7 +39,7 @@ go test ./internal/channel/teams -run '^$' -bench 'Benchmark(TeamsRead|RenderLon
 ```
 
 Tests use a loopback Graph fixture. `PIH_TEST_NODE` selects the Node executable
-and defaults to `~/.local/share/pih-dev/node/bin/node`. Set
+and defaults to Node on `PATH`. Set
 `PIH_TEST_MATH_MODULES` to a local directory with the pinned `node_modules`
 to exercise MathJax and resvg without a package download.
 

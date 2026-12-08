@@ -2,6 +2,7 @@ package history
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -55,7 +56,8 @@ func TestBudgetEvictsWithoutRescanning(t *testing.T) {
 	for i := range 200 {
 		newest = writeFixture(t, root, fmt.Sprint(i), "daily", "", strings.Repeat("x", 1200), int64(i))
 	}
-	config := Config{Root: root, CachePath: filepath.Join(dir, "cache.sqlite"), Budget: 64 << 10}
+	setFixtureDirTime(t, root)
+	config := Config{Root: root, CachePath: filepath.Join(dir, "cache.sqlite"), Budget: 64 << 10, Report: historyTestReport(t)}
 	c, err := NewCatalog(config)
 	check(t, err)
 	_, err = c.Refresh(t.Context())
@@ -86,12 +88,35 @@ func writeFixture(t testing.TB, root, project, id, parent, text string, stamp in
 	dir := filepath.Join(root, project)
 	path := filepath.Join(dir, id+".jsonl")
 	check(t, os.MkdirAll(dir, 0700))
-	record := fmt.Sprintf("{\"type\":\"session\",\"id\":%q,\"cwd\":%q,\"parentSession\":%q}\n", id, dir, parent)
-	record += fmt.Sprintf("{\"type\":\"message\",\"id\":\"one\",\"parentId\":null,\"message\":{\"role\":\"user\",\"content\":%q}}\n", text)
+	h, err := json.Marshal(struct {
+		Type string `json:"type"`
+		header
+	}{"session", header{ID: id, Cwd: dir, ParentSession: parent}})
+	check(t, err)
+	content, err := json.Marshal(text)
+	check(t, err)
+	record := fmt.Sprintf("%s\n"+`{"type":"message","id":"one","parentId":null,"message":{"role":"user","content":%s}}`+"\n", h, content)
 	check(t, os.WriteFile(path, []byte(record), 0600))
-	at := time.Unix(stamp, 0)
+	at := historyFixtureTime(stamp)
 	check(t, os.Chtimes(path, at, at))
-	return path
+	setFixtureDirTime(t, dir)
+	canonical, err := filepath.EvalSymlinks(path)
+	check(t, err)
+	return canonical
+}
+
+func historyFixtureTime(offset int64) time.Time {
+	return time.Unix(1_700_000_000+offset, 0)
+}
+
+func setFixtureDirTime(t testing.TB, dir string) {
+	t.Helper()
+	at := historyFixtureTime(0)
+	check(t, os.Chtimes(dir, at, at))
+}
+
+func historyTestReport(t *testing.T) func(error) {
+	return func(err error) { t.Error(err) }
 }
 
 func TestCanceledPreview(t *testing.T) {
@@ -119,7 +144,7 @@ func TestPreviewCacheRejectsReplacedHeader(t *testing.T) {
 	original, err := os.ReadFile(path)
 	check(t, err)
 	check(t, os.WriteFile(path, []byte(strings.Replace(string(original), "\"id\":\"one\"", "\"id\":\"two\"", 1)), 0600))
-	at := time.Unix(10, 0)
+	at := historyFixtureTime(10)
 	check(t, os.Chtimes(path, at, at))
 	if preview, err := c.Preview(t.Context(), id, 0); err == nil || preview != "" {
 		t.Fatalf("stale preview = %q, %v", preview, err)
@@ -144,10 +169,11 @@ func TestPreviewUsesLastPiBranch(t *testing.T) {
 
 func TestLoweredBudgetTrimsExistingCacheInPlace(t *testing.T) {
 	dir := t.TempDir()
-	cfg := Config{Root: filepath.Join(dir, "sessions"), CachePath: filepath.Join(dir, "cache.sqlite")}
+	cfg := Config{Root: filepath.Join(dir, "sessions"), CachePath: filepath.Join(dir, "cache.sqlite"), Report: historyTestReport(t)}
 	for i := range 200 {
 		writeFixture(t, cfg.Root, fmt.Sprint(i), "daily", "", strings.Repeat("x", 1200), int64(i))
 	}
+	setFixtureDirTime(t, cfg.Root)
 	first, err := NewCatalog(cfg)
 	check(t, err)
 	_, err = first.Refresh(t.Context())

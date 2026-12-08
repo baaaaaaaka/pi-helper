@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/baaaaaaaka/pi-helper/internal/core/exchange"
@@ -86,12 +87,39 @@ func atomicFile(path string, data []byte) (err error) {
 	if err = errors.Join(err, f.Close()); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), path)
+	if runtime.GOOS != "windows" {
+		return os.Rename(f.Name(), path)
+	}
+	dir, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, dir.Close()) }()
+	return dir.Rename(filepath.Base(f.Name()), filepath.Base(path))
+}
+
+// Root.Open permits sharing an open snapshot during replacement on Windows.
+func openSnapshot(path string) (*os.File, error) {
+	if runtime.GOOS != "windows" {
+		return os.Open(path)
+	}
+	dir, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	f, err := dir.Open(filepath.Base(path))
+	if closeErr := dir.Close(); closeErr != nil {
+		if f != nil {
+			closeErr = errors.Join(closeErr, f.Close())
+		}
+		return nil, errors.Join(err, closeErr)
+	}
+	return f, err
 }
 
 // ReadSnapshot reads a diagnostic projection without opening the Teams store.
 func ReadSnapshot(path string) (result Snapshot, err error) {
-	f, err := os.Open(path)
+	f, err := openSnapshot(path)
 	if err != nil {
 		return result, err
 	}

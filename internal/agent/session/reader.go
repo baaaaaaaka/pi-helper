@@ -115,16 +115,28 @@ func resume(path string, checkpoint Checkpoint, mode readMode) (*Reader, error) 
 	if checkpoint == (Checkpoint{}) {
 		return r, nil
 	}
-	if checkpoint.Path != r.path || checkpoint.Offset <= 0 || checkpoint.Line <= 0 ||
+	if !matchesCheckpointPath(checkpoint.Path, r.path) || checkpoint.Offset <= 0 || checkpoint.Line <= 0 ||
 		checkpoint.Identity.HeaderID == "" || checkpoint.HeaderBytes <= 0 ||
 		checkpoint.HeaderBytes > proofWindow || int64(checkpoint.HeaderBytes) >= checkpoint.Offset ||
 		!validEntryProof(checkpoint, mode) {
 		return nil, errors.New("session: invalid checkpoint for path")
 	}
+	checkpoint.Path = r.path
 	r.checkpoint = checkpoint
 	r.progress = readProgress{cursor: checkpoint, scan: lineScan{end: checkpoint.Offset}, tail: checkpoint.Boundary}
 	r.recent.add(checkpoint.EntryID)
 	return r, nil
+}
+
+func matchesCheckpointPath(path, canonical string) bool {
+	if path == canonical {
+		return true
+	}
+	if !filepath.IsAbs(path) {
+		return false
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	return err == nil && resolved == canonical
 }
 
 func validEntryProof(cp Checkpoint, mode readMode) bool {

@@ -1,6 +1,8 @@
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-const dist = join(homedir(), ".local/share/pih-dev/pi-1.8.0/lib/node_modules/@earendil-works/pi-coding-agent/dist");
-export const piEntry = process.env.PIH_PI_ENTRY ?? join(dist, "index.js");
-export const piCli = process.env.PIH_PI_CLI ?? join(dist, "cli.js");
+const entry = process.env.PIH_PI_ENTRY;
+if (!entry) throw new Error("Set PIH_PI_ENTRY to the installed Pi package's dist/index.js.");
+const entryURL = entry.startsWith("file:") ? new URL(entry) : pathToFileURL(resolve(entry));
+export const piEntry = entryURL.href;
+export const piCli = process.env.PIH_PI_CLI ?? fileURLToPath(new URL("cli.js", entryURL));

@@ -81,8 +81,8 @@ func TestWorkflowChatOverridesEarlierMailboxSetting(t *testing.T) {
 		t.Fatalf("older mailbox request remains = %v, %v", pending, err)
 	}
 	info, err := os.Stat(filepath.Join(notifier.dir, workflowChatSecretName))
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("chat secret permissions: %v, %v", info, err)
+	if err != nil || !info.Mode().IsRegular() {
+		t.Fatalf("chat secret file: %v, %v", info, err)
 	}
 	if err := notifier.DisableWebhook(); err != nil || notifier.Available() {
 		t.Fatalf("disable webhook: %v", err)

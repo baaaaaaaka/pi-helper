@@ -61,22 +61,32 @@ jobs:
           printf '%s\n' "$sources" | xargs -s "$batch_bytes" go run ./tools/lintlimits
           go test ./internal/archtest/...
           echo "check: ok"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.21.1'
       - name: Go race tests
         env:
           CGO_ENABLED: '1'
-        run: go test -race -count=1 ./...
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            # Concurrent SQLite test fixtures share the runner's disk.
+            go test -race -count=1 -parallel=2 -timeout=20m ./...
+          else
+            go test -race -count=1 ./...
+          fi
       - name: History TUI latency budgets
         if: runner.os == 'Linux'
         run: >-
           go test -count=1 -p=1 -parallel=1 -v ./e2e/perf
           -run '^(TestHistoryAtScale|TestTUIReplay)$' -args -history-budgets
+      - name: Store index build measurements
+        if: runner.os == 'Linux'
+        run: >-
+          go test -run '^$' -bench '^BenchmarkPendingIndexBuildAndSize$'
+          -benchtime=1x -benchmem ./internal/core/store
       - name: Release index tests
         if: runner.os == 'Linux'
         run: python3 -B .github/workflows/test_release_update_index.py
-      - uses: actions/setup-node@v4
-        if: runner.os != 'Linux'
-        with:
-          node-version: '22.21.1'
       - name: Portable Node and Pi tests
         if: runner.os != 'Linux'
         env:
@@ -137,7 +147,8 @@ jobs:
           node-version: '22.21.1'
       - name: Prepare offline fixtures
         run: |
-          dev="$HOME/.local/share/pih-dev"
+          dev="$RUNNER_TEMP/pih-assets"
+          printf 'PIH_DEV_ASSETS=%s\n' "$dev" >> "$GITHUB_ENV"
           mkdir -p "$dev" "$RUNNER_TEMP"/{scenarios,terminal,install,contracts}
           ln -s "$(dirname "$(dirname "$(readlink -f "$(command -v node)")")")" "$dev/node"
           npm install --global --prefix "$RUNNER_TEMP/pi-1.8.0" --ignore-scripts --no-audit --no-fund @earendil-works/pi-coding-agent@1.8.0
