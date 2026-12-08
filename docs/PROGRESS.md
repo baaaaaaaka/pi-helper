@@ -74,3 +74,4 @@
 - CI 第 1 轮：6 平台交叉编译通过；macOS 检查失败于 BSD paste 参数（已修，未推送，等其余 job 结果一起修）
 - 23:59 推送 paste 修复；触发 llama-asr-assets（publish=true，run 48100240204）。发布后需把 run summary 里的 pins 写回 internal/asr/pins.go。P1（平台修复）在跑
 - 00:00 按用户要求：原先 jawei 的 80 个提交改为作者 baaaaaaaka <204809183+baaaaaaaka@users.noreply.github.com>（第二次改写，树逐字节一致，本地标签 pre-author-rewrite2），已 force-push 到 main。此后 owner 与执行者的提交、合并一律使用 baaaaaaaka noreply 身份（命令行参数，不改 git 配置）。取消了旧提交上的 ASR 发布 run，待重新触发
+- 00:03 第三次改写：全部 254 个提交统一为 baaaaaaaka noreply（标签 pre-author-rewrite3）。汇报改为每小时更新 docs/STATUS.md 并推送
