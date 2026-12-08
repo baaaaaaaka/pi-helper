@@ -69,7 +69,15 @@ func (o *rootOptions) runHistoryTUI(cmd *cobra.Command, profile string, refresh 
 	if err != nil {
 		return err
 	}
-	dir, err := localRuntimeDir()
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	dir, err := app.RuntimeDir(home)
+	if err != nil {
+		return err
+	}
+	stateDir, err := app.StateDir(home)
 	if err != nil {
 		return err
 	}
@@ -80,8 +88,30 @@ func (o *rootOptions) runHistoryTUI(cmd *cobra.Command, profile string, refresh 
 	opts := tui.Options{Version: buildVersion(), RefreshInterval: refresh, DefaultCwd: cwd,
 		ProxyConfigured: len(cfg.Profiles) > 0,
 		ProxyEnabled:    historyProxyEnabled(cfg),
+		LoadStatus:      historyStatusLoader(app.NewHistoryStatusReader(dir, stateDir)),
 	}
 	return browseHistory(cmd.Context(), catalog, opts, tui.AttachOptions{Open: historyTerminal(dir), Output: cmd.ErrOrStderr()})
+}
+
+func historyStatusLoader(reader *app.HistoryStatusReader) func(context.Context) (tui.StatusSnapshots, error) {
+	return func(ctx context.Context) (tui.StatusSnapshots, error) {
+		status, err := reader.Read(ctx)
+		result := tui.StatusSnapshots{
+			Local: make(map[session.SessionID]tui.SessionActivity, len(status.Local)),
+			Teams: make(map[session.SessionID]tui.SessionActivity, len(status.Teams)),
+		}
+		for _, activity := range status.Local {
+			result.Local[activity.Session] = tui.SessionActivity{
+				Running:          activity.State == app.HistoryRunningLocal || activity.State == app.HistoryRunningTeams,
+				StartedByTeams:   activity.State == app.HistoryRunningTeams,
+				WaitingForAnswer: activity.State == app.HistoryWaiting,
+			}
+		}
+		for _, id := range status.Teams {
+			result.Teams[id] = tui.SessionActivity{}
+		}
+		return result, err
+	}
 }
 
 func historyProxyEnabled(cfg config.Config) bool {

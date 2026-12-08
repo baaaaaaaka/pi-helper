@@ -39,17 +39,24 @@ func RunHistory(ctx context.Context, catalog *history.Catalog, opts Options, con
 	if os.Getenv("NO_COLOR") != "" {
 		opts.Monochrome = true
 	}
-	projects, err := catalog.Recent(ctx, normalizePathForCompare(opts.DefaultCwd))
-	if err != nil && opts.Report != nil {
-		opts.Report(err)
-	}
-	opts.InitialProjects = projects
-	pick, err := SelectSession(ctx, opts)
+	pick, err := selectHistory(ctx, catalog, opts)
 	if err != nil || pick == nil || pick.Action == SelectionActionFork {
 		return pick, "", err
 	}
 	reason, err := attachSelection(ctx, pick, connection, attach.RunTTY)
 	return pick, reason, err
+}
+
+func selectHistory(parent context.Context, catalog *history.Catalog, opts Options) (*Selection, error) {
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	status := startStatus(ctx, opts)
+	projects, err := catalog.Recent(ctx, normalizePathForCompare(opts.DefaultCwd))
+	if err != nil && opts.Report != nil {
+		opts.Report(err)
+	}
+	opts.InitialProjects = projects
+	return selectSession(ctx, opts, status)
 }
 
 func attachSelection(ctx context.Context, pick *Selection, connection AttachOptions, run func(context.Context, func(context.Context, attach.Size) (attach.Link, error)) (attach.Reason, error)) (attach.Reason, error) {

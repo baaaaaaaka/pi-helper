@@ -29,6 +29,7 @@ const (
 
 type attachRequest struct {
 	Token, Session string
+	Kind           string `json:",omitempty"`
 }
 
 type attachReply struct {
@@ -48,6 +49,7 @@ type broker struct {
 	lock             *flock.Flock
 	token, tokenPath string
 	resolve          attachResolver
+	history          func(context.Context) []HistoryActivity
 	log              *diagnostics
 }
 
@@ -183,7 +185,21 @@ func (b *broker) serve(parent context.Context, conn net.Conn) (err error) {
 	if subtle.ConstantTimeCompare([]byte(request.Token), []byte(b.token)) != 1 {
 		return errors.New("invalid attach capability")
 	}
-	lease, err := b.resolve(ctx, request.Session)
+	switch request.Kind {
+	case historyStatusQuery:
+		if b.history == nil {
+			return errors.New("history status is unavailable")
+		}
+		return json.NewEncoder(conn).Encode(b.history(ctx))
+	case "":
+		return b.serveAttach(parent, ctx, conn, request.Session)
+	default:
+		return errors.New("unknown daemon request")
+	}
+}
+
+func (b *broker) serveAttach(parent, ctx context.Context, conn net.Conn, session string) error {
+	lease, err := b.resolve(ctx, session)
 	if err != nil {
 		return json.NewEncoder(conn).Encode(attachReply{Error: err.Error()})
 	}
@@ -219,11 +235,7 @@ func OpenTerminal(ctx context.Context, dir, session string, size attach.Size) (a
 }
 
 func requestAttach(ctx context.Context, dir, session string) (_ attach.Endpoint, _ net.Conn, err error) {
-	token, err := readCapability(filepath.Join(dir, capabilityName))
-	if err != nil {
-		return attach.Endpoint{}, nil, fmt.Errorf("read pih daemon attach capability: %w", err)
-	}
-	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", filepath.Join(dir, socketName))
+	conn, err := requestBroker(ctx, dir, attachRequest{Session: session})
 	if err != nil {
 		return attach.Endpoint{}, nil, err
 	}
@@ -232,13 +244,6 @@ func requestAttach(ctx context.Context, dir, session string) (_ attach.Endpoint,
 			err = errors.Join(err, conn.Close())
 		}
 	}()
-	deadline, _ := ctx.Deadline()
-	if err := conn.SetDeadline(deadline); err != nil {
-		return attach.Endpoint{}, nil, err
-	}
-	if err := json.NewEncoder(conn).Encode(attachRequest{Token: string(token), Session: session}); err != nil {
-		return attach.Endpoint{}, nil, err
-	}
 	var reply attachReply
 	if err := readAttach(conn, &reply); err != nil {
 		return attach.Endpoint{}, nil, err
@@ -247,6 +252,31 @@ func requestAttach(ctx context.Context, dir, session string) (_ attach.Endpoint,
 		return attach.Endpoint{}, nil, errors.New(reply.Error)
 	}
 	return reply.Endpoint, conn, nil
+}
+
+func requestBroker(ctx context.Context, dir string, request attachRequest) (_ net.Conn, err error) {
+	token, err := readCapability(filepath.Join(dir, capabilityName))
+	if err != nil {
+		return nil, fmt.Errorf("read pih daemon attach capability: %w", err)
+	}
+	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", filepath.Join(dir, socketName))
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, conn.Close())
+		}
+	}()
+	deadline, _ := ctx.Deadline()
+	if err := conn.SetDeadline(deadline); err != nil {
+		return nil, err
+	}
+	request.Token = string(token)
+	if err := json.NewEncoder(conn).Encode(request); err != nil {
+		return nil, err
+	}
+	return conn, nil
 }
 
 const maxCapabilityBytes = 128

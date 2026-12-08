@@ -67,9 +67,15 @@ test("P1-2 attaches a complete fullscreen frame and suspends only the client", t
     assert.ok(initial.includes("\x1b[2J"));
     await x.input("\x1a");
     assert.ok(x.tty.events.some((e) => e.type === "terminal_closed" && e.reason === "suspend"));
-    await x.f.command({ op: "reply", text: "without a client" });
+    await x.f.command({ op: "reply", text: "without a client", pause: "teams" });
     await x.deliver("turn-1", "background");
+    await x.f.command({ op: "wait", pause: "teams" });
+    const active = await x.command({ type: "idle_check" });
+    assert.equal(active.runSource, "teams");
+    assert.deepEqual(active.target, x.host.target);
+    await x.f.command({ op: "release", pause: "teams" });
     await x.ended("turn-1");
+    assert.equal((await x.command({ type: "idle_check" })).runSource, undefined);
     const offset = x.tty.events.length;
     await x.command({ type: "attach", columns: 91, rows: 27 });
     await x.tty.find((e) => e.type === "frame_ready" && x.tty.events.indexOf(e) >= offset);
@@ -97,6 +103,7 @@ test("P1-4 transformed tty input and matching Teams inputs get distinct entries"
     await x.input("\r");
     await x.f.command({ op: "wait", pause: "first" });
     await x.deliver("turn-2", "same");
+    assert.equal((await x.command({ type: "idle_check" })).runSource, "tui");
     await x.f.command({ op: "release", pause: "first" });
     await x.out.find((event) => event.type === "run_end");
     const entries = await x.includeFile();

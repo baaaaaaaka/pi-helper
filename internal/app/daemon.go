@@ -102,6 +102,7 @@ func Run(parent context.Context, cfg Config) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, hosts.close()) }()
+	broker.history = hosts.historyActivity
 	return runDaemon(parent, cfg, network, self, log, broker, hosts)
 }
 

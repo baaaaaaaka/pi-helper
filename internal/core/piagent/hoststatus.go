@@ -12,6 +12,8 @@ type HostStatus struct {
 	Idle, Running, PendingInput, Question, Shell, Attached bool
 	Token                                                  string
 	LastUsed                                               int64
+	RunSource                                              string
+	Session                                                session.SessionID `json:"-"`
 }
 
 const hostStatusTimeout = 5 * time.Second
@@ -31,16 +33,24 @@ func CheckHost(ctx context.Context, ep Endpoint) (HostStatus, error) {
 	var status HostStatus
 	ctx, cancel := context.WithTimeout(ctx, hostStatusTimeout)
 	defer cancel()
-	w, _, err := dial(ctx, ep)
+	w, identity, err := dial(ctx, ep)
 	if err != nil {
 		return status, err
 	}
 	defer w.close()
-	if err := w.call(request{Type: "idle_check"}, &status, nil); err != nil {
+	reply := struct {
+		*HostStatus
+		Target target
+	}{HostStatus: &status}
+	if err := w.call(request{Type: "idle_check"}, &reply, nil); err != nil {
 		return status, err
 	}
 	if status.Idle != (status.Token != "") || status.LastUsed <= 0 {
 		return status, errors.New("invalid Pi host activity")
+	}
+	status.Session = identity.session()
+	if reply.Target != (target{}) {
+		status.Session = reply.Target.session()
 	}
 	return status, nil
 }
