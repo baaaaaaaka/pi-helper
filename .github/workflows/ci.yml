@@ -174,7 +174,9 @@ jobs:
       - name: Node and core Pi contract tests
         run: |
           bash .github/workflows/run-pi-contracts.sh all "$RUNNER_TEMP/contracts" "$RUNNER_TEMP/pi-1.8.0"
-      - name: Offline scenarios
+      - name: Offline scenarios with shared Node cache and cold control
+        env:
+          PIH_E2E_COLD_CONTROL: "1"
         run: ./scripts/e2e-container.sh "$RUNNER_TEMP/scenarios" -timeout=30m -parallel=4
       - name: Terminal matrix
         run: bash e2e/terminal/run.sh "$RUNNER_TEMP/terminal"

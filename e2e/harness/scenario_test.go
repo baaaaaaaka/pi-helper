@@ -53,9 +53,10 @@ func (s *scenarioSUT) Start(ctx context.Context) error {
 func TestScenarioTranscribesTheGraphRequestOverTheSeam(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	s := harness.NewScenario(t, "HARNESS-FIXTURE", harness.Options{
-		Title:  "writes to Graph through the seam",
-		Now:    func() time.Time { return now },
-		Golden: harness.GoldenOptions{Skip: "fixture asserts the transcript directly"},
+		Title:    "writes to Graph through the seam",
+		CPUScale: 0.8,
+		Now:      func() time.Time { return now },
+		Golden:   harness.GoldenOptions{Skip: "fixture asserts the transcript directly"},
 		Factory: func(cfg harness.SUTConfig) (harness.SUT, error) {
 			env := cfg.ProcessEnv("pih-fixture-1")
 			seam, err := testseam.Load(func(key string) (string, bool) {
@@ -74,6 +75,9 @@ func TestScenarioTranscribesTheGraphRequestOverTheSeam(t *testing.T) {
 			return &scenarioSUT{client: seam.Client(&http.Client{}), token: token, chat: chat.ID}, nil
 		},
 	})
+	if s.Opts.CPUScale != 1 {
+		t.Fatalf("CPU scale = %v, want 1", s.Opts.CPUScale)
+	}
 	got := s.GoldenTranscript()
 	for _, want := range []string{`== chat <chat:1> "🏠 Pi Control - e2ehost"`, "-- <msg:1> helper (html)", "<p>fixture answer</p>"} {
 		if !strings.Contains(got, want) {
@@ -92,6 +96,10 @@ type teardownSUT struct {
 }
 
 func (s *teardownSUT) Running() bool { return !s.stopped }
+
+func (s *teardownSUT) Instances() []harness.InstanceRecord {
+	return []harness.InstanceRecord{{CPU: 6 * time.Second}}
+}
 
 func (s *teardownSUT) Stop(context.Context) error {
 	s.stopped = true
@@ -126,6 +134,10 @@ func TestTeardownVerdictIncludesExternalChecks(t *testing.T) {
 			if verdict.Pass || verdict.Golden != want {
 				t.Fatalf("verdict = %+v\n%s", verdict, output)
 			}
+			if verdict.CPUSeconds != 6 || verdict.CPUScale != 1.5 || verdict.ReferenceCPUSeconds != 4 ||
+				verdict.Invariants[harness.InvCPUBudget] != "ok" {
+				t.Fatalf("CPU verdict = %+v", verdict)
+			}
 		})
 	}
 }
@@ -135,6 +147,7 @@ func failTeardownCheck(t *testing.T, mode string) {
 	checked := false
 	harness.NewScenario(t, "TEARDOWN-FIXTURE", harness.Options{
 		NoStart:    true,
+		CPUScale:   1.5,
 		Now:        func() time.Time { return time.Unix(100, 0) },
 		Factory:    func(harness.SUTConfig) (harness.SUT, error) { return sut, nil },
 		Invariants: harness.Invariants{Waive: map[string]string{harness.InvIdleQuiet: "fixture runs no process"}},

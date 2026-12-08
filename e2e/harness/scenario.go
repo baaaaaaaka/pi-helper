@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -44,9 +45,11 @@ type Verdict struct {
 	// "waived: <reason>", "not checked: <reason>" or the failures).
 	Invariants map[string]string `json:"invariants,omitempty"`
 	// Golden is "match", "updated", "written" or "mismatch".
-	Golden     string  `json:"golden,omitempty"`
-	CPUSeconds float64 `json:"cpu_seconds"`
-	OutputTail string  `json:"output_tail,omitempty"`
+	Golden              string  `json:"golden,omitempty"`
+	CPUSeconds          float64 `json:"cpu_seconds"`
+	CPUScale            float64 `json:"cpu_scale"`
+	ReferenceCPUSeconds float64 `json:"reference_cpu_seconds"`
+	OutputTail          string  `json:"output_tail,omitempty"`
 }
 
 // Options configures a scenario.
@@ -54,6 +57,7 @@ type Options struct {
 	Guarantees []string
 	Title      string
 	Budget     time.Duration // whole-scenario time budget (default 60s)
+	CPUScale   float64       // calibrated ratio of local to reference CPU time (default 1)
 	Interval   time.Duration // fast timing base of the seam (default 250ms)
 	Graph      fakegraph.Options
 	Factory    SUTFactory
@@ -119,6 +123,10 @@ func NewScenario(t *testing.T, id string, opts Options) *Scenario {
 	if opts.Budget <= 0 {
 		opts.Budget = 60 * time.Second
 	}
+	if !(opts.CPUScale >= 0 && opts.CPUScale <= math.MaxFloat64) {
+		t.Fatalf("harness: invalid CPU scale %v", opts.CPUScale)
+	}
+	opts.CPUScale = max(1, opts.CPUScale)
 	if opts.Interval <= 0 {
 		opts.Interval = 250 * time.Millisecond
 	}
@@ -387,18 +395,20 @@ func (s *Scenario) emitVerdict(inv map[string]string, golden string, cpu time.Du
 	}
 	s.mu.Unlock()
 	v := Verdict{
-		Scenario:   s.ID,
-		Guarantees: s.Opts.Guarantees,
-		Title:      s.Opts.Title,
-		SUT:        s.SUT.Name(),
-		Seconds:    s.now().Sub(s.started).Seconds(),
-		Checks:     s.checks,
-		Notes:      s.notes,
-		Requests:   len(s.Graph.Requests(fakegraph.RequestFilter{})),
-		Routes:     s.RequestsSummary(fakegraph.RequestFilter{}),
-		Invariants: inv,
-		Golden:     golden,
-		CPUSeconds: cpu.Seconds(),
+		Scenario:            s.ID,
+		Guarantees:          s.Opts.Guarantees,
+		Title:               s.Opts.Title,
+		SUT:                 s.SUT.Name(),
+		Seconds:             s.now().Sub(s.started).Seconds(),
+		Checks:              s.checks,
+		Notes:               s.notes,
+		Requests:            len(s.Graph.Requests(fakegraph.RequestFilter{})),
+		Routes:              s.RequestsSummary(fakegraph.RequestFilter{}),
+		Invariants:          inv,
+		Golden:              golden,
+		CPUSeconds:          cpu.Seconds(),
+		CPUScale:            s.Opts.CPUScale,
+		ReferenceCPUSeconds: cpu.Seconds() / s.Opts.CPUScale,
 	}
 	v.Pass = !s.T.Failed()
 	seen := map[string]int{}
