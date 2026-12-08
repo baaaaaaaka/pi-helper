@@ -1,0 +1,553 @@
+{"id":"agent.shared-codex-connection-lost-input-outcome","text":"shared Pi connection lost; input outcome is unknown"}
+{"id":"agent.steering-target-unavailable","text":"steering target unavailable"}
+{"id":"agent.the-question-is-no-longer-pending","text":"the question is no longer pending"}
+{"id":"agent.the-session-is-open-in-another","text":"the session is open in another Pi window that is writing to it"}
+{"id":"annotations.freeze-text.step-1-open-control-chat","text":"Step 1: Open Control chat"}
+{"id":"annotations.freeze-text.step-1-open-control-chat-2","text":"Step 1: Open [Control chat](%s)","printf":true,"args":"s"}
+{"id":"annotations.freeze-text.this-chat-is-paused-messages-sent","text":"🧊 This chat is paused\n⚠ **Messages sent here while it is paused are read and run once it wakes.**\nYour Pi work is safe. Paused after %s idle.\n\n▶️ **Continue chat:**\n%s\nStep 2: Send: `r %s`","printf":true,"args":"sss"}
+{"id":"annotations.freeze.2006-01-02-15-04-05","text":"2006-01-02 15:04:05 UTC-07:00"}
+{"id":"annotations.freeze.paused-at","text":"%s\n\nPaused at %s","printf":true,"role":"helper","args":"ss"}
+{"id":"announce.announce-text.new-local-codex-chats","text":"**🆕 New local Pi chats (%d)**","printf":true,"args":"d"}
+{"id":"announce.announce-text.new-local-codex-chats-part-of","text":"**🆕 New local Pi chats (%d, part %d of %d)**","printf":true,"args":"ddd"}
+{"id":"announce.announce-text.open-chat","text":"Open chat"}
+{"id":"announce.announce-text.these-local-codex-sessions-got-teams","text":"\n\nThese local Pi sessions got Teams work chats while the helper was catching up. Teams lists a new chat only after it is opened: open one here to watch it and continue from its full local context."}
+{"id":"attach.attach-tui.helper-is-not-ready-to-attach","text":"helper is not ready to attach; retry shortly"}
+{"id":"attach.attach-tui.helper-startup-is-still-in-progress","text":"helper startup is still in progress"}
+{"id":"attach.attach-tui.thread-recovery-is-still-in-progress","text":"thread recovery is still in progress"}
+{"id":"attach.new-tuiconversation.tui-working-directory-must-be-an","text":"TUI working directory must be an existing absolute directory"}
+{"id":"attach.thread-is-not-managed-by-this","text":"thread is not managed by this helper"}
+{"id":"clireq.chat-moved.for","text":" for %s","printf":true,"args":"s"}
+{"id":"clireq.chat-moved.messages-here-may-not-be-handled","text":"Messages here may not be handled after the switch."}
+{"id":"clireq.chat-moved.open","text":"Open %s:","printf":true,"args":"s"}
+{"id":"clireq.chat-moved.the-new","text":"the new %s","printf":true,"args":"s"}
+{"id":"clireq.chat-moved.this-chat-moved","text":"🔁 This chat moved"}
+{"id":"clireq.cli-announce.control-chat-is-ready","text":"control chat is ready.\n\n%s","printf":true,"args":"s"}
+{"id":"clireq.cli-announce.control-chat-recreated","text":"Control chat recreated."}
+{"id":"clireq.cli-await-import.history-import-was-replaced-by-a","text":"history import was replaced by a newer request"}
+{"id":"clireq.cli-create-chat.create-the-new-teams-chat","text":"create the new Teams chat: %v","printf":true,"args":"v"}
+{"id":"clireq.cli-publish-history.full-local-codex-history-is-already","text":"Full local Pi history is already published to this Teams chat."}
+{"id":"clireq.cli-publish-history.full-local-codex-history-published-to","text":"Full local Pi history published to the selected Teams chat."}
+{"id":"clireq.cli-publish-history.teams-session-s-has-no-teams","text":"Teams session %s has no Teams chat yet"}
+{"id":"clireq.cli-publish-history.teams-session-s-has-status-q","text":"Teams session %s has status %q; history is published only to an open work chat"}
+{"id":"clireq.cli-rebind.teams-session-was-closed-while-its","text":"Teams session %s was closed while its chat was recreated; the new chat %s is not used","printf":true,"args":"ss"}
+{"id":"clireq.cli-recreate.a-history-import-is-still-running","text":"a history import is still running for session %s; wait for `Import complete` and retry"}
+{"id":"clireq.cli-recreate.chat-id","text":"Chat ID: %s","printf":true,"args":"s"}
+{"id":"clireq.cli-recreate.control-chat","text":"Control chat"}
+{"id":"clireq.cli-recreate.local-codex-transcript-not-found-for","text":"local Pi transcript not found for session %s"}
+{"id":"clireq.cli-recreate.previous-chat-id","text":"Previous Chat ID: %s","printf":true,"args":"s"}
+{"id":"clireq.cli-recreate.teams-control-chat-not-found","text":"Teams control chat not found"}
+{"id":"clireq.cli-recreate.teams-control-chat-recreated","text":"Teams control chat recreated"}
+{"id":"clireq.cli-recreate.teams-session-not-found-for-q","text":"Teams session not found for %q"}
+{"id":"clireq.cli-recreate.teams-session-s-has-status-q","text":"Teams session %s has status %q and cannot be recreated"}
+{"id":"clireq.cli-recreate.teams-session-s-is-held-rerun","text":"Teams session %s is held; rerun with --activate to recreate and reactivate it"}
+{"id":"clireq.cli-recreate.teams-work-chat-recreated","text":"Teams work chat recreated"}
+{"id":"clireq.cli-recreate.the-running-teams-helper-now-uses","text":"The running Teams helper now uses the new control chat."}
+{"id":"clireq.cli-recreate.the-running-teams-helper-now-uses-2","text":"The running Teams helper now uses the new work chat."}
+{"id":"clireq.cli-recreate.the-teams-control-chat-is-still","text":"the Teams control chat is still being created; retry when it is ready"}
+{"id":"clireq.cli-recreate.title","text":"Title: %s","printf":true,"args":"s"}
+{"id":"clireq.cli-recreate.work-chat","text":"Work chat"}
+{"id":"clireq.cli-send-file.sent-teams-file-attachment","text":"Sent Teams file attachment: %s","printf":true,"args":"s"}
+{"id":"clireq.cli-send-file.target-session","text":"Target session: %s","printf":true,"args":"s"}
+{"id":"clireq.cli-send-file.teams-chat-s-is-not-a","text":"Teams chat %s is not a chat of this helper; choose a target with --session"}
+{"id":"clireq.cli-send-file.teams-file-upload-failed-s-could","text":"Teams file upload failed: %s could not be sent"}
+{"id":"clireq.cli-send-file.teams-file-upload-is-not-available","text":"Teams file upload is not available in this helper"}
+{"id":"clireq.cli-send-file.teams-file-upload-rejected-s-v","text":"Teams file upload rejected: %s: %v"}
+{"id":"clireq.cli-send-file.teams-message-id","text":"Teams message id: %s","printf":true,"args":"s"}
+{"id":"clireq.cli-send-file.teams-session-not-found-s","text":"Teams session not found: %s"}
+{"id":"clireq.cli-send-file.teams-session-s-is-closed","text":"Teams session %s is closed"}
+{"id":"clireq.cli-session.session-id-codex-thread-id-or","text":"session id, Pi thread id, or Teams chat id is required"}
+{"id":"clireq.cli-session.teams-session-not-found-for","text":"Teams session not found for %q","printf":true,"args":"q"}
+{"id":"clireq.clirequest.invalid-request-id","text":"invalid request id"}
+{"id":"clireq.clirequest.unknown-request-this-helper-version-does","text":"unknown request %q (this helper version does not handle it)","printf":true,"args":"q"}
+{"id":"clireq.work-chat-recreated.work-chat-recreated","text":"Work chat recreated: %s.","printf":true,"args":"s"}
+{"id":"clireq.work-chat-recreated.working-directory","text":"\nWorking directory: %s","printf":true,"args":"s"}
+{"id":"commands.cmd-park-label.is-already-parked","text":"%s is already parked.","printf":true,"role":"helper","args":"s"}
+{"id":"commands.cmd-park-label.is-it-cannot-be-parked","text":"%s is %s; it cannot be parked.","printf":true,"role":"helper","args":"ss"}
+{"id":"commands.cmd-park-label.is-running-a-request-park-it","text":"%s is running a request; park it after it ends.","printf":true,"role":"helper","args":"s"}
+{"id":"commands.cmd-park-label.no-session-send-list-to-see","text":"No session `%s`. Send `list` to see sessions.","printf":true,"role":"helper","args":"s"}
+{"id":"commands.cmd-park-label.parked-its-chat-is-no-longer","text":"Parked %s: its chat is no longer read. Messages sent to it while it is parked are read and run once it wakes. Wake it with `r %s`, or by using the session in Pi.","printf":true,"role":"helper","args":"ss"}
+{"id":"commands.cmd-park.a-request-is-still-running-park","text":"A request is still running; park the chat after it ends.","role":"helper"}
+{"id":"commands.cmd-park.parked-this-chat-is-no-longer","text":"Parked %s: this chat is no longer read. Messages sent here while it is parked are read and run once it wakes. Wake it from the control chat with `r %s`, or by using the session in Pi.","printf":true,"role":"helper","args":"ss"}
+{"id":"commands.cmd-unpause.resumed-new-requests-in-this-chat","text":"Resumed: new requests in this chat run again. Requests sent while paused were not run; resend them if needed.","role":"helper"}
+{"id":"commands.cmd-unpause.the-helper-could-not-check-the","text":"The helper could not check the request state. Try this command again shortly.","role":"helper"}
+{"id":"commands.cmd-unpause.the-helper-is-checking-whether-codex","text":"The helper is checking whether Pi received the additional input. Queued requests will continue when the check finishes.","role":"helper"}
+{"id":"commands.cmd-wake.is-nothing-to-wake","text":"%s is %s; nothing to wake.","printf":true,"role":"helper","args":"ss"}
+{"id":"commands.cmd-wake.resumed-its-chat-is-read-again","text":"Resumed %s: its chat is read again.","printf":true,"args":"s"}
+{"id":"commands.cmd-wake.resumed-open-work-chat-messages-in","text":"Resumed %s.\n\nOpen Work chat: %s\n\nMessages in that chat will be read again.","printf":true,"args":"ss"}
+{"id":"commands.cmd-wake.this-chat-was-resumed-messages-here","text":"This chat was resumed: messages here are read again. Requests sent while it was parked run now.","role":"helper"}
+{"id":"commands.list-text.auto-park","text":"- %s — %s (%s; auto park: %s)\n","printf":true,"args":"ssss"}
+{"id":"commands.list-text.no-sessions-yet-start-one-with","text":"No sessions yet. Start one with `new <directory>`."}
+{"id":"commands.list-text.paused","text":", paused"}
+{"id":"commands.list-text.sessions","text":"Sessions:\n\n"}
+{"id":"commands.placeholder-title.new-message-in","text":"New message in %s","printf":true,"args":"s"}
+{"id":"commands.status-text.a-helper-update-is-scheduled-update","text":" A helper update is scheduled (`update status`)."}
+{"id":"commands.status-text.helper-on-up-sessions-active-parked","text":"Helper %s on %s: up %s; %d sessions (%d active, %d parked, %d running); %d requests run, %d answered.","printf":true,"args":"sssdddddd"}
+{"id":"commands.status-text.new-requests-wait-for-an-update","text":" New requests wait for an update (it waits for running requests to finish)."}
+{"id":"commands.work-status.auto-start-is-paused-helper-unpause","text":" Auto-start is paused (`helper unpause`)."}
+{"id":"commands.work-status.delivery-awaiting-send-unconfirmed-retained-without","text":" Delivery: %d awaiting send, %d unconfirmed (retained without automatic resend; later messages can continue).","printf":true,"args":"dd"}
+{"id":"commands.work-status.goal","text":" Goal: %s","printf":true,"args":"s"}
+{"id":"commands.work-status.goal-status","text":" Goal status: %s.","printf":true,"args":"s"}
+{"id":"commands.work-status.native-turn-none-observed","text":" Native turn: none observed."}
+{"id":"commands.work-status.native-turn-running","text":" Native turn: running."}
+{"id":"commands.work-status.no-helper-request-running","text":"no helper request running"}
+{"id":"commands.work-status.queued-directory-auto-park","text":"%s (%s): %s, %d queued. Directory: `%s`.%s Auto park: %s.","printf":true,"args":"sssdsss"}
+{"id":"commands.work-status.running-a-request","text":"running a request"}
+{"id":"commands_ext.cmd-skills.done","text":"Done."}
+{"id":"commands_ext.cmd-skills.skills-are-not-available-in-this","text":"Skills are not available in this helper.","role":"helper"}
+{"id":"control_qa.control-ack.codex-received-your-control-chat-question","text":"❓ **Pi received your control-chat question.**\n\nThis message is not a helper command, so **Pi will answer it here after helper-local preparation succeeds**. The request has been accepted; attachments or Teams voice/video may still be processed before Pi starts.\n\nTo stop this control-chat request, send `helper cancel %s` here. For project work, send `new <directory>`, then send the task inside the new 💬 Work chat.","printf":true,"args":"s"}
+{"id":"control_qa.control-cancel.cancel-requested-for-running-turn","text":"cancel requested for running turn"}
+{"id":"control_qa.control-cancel.canceled-prompt","text":"**Canceled prompt:**"}
+{"id":"control_qa.control-cancel.no-other-prompts-are-queued","text":"No other prompts are queued."}
+{"id":"control_qa.control-cancel.not-started","text":"not started"}
+{"id":"control_qa.control-cancel.prompt-being-canceled","text":"**Prompt being canceled:**"}
+{"id":"control_qa.control-cancel.still-queued","text":"**Still queued:**"}
+{"id":"control_qa.control-cancel.turn-canceled","text":"turn canceled"}
+{"id":"control_qa.control-cancel.turn-is-and-cannot-be-canceled","text":"turn %s is %s and cannot be canceled.","printf":true,"args":"ss"}
+{"id":"control_qa.control-cancel.turn-not-found-in-this-control","text":"turn not found in this control chat: %s","printf":true,"args":"s"}
+{"id":"control_qa.ctl-cancel-all.cancel-all-requested-for-this-control","text":"cancel all requested for this Control chat."}
+{"id":"control_qa.ctl-cancel-all.no-queued-prompts-remain","text":"No queued prompts remain."}
+{"id":"control_qa.ctl-cancel-all.queued-requests-canceled","text":"**Queued requests canceled:**"}
+{"id":"control_qa.ctl-cancel-all.running-requests-cancel-requested","text":"**Running requests cancel requested:**"}
+{"id":"control_qa.ctl-prompt-list.prompt-unavailable-for","text":"Prompt unavailable for `%s`","printf":true,"args":"s"}
+{"id":"control_qa.text-ctl-cancel-no-queued","text":"no queued turn is available to cancel in this control chat."}
+{"id":"control_qa.text-ctl-cancel-no-running","text":"no running turn is available to cancel in this control chat."}
+{"id":"control_qa.text-ctl-cancel-none","text":"no running or queued turn is available to cancel in this control chat."}
+{"id":"control_qa.text-ctl-cancel-usage","text":"usage: `helper cancel last`, `helper cancel queued`, `helper cancel running`, `helper cancel all`, or `helper cancel <turn-id>`\n\nThese commands apply to the current Control chat Pi question."}
+{"id":"dashboard.active-chats-text.active-work-chats","text":"## Active Work chats"}
+{"id":"dashboard.active-chats-text.auto-park","text":"**Auto park:** %s","printf":true,"args":"s"}
+{"id":"dashboard.active-chats-text.closed-work-chat-s-are-hidden","text":"%d closed work chat(s) are hidden because the helper no longer polls them.","printf":true,"args":"d"}
+{"id":"dashboard.active-chats-text.closed-work-chat-s-hidden-the","text":"%d closed work chat(s) hidden. The helper no longer reads or responds in closed chats.","printf":true,"args":"d"}
+{"id":"dashboard.active-chats-text.control-status-no-active-linked-work","text":"Control status: no active linked work chats."}
+{"id":"dashboard.active-chats-text.control-status-no-linked-work-chats","text":"Control status: no linked work chats yet.\n\n%s\n\nNext: send `projects` to choose a workspace, or `new <directory>` to create a Work chat.","printf":true,"args":"s"}
+{"id":"dashboard.active-chats-text.folder","text":"**Folder:** %s","printf":true,"args":"s"}
+{"id":"dashboard.active-chats-text.folder-not-recorded","text":"**Folder:** not recorded"}
+{"id":"dashboard.active-chats-text.last-used","text":"**Last used:** %s","printf":true,"args":"s"}
+{"id":"dashboard.active-chats-text.last-used-not-recorded","text":"**Last used:** not recorded"}
+{"id":"dashboard.active-chats-text.model-profile","text":"**Model profile:** %s","printf":true,"args":"s"}
+{"id":"dashboard.active-chats-text.next-open-one-of-these-teams","text":"Next: open one of these Teams chats to continue work, or send `new <directory>` to create another Work chat."}
+{"id":"dashboard.active-chats-text.parked","text":"🧊parked"}
+{"id":"dashboard.active-chats-text.quarantined-work-chats","text":"## ⚠️ Quarantined Work chats"}
+{"id":"dashboard.active-chats-text.send-projects-to-choose-a-workspace","text":"Send `projects` to choose a workspace, `new <directory>` to create a Work chat, or `sessions` then `continue <number>` to import an existing local Pi session."}
+{"id":"dashboard.active-chats-text.session","text":"**Session:** %s","printf":true,"args":"s"}
+{"id":"dashboard.active-chats-text.session-held-after-the-data-conversion","text":"- **%s** — session `%s`; held after the data conversion, so the helper does not read it. Auto park: %s.","printf":true,"args":"sss"}
+{"id":"dashboard.active-chats-text.speech-recognition-configured","text":"Speech recognition: configured."}
+{"id":"dashboard.active-chats-text.speech-recognition-not-ready-in-this","text":"Speech recognition: not ready in this helper process; update or restart the installed helper to enable automatic local ASR."}
+{"id":"dashboard.cmd-details.codex-session-id","text":"Pi session ID: %s","printf":true,"args":"s"}
+{"id":"dashboard.cmd-details.list-number","text":"List number: %d","printf":true,"args":"d"}
+{"id":"dashboard.cmd-details.local-codex-session","text":"Local Pi session"}
+{"id":"dashboard.cmd-details.next-send-continue-to-create-a","text":"Next: send `continue %d` to create a work chat and import its history.","printf":true,"args":"d"}
+{"id":"dashboard.cmd-details.number-is-a-directory-in-the","text":"number %d is a directory in the current list; send `project %d` to list its sessions","printf":true,"args":"dd"}
+{"id":"dashboard.cmd-details.teams-chat-not-published","text":"Teams chat: not published"}
+{"id":"dashboard.cmd-details.updated","text":"Updated: %s","printf":true,"args":"s"}
+{"id":"dashboard.cmd-details.updated-unknown","text":"Updated: unknown"}
+{"id":"dashboard.cmd-mkdir.create-workspace-failed","text":"create workspace failed: %s","printf":true,"role":"helper","args":"s"}
+{"id":"dashboard.cmd-mkdir.directory-is-ready-next-send-new","text":"Directory is ready: %s\n\nNext: send `new %s` to create a work chat for this directory.","printf":true,"role":"helper","args":"ss"}
+{"id":"dashboard.cmd-mkdir.usage-mkdir-directory","text":"usage: `mkdir <directory>`","role":"helper"}
+{"id":"dashboard.cmd-open.number-is-a-workspace-in-the","text":"number %d is a workspace in the current dashboard view; send `project %d` to list its sessions","printf":true,"args":"dd"}
+{"id":"dashboard.cmd-open.session-not-found","text":"session not found: %s","printf":true,"role":"helper","args":"s"}
+{"id":"dashboard.cmd-open.this-codex-session-has-a-closed","text":"This Pi session has a closed Teams work chat. The helper no longer polls that chat.\nNext: send `continue %d` to create a new work chat and continue from local history.\nUse `details %d` to show technical IDs.","printf":true,"role":"helper","args":"dd"}
+{"id":"dashboard.cmd-open.this-local-codex-session-is-not","text":"This local Pi session is not in Teams yet.\nNext: send `%d` or `continue %d` to create a Work chat and import its history.\nUse `details %d` to show technical IDs.","printf":true,"role":"helper","args":"ddd"}
+{"id":"dashboard.cmd-open.this-local-codex-session-is-not-2","text":"This local Pi session is not in Teams yet.\nNext: send `sessions`, then choose its number to create a Work chat and import its history.\nUse `details <number>` from the sessions list to show technical IDs.","role":"helper"}
+{"id":"dashboard.cmd-open.usage-open-number","text":"usage: `open <number>`","role":"helper"}
+{"id":"dashboard.cmd-workspace-sessions.chat-open-chat","text":"**Chat:** [▶ Open chat](%s)","printf":true,"args":"s"}
+{"id":"dashboard.cmd-workspace-sessions.need-debug-ids-send-details-number","text":"Need debug IDs? Send `details <number>`. Numbers expire after one reply."}
+{"id":"dashboard.cmd-workspace-sessions.next","text":"**Next:** %s","printf":true,"args":"s"}
+{"id":"dashboard.cmd-workspace-sessions.next-send-new-to-create-a","text":"**Next:** send `new` to create a new Work chat in this workspace."}
+{"id":"dashboard.cmd-workspace-sessions.number-is-not-a-workspace-in","text":"number %d is not a workspace in the current dashboard view","printf":true,"args":"d"}
+{"id":"dashboard.cmd-workspace-sessions.reply-with-a-number-to-continue","text":"Reply with a number to continue a session in Teams."}
+{"id":"dashboard.cmd-workspace-sessions.resume-parked-chat-send","text":"**Resume parked chat:** send %s","printf":true,"args":"s"}
+{"id":"dashboard.cmd-workspace-sessions.send-or-c-to-continue-this","text":"send `%d` or `c %d` to continue this session in Teams","printf":true,"args":"dd"}
+{"id":"dashboard.cmd-workspace-sessions.send-to-create-a-new-work","text":"send `%d` to create a new Work chat from this closed Teams chat","printf":true,"args":"d"}
+{"id":"dashboard.cmd-workspace-sessions.send-to-open-this-teams-chat","text":"send `%d` to open this Teams chat or import updates","printf":true,"args":"d"}
+{"id":"dashboard.cmd-workspace-sessions.session-last-updated","text":"Session: %s, last updated %s","printf":true,"args":"ss"}
+{"id":"dashboard.cmd-workspace-sessions.session-update-time-not-recorded","text":"Session: %s, update time not recorded","printf":true,"args":"s"}
+{"id":"dashboard.cmd-workspace-sessions.sessions","text":"## Sessions"}
+{"id":"dashboard.cmd-workspace-sessions.sessions-no-local-codex-sessions-found","text":"## Sessions\n\nNo local Pi sessions found on this machine.\n\n**Next:** send `projects` to choose a workspace.\n\nTip: send `new <directory>` to create a new Work chat.","role":"helper"}
+{"id":"dashboard.cmd-workspace-sessions.sessions-workspace-no-local-codex-sessions","text":"## Sessions\n\nWorkspace: %s\n\nNo local Pi sessions were found in this workspace on this machine.\n\nPi history is stored locally. If you used Pi on another computer, run this helper there too.\n\n**Next:** send `new` to create a new Work chat in this workspace.","printf":true,"role":"helper","args":"s"}
+{"id":"dashboard.cmd-workspace-sessions.workspace","text":"Workspace: %s","printf":true,"args":"s"}
+{"id":"dashboard.cmd-workspaces.last-updated","text":", last updated %s","printf":true,"args":"s"}
+{"id":"dashboard.cmd-workspaces.n-directory-or-new-directory-create","text":"- `n <directory>` or `new <directory>` - create a new Work chat directly."}
+{"id":"dashboard.cmd-workspaces.next-send-or-p-to-open","text":"**Next:** send `%d` or `p %d` to open this workspace","printf":true,"args":"dd"}
+{"id":"dashboard.cmd-workspaces.numbers-apply-to-your-next-reply","text":"Numbers apply to your next reply and expire after 10 minutes. If a number looks wrong, send `projects` again."}
+{"id":"dashboard.cmd-workspaces.older-codex-records-without-a-working","text":"Older Pi records without a working directory are grouped here."}
+{"id":"dashboard.cmd-workspaces.other-options","text":"**Other options:**"}
+{"id":"dashboard.cmd-workspaces.path-not-recorded-by-codex","text":"Path not recorded by Pi"}
+{"id":"dashboard.cmd-workspaces.reply-with-a-number-to-open","text":"Reply with a number to open a workspace."}
+{"id":"dashboard.cmd-workspaces.send-a-workspace-number-for-example","text":"- Send a workspace number, for example `1`, to open it."}
+{"id":"dashboard.cmd-workspaces.sessions-active-idle","text":"Sessions: %d active, %d idle","printf":true,"args":"dd"}
+{"id":"dashboard.cmd-workspaces.sessions-none","text":"Sessions: none"}
+{"id":"dashboard.cmd-workspaces.unknown-workspace","text":"Unknown workspace"}
+{"id":"dashboard.cmd-workspaces.workspace-discovery-failed","text":"workspace discovery failed: %s","printf":true,"role":"helper","args":"s"}
+{"id":"dashboard.cmd-workspaces.workspaces","text":"## 📁 Workspaces"}
+{"id":"dashboard.cmd-workspaces.workspaces-no-local-codex-workspaces-found","text":"## 📁 Workspaces\n\nNo local Pi workspaces found on this machine.\n\nPi history is stored locally. If you used Pi on another computer, run this helper there too.\n\n**Next:** send `new <directory>` to create a Work chat for a directory.","role":"helper"}
+{"id":"dashboard.dash-titles.untitled","text":"untitled"}
+{"id":"dashboard.i-do-not-have-a-current","text":"I do not have a current list yet. Send `projects` or `sessions` first, then choose a number."}
+{"id":"dashboard.open-linked.next-open-this-teams-work-chat","text":"Next: open this Teams work chat and send a message there to continue. `open` only shows the linked chat; it does not import local history."}
+{"id":"dashboard.open-linked.this-parked-work-chat-was-resumed","text":"This parked work chat was resumed. Next: open this Teams work chat and send a message there to continue."}
+{"id":"dashboard.open-linked.this-work-chat-is-closed-so","text":"This work chat is closed, so the helper no longer reads or responds there. Use `sessions` then `continue <number>` to continue the local Pi session in a new work chat."}
+{"id":"dashboard.parse-new.cannot-create-model-profile-work-chat","text":"cannot create model-profile work chat for %q: Pi did not list its models (%s)","printf":true,"args":"qs"}
+{"id":"dashboard.parse-new.cannot-create-model-profile-work-chat-2","text":"cannot create model-profile work chat for %q: unknown model; send `model` to list the available models","printf":true,"args":"q"}
+{"id":"dashboard.parse-new.create-workspace-failed","text":"create workspace failed: %s","printf":true,"args":"s"}
+{"id":"dashboard.parse-new.requires-a-model-profile-name","text":"%s requires a model profile name","printf":true,"args":"s"}
+{"id":"dashboard.parse-new.usage-new-directory-after-opening-a","text":"usage: `new <directory>`; after opening a workspace from `projects`, you can also send `new`"}
+{"id":"dashboard.path-hint-text.detected-path-choose-one-new-create","text":"📁 Detected path: `%s`\n\nChoose one:\n\n- `new %s` - create a 💬 Work chat there\n- `mkdir %s` - only create the directory","printf":true,"args":"sss"}
+{"id":"dashboard.resolve-user-path.workspace-path-contains-nul-byte","text":"workspace path contains NUL byte"}
+{"id":"dashboard.resolve-user-path.workspace-path-is-required","text":"workspace path is required"}
+{"id":"dashboard.session-details.auto-park","text":"Auto park: %s","printf":true,"args":"s"}
+{"id":"dashboard.session-details.chat-polling","text":"Chat polling: %s","printf":true,"args":"s"}
+{"id":"dashboard.session-details.codex-status","text":"Pi status: %s","printf":true,"args":"s"}
+{"id":"dashboard.session-details.codex-status-will-start-when-you","text":"Pi status: will start when you send a task"}
+{"id":"dashboard.session-details.codex-thread","text":"Pi thread: %s","printf":true,"args":"s"}
+{"id":"dashboard.session-details.latest-codex-turn","text":"Latest Pi turn: %s","printf":true,"args":"s"}
+{"id":"dashboard.session-details.latest-turn","text":"Latest turn: %s","printf":true,"args":"s"}
+{"id":"dashboard.session-details.model-profile","text":"Model profile: %s","printf":true,"args":"s"}
+{"id":"dashboard.session-details.session-not-found","text":"session not found."}
+{"id":"dashboard.session-details.teams-chat","text":"Teams chat: %s","printf":true,"args":"s"}
+{"id":"dashboard.that-number-is-not-in-the","text":"That number is not in the current list. Send `projects` or `sessions` again, then choose one of the newly shown numbers."}
+{"id":"dashboard.this-numbered-list-expired-send-projects","text":"This numbered list expired. Send `projects` or `sessions` again, then choose one of the newly shown numbers."}
+{"id":"dashboard.workspace-path-display.unknown-workspace-path-not-recorded-by","text":"**Unknown workspace**\n   Path: not recorded by Pi"}
+{"id":"defaults.cmd-default-control.codex-did-not-list-its-models","text":"Pi did not list its models (%s). Try again later.","printf":true,"role":"helper","args":"s"}
+{"id":"defaults.cmd-default-control.could-not-read-the-global-defaults","text":"Could not read the global defaults: %s","printf":true,"role":"helper","args":"s"}
+{"id":"defaults.cmd-default-control.global-default-effort-choices-for","text":"Global default effort choices for `%s`","printf":true,"args":"s"}
+{"id":"defaults.cmd-default-control.global-default-effort-previous-configured-effort","text":"Global default effort: `%s`\nPrevious configured effort: `%s`\nScope: %s","printf":true,"role":"helper","args":"sss"}
+{"id":"defaults.cmd-default-control.global-default-effort-reset-previous-configured","text":"Global default effort reset (previous configured effort: `%s`). New chats will use the selected model's advertised default when available, otherwise the Pi runtime fallback. Existing chats are unchanged.","printf":true,"role":"helper","args":"s"}
+{"id":"defaults.cmd-default-control.global-default-model-choices-scope","text":"Global default model choices\nScope: %s\n\n%s","printf":true,"role":"helper","args":"ss"}
+{"id":"defaults.cmd-default-control.global-defaults-control-chat-only-scope","text":"Global defaults (Control chat only)\nScope: newly created Teams chats.\nDoes not change: this Control chat or existing Work chats.\n\n%s\n\n%s","printf":true,"role":"helper","args":"ss"}
+{"id":"defaults.cmd-default-control.global-override","text":"global override"}
+{"id":"defaults.cmd-default-control.model-advertised-default","text":"model-advertised default"}
+{"id":"defaults.cmd-default-control.model-did-not-advertise-reasoning-effort","text":"model %q did not advertise reasoning effort choices","printf":true,"role":"helper","args":"q"}
+{"id":"defaults.cmd-default-control.reasoning-effort-is-not-supported-by","text":"reasoning effort %q is not supported by global default model %q; available values: %s","printf":true,"role":"helper","args":"qqs"}
+{"id":"defaults.cmd-default-control.scope","text":"Scope: %s","printf":true,"args":"s"}
+{"id":"defaults.cmd-default-control.unknown-default-action-use-default-status","text":"unknown default action %q; use `default %s status|list|set|reset`","printf":true,"role":"helper","args":"qs"}
+{"id":"defaults.cmd-default-control.unknown-global-default-available-settings-model","text":"unknown global default %q; available settings: `model`, `effort`","printf":true,"role":"helper","args":"q"}
+{"id":"defaults.cmd-default-control.usage-default-list","text":"usage: `default %s list`","printf":true,"role":"helper","args":"s"}
+{"id":"defaults.cmd-default-control.usage-default-reset","text":"usage: `default %s reset`","printf":true,"role":"helper","args":"s"}
+{"id":"defaults.cmd-default-control.usage-default-set-value","text":"usage: `default %s set <value>`","printf":true,"role":"helper","args":"s"}
+{"id":"defaults.cmd-default-control.usage-default-status","text":"usage: `default status`","role":"helper"}
+{"id":"defaults.default-effort-status.codex-runtime-fallback","text":"Pi runtime fallback"}
+{"id":"defaults.default-effort-status.global-default-effort-configured-effective-for","text":"Global default effort\nConfigured: `%s`\nEffective for new chats: `%s`\nModel: `%s`\nSource: %s\nApplies to: %s","printf":true,"args":"sssss"}
+{"id":"defaults.default-effort-status.runtime-fallback","text":"runtime fallback"}
+{"id":"defaults.default-model-set.applies-to-newly-created-teams-chats","text":"Applies to newly created Teams chats; this Control chat is unchanged."}
+{"id":"defaults.default-model-set.effective-value-for-new-chats","text":"Effective value for new chats: `%s`","printf":true,"args":"s"}
+{"id":"defaults.default-model-set.global-default-effort-is-not-supported","text":"Global default effort `%s` is not supported by the selected model and was reset to `%s`.","printf":true,"args":"ss"}
+{"id":"defaults.default-model-set.global-default-effort-was-cleared-because","text":"Global default effort `%s` was cleared because the selected model does not advertise reasoning effort.","printf":true,"args":"s"}
+{"id":"defaults.default-model-set.global-default-model","text":"Global default model: `%s`","printf":true,"args":"s"}
+{"id":"defaults.default-model-set.global-default-model-reset-to-the","text":"Global default model reset to the built-in Pi account default. Previous selector: `%s`. Scope: %s","printf":true,"args":"ss"}
+{"id":"defaults.default-model-set.model-does-not-advertise-a-valid","text":"model %q does not advertise a valid default reasoning effort","printf":true,"role":"helper","args":"q"}
+{"id":"defaults.default-model-set.previous-selector","text":"Previous selector: `%s`","printf":true,"args":"s"}
+{"id":"defaults.default-model-set.unknown-model-send-default-model-list","text":"Unknown model %q. Send `default model list` to see the models of this Pi account.","printf":true,"role":"helper","args":"q"}
+{"id":"defaults.default-model-status.codex-account-default","text":"Pi account default"}
+{"id":"defaults.default-model-status.global-default-model-configured-selector-effective","text":"Global default model\nConfigured selector: `%s`\nEffective for new chats: `%s`\nProvider: `Pi Official`\nSource: %s\nApplies to: %s","printf":true,"args":"ssss"}
+{"id":"defaults.global-default-usage.default-status-list-set-reset","text":"- `default %s status|list|set|reset` - %s","printf":true,"args":"ss"}
+{"id":"defaults.global-default-usage.default-status-show-every-registered-global","text":"- `default status` - show every registered global default"}
+{"id":"defaults.global-default-usage.global-default-commands-control-chat-only","text":"Global default commands (Control chat only):"}
+{"id":"defaults.global-default-usage.global-default-commands-default-status-default","text":"Global default `%s` commands:\n- `default %s status`\n- `default %s list`\n- `default %s set <value>`\n- `default %s reset`","printf":true,"args":"sssss"}
+{"id":"defaults.model-used-by-newly-created-teams","text":"model used by newly created Teams chats"}
+{"id":"defaults.reasoning-effort-used-by-newly-created","text":"reasoning effort used by newly created Teams chats"}
+{"id":"defaults.text-default-scope","text":"newly created Teams chats; existing chats are unchanged."}
+{"id":"delegation.deleg-record.layout","text":"`%s`","printf":true,"args":"s"}
+{"id":"delegation.finish-delegation.cancelled-by-the-requester","text":"cancelled by the requester"}
+{"id":"delegation.finish-delegation.the-delegated-task-did-not-start","text":"The delegated task did not start: %s","printf":true,"args":"s"}
+{"id":"delegation.finish-delegation.the-delegated-task-failed","text":"The delegated task failed: %s","printf":true,"args":"s"}
+{"id":"delegation.text-deleg-interrupted","text":"The delegated task was interrupted when the worker's helper restarted. It was not re-run; send it again if it is still needed."}
+{"id":"envelope.control-attachment-refusal.files-and-images-belong-in-a","text":"%s Files and images belong in a 💬 Work chat; the 🏠 control chat only handles text commands like `projects`, `new <directory>`, `continue <number>`, and `status`.","printf":true,"args":"s"}
+{"id":"envelope.control-attachment-refusal.quoted-teams-messages-in-the-control","text":"%s Quoted Teams messages in the 🏠 control chat are only supported with `ask <question>` or natural-language fallback prompts; explicit control commands do not consume quoted context.","printf":true,"args":"s"}
+{"id":"envelope.redacted-body","text":"[redacted: the message contained a raw API key]"}
+{"id":"envelope.screen.question-answers-support-text-only-reply","text":"Question answers support text only. Reply with text or use `helper answer Q<number> --skip`."}
+{"id":"envelope.text-inspect-files","text":"Please inspect the attached file(s)."}
+{"id":"envelope.text-raw-apikey","text":"I cannot accept raw API keys in normal Teams messages. The key was not stored or sent to Pi. Pi here uses its own sign-in; third-party model API keys are not supported."}
+{"id":"envelope.text-too-many-files","text":"Teams message has more than 5 file attachments. Please send fewer files in one message."}
+{"id":"envelope.text-too-many-hosted","text":"Teams message has more than 5 inline Teams media attachments. Please send fewer media items in one message."}
+{"id":"envelope.unsupported-attachments.i-could-not-process-teams-attachment","text":"I could not process %d Teams attachment(s): %s. Supported inputs are plain text plus Teams-hosted inline/reference file attachments that the current Graph scopes can download. For generated files from Pi, use `helper file <relative-path>` from the Teams outbound root.","printf":true,"args":"ds"}
+{"id":"envelope.unsupported-attachments.more","text":", +%d more","printf":true,"args":"d"}
+{"id":"files.fetch-inbound.the-attachment-could-not-be-downloaded","text":"the attachment could not be downloaded"}
+{"id":"files.fetch-one.attachments-are-not-enabled","text":"attachments are not enabled"}
+{"id":"files.fetch-one.no-speech-was-recognised-in-the","text":"no speech was recognised in the voice message"}
+{"id":"files.fetch-one.the-voice-message-could-not-be","text":"the voice message could not be transcribed"}
+{"id":"files.fetch-one.voice-messages-cannot-be-transcribed-on","text":"voice messages cannot be transcribed on this machine"}
+{"id":"files.inbound-files.attachment","text":"attachment-%d","printf":true,"args":"d"}
+{"id":"files.inbound-files.this-attachment-type-is-not-supported","text":"this attachment type is not supported"}
+{"id":"files.text-voice-wait","text":"Voice recognition is being set up on this machine (first use). The voice message will be transcribed and run when it is ready."}
+{"id":"fork.cmd-fork.fork-could-not-be-confirmed-it","text":"Fork could not be confirmed: %s. It was not retried automatically.","printf":true,"role":"helper","args":"s"}
+{"id":"fork.cmd-fork.fork-of","text":"fork of %s","printf":true,"args":"s"}
+{"id":"fork.cmd-fork.nothing-to-fork-yet-has-no","text":"Nothing to fork yet: %s has no Pi conversation. Send a request first.","printf":true,"role":"helper","args":"s"}
+{"id":"fork.fork-complete.fork-complete-open-the-new-codex","text":"✅ Fork complete. Open the new Pi chat:\n%s","printf":true,"args":"s"}
+{"id":"fork.fork-intro.forked-from-this-chat-continues-a","text":"Forked from %s: this chat continues a copy of that session; %s itself is unchanged. Send `helper help` for commands.","printf":true,"args":"ss"}
+{"id":"fork.text-fork-history-done","text":"History import complete. The new Pi chat is ready."}
+{"id":"fork.text-fork-requested","text":"⏳ Fork requested. I fixed the parent cutoff and am preparing the new chat; I will send its link only after the visible history is confirmed."}
+{"id":"import.cmd-continue.codex-session-not-found","text":"Pi session not found: %s","printf":true,"role":"helper","args":"s"}
+{"id":"import.cmd-continue.number-is-a-directory-in-the","text":"number %d is a directory in the current list; send `project %d` first to list its sessions, then `continue <session-number>`","printf":true,"args":"dd"}
+{"id":"import.cmd-continue.usage-continue-number-or-session-id","text":"usage: `continue <number-or-session-id>`","role":"helper"}
+{"id":"import.cmd-publish-history.full-history-import-is-already-running","text":"Full history import is already running for this chat."}
+{"id":"import.cmd-publish-history.full-local-codex-history-is-already","text":"Full local Pi history is already published to this chat.","role":"helper"}
+{"id":"import.cmd-publish-history.history-import-is-already-running-wait","text":"History import is already running. Wait for `Import complete` before sending another task."}
+{"id":"import.cmd-publish-history.history-import-is-already-running-wait-2","text":"History import is already running. Wait for `Import complete` before publishing full history."}
+{"id":"import.cmd-publish-history.history-import-is-already-running-wait-3","text":"History import is already running. Wait for `Import complete` before sending another task.","role":"helper"}
+{"id":"import.cmd-publish-history.no-local-codex-history-file-is","text":"No local Pi history file is linked to this Work chat.","role":"helper"}
+{"id":"import.cmd-publish-history.usage-helper-publish-history-imports-the","text":"Usage: `helper publish-history` imports the pending backlog; `helper publish-history full` imports the complete local Pi history into this chat.","role":"helper"}
+{"id":"import.import-finish.already-published-as-new-local-history","text":"Already published as %s: %s\n\nNew local history was imported.%s Open this Teams work chat and send a message there to continue.","printf":true,"args":"sss"}
+{"id":"import.import-finish.published-local-codex-session-as-open","text":"Published local Pi session as %s: %s\n\nOpen this Teams work chat and send a message there to continue.","printf":true,"args":"ss"}
+{"id":"import.import-preparing.open-work-chat-preparing-local-codex","text":"✅ %s: %s\n\nOpen Work chat:\n%s\n\nPreparing local Pi history now. Long sessions can take a few minutes.\nWait for \"Import complete\" in the Work chat before sending a new task there.","printf":true,"args":"sss"}
+{"id":"import.import-preparing.work-chat-created","text":"Work chat created"}
+{"id":"import.import-preparing.work-chat-reopened","text":"Work chat reopened"}
+{"id":"import.import-title.imported-codex-session-history-the-messages","text":"Imported Pi session history\n\nThe messages below came from your local Pi session. Reply in this chat to continue from here.\n\nSession: %s","printf":true,"args":"s"}
+{"id":"import.publish-linked.already-published-as-history-import-is","text":"Already published as %s: %s\n\nHistory import is still running. Wait for \"Import complete\" in the Work chat before sending a new task there.","printf":true,"role":"helper","args":"ss"}
+{"id":"import.publish-linked.already-published-as-no-new-local","text":"Already published as %s: %s\n\nNo new local history was imported.%s Open this Teams work chat and send a message there to continue.","printf":true,"role":"helper","args":"sss"}
+{"id":"import.publish-session.publish-failed","text":"publish failed: %s","printf":true,"role":"helper","args":"s"}
+{"id":"import.resumed-text.the-parked-work-chat-was-resumed","text":" The parked Work chat was resumed."}
+{"id":"import.text-full-history-done","text":"Full local Pi history is now up to date in this chat."}
+{"id":"import.text-import-complete","text":"Import complete. This chat is ready; reply here to continue the Pi session."}
+{"id":"import.text-import-nothing-new","text":"No new visible local Pi history needed to be imported. This chat is ready."}
+{"id":"model_switch.apply-model-effort.model-switching-is-unavailable-while-an","text":"Model switching is unavailable while an external turn is active.","role":"helper"}
+{"id":"model_switch.continuation-request.the-following-input-was-unavailable","text":"The following input was unavailable: %s","printf":true,"args":"s"}
+{"id":"model_switch.pause-continuation.task-continuation-paused-no-input-was","text":"Task continuation paused: %s. No input was resubmitted. Check the session before retrying.","printf":true,"role":"helper","args":"s"}
+{"id":"model_switch.pause-model-switch.model-switch-paused-no-continuation-was","text":"Model switch paused: %s. No continuation was sent. Check the session before retrying.","printf":true,"role":"helper","args":"s"}
+{"id":"model_switch.settle-model-switch.additional-input-could-not-be-confirmed","text":"additional input could not be confirmed in Pi history"}
+{"id":"model_switch.settle-model-switch.the-interrupted-execution-has-no-safe","text":"the interrupted execution has no safe terminal outcome"}
+{"id":"model_switch.settle-model-switch.the-original-input-or-terminal-could","text":"the original input or terminal could not be confirmed in Pi history"}
+{"id":"model_switch.settle-model-switch.the-start-outcome-could-not-be","text":"the start outcome could not be confirmed in Pi history"}
+{"id":"model_switch.try-model-switch.an-external-client-attached-during-the","text":"an external client attached during the switch"}
+{"id":"model_switch.try-model-switch.codex-did-not-confirm-the-interrupt","text":"Pi did not confirm the interrupt"}
+{"id":"model_switch.try-model-switch.codex-has-not-stopped-after-the","text":"Pi has not stopped after the interrupt"}
+{"id":"modelcmds.announce-model-fork.forked-work-chat-with-model-profile","text":"Forked Work chat %s with model profile %s:\n%s","printf":true,"role":"helper","args":"sss"}
+{"id":"modelcmds.cmd-model-chat.global-defaults-moved-to-the-control","text":"Global defaults moved to the Control-only `default` command. Use `default model set <model>` or `default model reset`.","role":"helper"}
+{"id":"modelcmds.cmd-model-chat.unknown-model-command","text":"Unknown model command `%s`. %s\n\n%s","printf":true,"role":"helper","args":"sss"}
+{"id":"modelcmds.cmd-model-chat.usage-model-fork-profile","text":"usage: `model fork <profile>`","role":"helper"}
+{"id":"modelcmds.cmd-model-chat.usage-model-use-model-effort","text":"usage: `model use <model> [effort]`","role":"helper"}
+{"id":"modelcmds.effort-command.model-did-not-advertise-a-default","text":"model %q did not advertise a default reasoning effort","printf":true,"role":"helper","args":"q"}
+{"id":"modelcmds.effort-command.model-did-not-advertise-any-reasoning","text":"model %q did not advertise any reasoning efforts","printf":true,"role":"helper","args":"q"}
+{"id":"modelcmds.effort-command.usage-effort-set-value","text":"usage: `effort set <value>`","role":"helper"}
+{"id":"modelcmds.effort-for-switch.reasoning-effort-will-use-the-target","text":"Reasoning effort will use the target model default."}
+{"id":"modelcmds.effort-for-switch.your-explicit-reasoning-effort-is-not","text":"Your explicit reasoning effort `%s` is not supported by the target model; it was reset to `%s`.","printf":true,"args":"ss"}
+{"id":"modelcmds.effort-list-text.current-chat-effort-choices-for","text":"Current chat effort choices for %s:","printf":true,"args":"s"}
+{"id":"modelcmds.effort-list-text.use-effort-set-value-to-switch","text":"Use `effort set <value>` to switch this chat."}
+{"id":"modelcmds.effort-set.could-not-list-reasoning-efforts-model","text":"could not list reasoning efforts: model %q did not advertise any reasoning efforts","printf":true,"role":"helper","args":"q"}
+{"id":"modelcmds.effort-set.reasoning-effort-is-not-supported-by","text":"reasoning effort %q is not supported by model %q; available values: %s","printf":true,"role":"helper","args":"qqs"}
+{"id":"modelcmds.effort-set.reasoning-effort-updated-for-this-chat","text":"Reasoning effort updated for this %s chat\nPrevious: `%s`\nEffective for next turn: `%s`\nModel: `%s`\nSource: %s\nApplies to turns that start after this change in this chat; an active task is interrupted and continued with the new settings.","printf":true,"args":"sssss"}
+{"id":"modelcmds.effort-source-label.codex-runtime-default","text":"Pi runtime default"}
+{"id":"modelcmds.effort-source-label.helper-fallback","text":"helper fallback"}
+{"id":"modelcmds.effort-status-text.applies-to-turns-that-start-after","text":"Applies to: turns that start after a change in this chat; an active task is interrupted and continued with the new settings."}
+{"id":"modelcmds.effort-status-text.available","text":"Available: %s","printf":true,"args":"s"}
+{"id":"modelcmds.effort-status-text.current-chat-effort","text":"Current chat effort (%s)","printf":true,"args":"s"}
+{"id":"modelcmds.effort-status-text.dynamic-list-unavailable-codex-did-not","text":"Dynamic list unavailable: Pi did not list this chat's model"}
+{"id":"modelcmds.effort-status-text.effective-for-next-turn","text":"Effective for next turn: `%s`","printf":true,"args":"s"}
+{"id":"modelcmds.effort-status-text.model-advertised-default","text":"Model-advertised default: `%s`","printf":true,"args":"s"}
+{"id":"modelcmds.effort-status-text.model-for-this-chat","text":"Model for this chat: `%s`","printf":true,"args":"s"}
+{"id":"modelcmds.effort-status-text.source","text":"Source: %s","printf":true,"args":"s"}
+{"id":"modelcmds.load-model-chat.codex-did-not-list-its-models","text":"Pi did not list its models (%s). Try again later.","printf":true,"args":"s"}
+{"id":"modelcmds.load-model-chat.could-not-read-this-chat-s","text":"Could not read this chat's model settings: %s","printf":true,"args":"s"}
+{"id":"modelcmds.model-and-effort.reasoning-effort-is-not-supported-by","text":"reasoning effort %q is not supported by model %q; available values: %s","printf":true,"args":"qqs"}
+{"id":"modelcmds.model-control-usage.model-commands-model-list-show-this","text":"Model commands:\n- `model list` - show this chat's effective model first, then verified models (global default is labeled separately)\n- `model status` - show this Control chat's effective model, selection source, effort, and any active/queued model\n- `model use <model> [effort]` - switch this Control chat and continue active work\n- `model switch <model>` - alias for `model use`\n- `model reset` - switch this Control chat to the global default\n- `default model set <model>` - set the global default\n- `new <directory> --model <model>` - create a chat pinned to a model\n- `effort list|status|set|reset` - inspect or change Control chat effort"}
+{"id":"modelcmds.model-source-label.chat-override","text":"chat override"}
+{"id":"modelcmds.model-source-label.global-default","text":"global default"}
+{"id":"modelcmds.model-source-label.selection-source-unavailable","text":"selection source unavailable"}
+{"id":"modelcmds.model-status-text.chat","text":"Chat: %s","printf":true,"args":"s"}
+{"id":"modelcmds.model-status-text.current-execution-model-effort","text":"Current execution model: %s; effort: %s","printf":true,"args":"ss"}
+{"id":"modelcmds.model-status-text.switch-pending-the-saved-target-is","text":"Switch: pending; the saved target is not yet confirmed active."}
+{"id":"modelcmds.model-status-text.switchable-yes-an-active-task-is","text":"Switchable: yes. An active task is interrupted and continued on the same Pi thread."}
+{"id":"modelcmds.model-status-text.switchable-yes-switching-preserves-the-existing","text":"Switchable: yes. Switching preserves the existing Pi thread and portable context, if present."}
+{"id":"modelcmds.model-switch.model-profile-already-selected-for-this","text":"Model profile already selected for this %s chat: %s\nSelection: %s","printf":true,"args":"sss"}
+{"id":"modelcmds.model-switch.model-profile-switched-for-this-chat","text":"Model profile switched for this %s chat\nTarget model: %s\nTarget effort: `%s`\nSelection: %s","printf":true,"args":"ssss"}
+{"id":"modelcmds.model-work-usage.work-chat-model-commands-model-status","text":"Work chat model commands:\n- `model status` - show this chat's pinned profile\n- `model use <model> [effort]` - switch this chat and continue an active task\n- `model switch <name>` - alias for `model use`\n- `model reset` - switch this chat to the global default\n- `model fork <name>` - create a new Work chat with another profile\n- `model list` - show this chat's effective model first, then verified profiles\n- `effort list|status|set|reset` - inspect or change this chat's effort"}
+{"id":"modelcmds.official-label.codex-official","text":"Pi Official (`%s`)","printf":true,"args":"s"}
+{"id":"modelcmds.official-label.codex-official-account-default-exact-slug","text":"Pi Official (account default; exact slug unavailable)"}
+{"id":"modelcmds.reasoning-effort-usage.reasoning-effort-commands-effort-status-show","text":"Reasoning effort commands:\n- `effort status` - show this chat's current effort\n- `effort list` - list model-advertised choices\n- `effort set <value>` - switch this chat and continue an active task\n- `effort reset` - use the current model's advertised default"}
+{"id":"modelcmds.selector-label.default-dynamic-codex-account-default","text":"default (dynamic Pi account default)"}
+{"id":"modelcmds.summary.applies-to-this-chat-active-work","text":"Applies to: this chat; active work is interrupted and continued"}
+{"id":"modelcmds.summary.current-chat-model","text":"Current chat model (%s)","printf":true,"args":"s"}
+{"id":"modelcmds.summary.effective","text":"Effective: %s","printf":true,"args":"s"}
+{"id":"modelcmds.summary.effective-effort","text":"Effective effort: `%s` (%s)","printf":true,"args":"ss"}
+{"id":"modelcmds.summary.global-default-for-new-chats-existing","text":"Global default for new chats: %s (existing chats are unchanged)","printf":true,"args":"s"}
+{"id":"modelcmds.summary.selection","text":"Selection: %s","printf":true,"args":"s"}
+{"id":"modelcmds.summary.selector","text":"Selector: `%s`","printf":true,"args":"s"}
+{"id":"modelcmds.summary.session","text":"Session: `%s`","printf":true,"args":"s"}
+{"id":"modelcmds.target-model.unknown-model-send-model-list-to","text":"Unknown model %q. Send `model list` to see the models of this Pi account.","printf":true,"args":"q"}
+{"id":"modelcmds.verified-models.account-default","text":" [account default]"}
+{"id":"modelcmds.verified-models.codex-account-default","text":"  Pi account default: %s (`%s`)","printf":true,"args":"ss"}
+{"id":"modelcmds.verified-models.effort","text":" effort=%s","printf":true,"args":"s"}
+{"id":"modelcmds.verified-models.global-default","text":"  global default: %s (`%s`)","printf":true,"args":"ss"}
+{"id":"modelcmds.verified-models.official-codex-models","text":"Official Pi models"}
+{"id":"modelcmds.verified-models.official-default-unavailable-codex-listed-no","text":"  official default unavailable: Pi listed no models"}
+{"id":"modelcmds.verified-models.verified-models","text":"Verified models"}
+{"id":"outbound.clean-manifest-path.no-path-given","text":"no path given"}
+{"id":"outbound.clean-manifest-path.the-path-must-be-relative-to","text":"the path must be relative to the output directory"}
+{"id":"outbound.clean-manifest-path.the-path-must-stay-inside-the","text":"the path must stay inside the output directory"}
+{"id":"outbound.parse-manifest.file","text":"file %d","printf":true,"args":"d"}
+{"id":"outbound.parse-manifest.files-cannot-be-sent-from-this","text":"files cannot be sent from this chat"}
+{"id":"outbound.parse-manifest.the-conversation-output-directory-is-unavailable","text":"the conversation output directory is unavailable"}
+{"id":"outbound.parse-manifest.the-file-list-could-not-be","text":"the file list could not be read"}
+{"id":"outbound.parse-manifest.unsupported-file-list-version","text":"unsupported file list version %d","printf":true,"args":"d"}
+{"id":"outbound.snapshot.it-could-not-be-prepared-for","text":"it could not be prepared for sending"}
+{"id":"outbound.snapshot.it-could-not-be-read","text":"it could not be read"}
+{"id":"outbound.snapshot.it-is-larger-than-mb","text":"it is larger than %d MB","printf":true,"args":"d"}
+{"id":"outbound.snapshot.it-is-not-a-regular-file","text":"it is not a regular file"}
+{"id":"outbound.under-dir.the-file-is-outside-the-output","text":"the file is outside the output directory"}
+{"id":"outbound.under-dir.the-file-was-not-found","text":"the file was not found"}
+{"id":"outbound.under-dir.the-output-directory-does-not-exist","text":"the output directory does not exist"}
+{"id":"outbound.with-artifact-problems.some-files-could-not-be-attached","text":"%s\n\n_Some files could not be attached:_\n- %s","printf":true,"args":"ss"}
+{"id":"park_policy.cli-park-policy.park-requires-on-off-or-status","text":"park requires on, off, or status"}
+{"id":"park_policy.cmd-park-policy.no-work-session-found-send-list","text":"No work session found. Send `list` to see sessions.","role":"helper"}
+{"id":"park_policy.park-policy-text.auto-park-chat-state","text":"%s: Auto park: %s. Chat state: %s.","printf":true,"args":"sss"}
+{"id":"park_policy.park-policy-text.idle-chats-can-be-parked-automatically","text":" Idle chats can be parked automatically after the normal inactivity timeout."}
+{"id":"park_policy.park-policy-text.the-chat-remains-parked-send-r","text":" The chat remains parked. Send `r %s` in the control chat to wake it; queued messages can then run.","printf":true,"args":"s"}
+{"id":"park_policy.park-policy-text.this-setting-does-not-activate-the","text":" This setting does not activate the chat."}
+{"id":"park_policy.park-policy-text.this-setting-survives-helper-restarts-when","text":" This setting survives helper restarts. When active and cooled down, this chat is read every 30 seconds, subject to read pacing and backoff. Manual park is still available."}
+{"id":"park_policy.park-usage","text":"Usage: `helper park [on|off|status]` in a work chat, or `park <session> [on|off|status]` in the control chat. Without on/off/status, park immediately."}
+{"id":"receive.classify.quote-one-question-or-use-helper","text":"Quote one question, or use `helper answer Q<number> <answer>`."}
+{"id":"receive.skipped-backlog.2006-01-02-15-04","text":"2006-01-02 15:04"}
+{"id":"receive.skipped-backlog.at-least-messages","text":"at least %d messages","printf":true,"args":"d"}
+{"id":"receive.skipped-backlog.from-or-earlier-to-utc","text":"from %s or earlier to %s UTC","printf":true,"args":"ss"}
+{"id":"receive.skipped-backlog.new-messages-here-are-not-answered","text":". New messages here are not answered for now; the helper will try again later. Scroll up in this chat to read them."}
+{"id":"receive.skipped-backlog.they-were-skipped-and-codex-will","text":". They were skipped and Pi will not answer them; messages sent from now on are handled normally. Scroll up in this chat to read them, and resend anything you still need."}
+{"id":"receive.skipped-backlog.too-many-new-messages-arrived-in","text":"Too many new messages arrived in this chat for the helper to read them in order"}
+{"id":"receive.trip-breaker.paused-auto-start-in-possible-self","text":"Paused auto-start in %s (possible self-echo loop). Send `helper unpause` in that chat to resume.","printf":true,"role":"helper","args":"s"}
+{"id":"receive.trip-breaker.paused-auto-start-of-new-requests","text":"Paused auto-start of new requests: several messages that look like helper output arrived in a short time (possible self-echo loop). Messages are still read and held. Send `helper unpause` to resume.","role":"helper"}
+{"id":"recovery.resume-interrupted.the-previous-attempt-was-interrupted-the","text":"The previous attempt was interrupted. The helper will ask Pi to check the interruption and continue in this conversation. Observed failure: %s","printf":true,"role":"status","args":"s"}
+{"id":"recovery.resume-interrupted.the-previous-helper-or-codex-process","text":"the previous helper or Pi process stopped; the underlying cause is unconfirmed"}
+{"id":"restart.cmd-restart.a-helper-restart-is-already-waiting","text":"⏳ A helper restart is already waiting for the running work to finish.\n\nDebug only: `helper restart force` may interrupt active work."}
+{"id":"restart.restart-timed-out.helper-restart-failed-codex-work-was","text":"⚠️ Helper restart failed\n\nPi work was still running after %s, so the helper did not restart. Send `helper restart now` again when it is idle, or `helper restart force` to interrupt it.","printf":true,"args":"s"}
+{"id":"restart.restart-waiting.codex-work-is-still-active-i","text":"⏳ Pi work is still active.\n\nI will restart the helper when the running work finishes (waiting at most %s). Messages sent meanwhile are saved and run once after the restart.\n\nDebug only: `helper restart force` may interrupt active work.","printf":true,"args":"s"}
+{"id":"restart.text-deferred-restart","text":"helper restart in progress. I saved this message and will resume it after the helper is back online."}
+{"id":"restart.text-deferred-upgrade","text":"upgrade in progress. I saved this message and will resume it after the upgrade finishes."}
+{"id":"restart.text-restart-blocked-codex","text":"⏳ Pi upgrade is already in progress.\n\nI will not start another restart during the Pi upgrade.\nWait for the upgrade to finish, then send `st`."}
+{"id":"restart.text-restart-blocked-update","text":"⏳ Helper upgrade is already in progress.\n\nI will not start another restart during upgrade.\nWait for the upgrade to finish, then send `st`."}
+{"id":"restart.text-restart-confirm","text":"## 🔄 Helper restart\n\nThis restarts the local Teams helper on this machine.\nIt will only restart when there is no active Pi work.\n\nTo restart, send:\n`helper restart now`\n\nIf you are debugging a stuck helper and accept interrupting work, send:\n`helper restart force`"}
+{"id":"restart.text-restart-record-failed","text":"⚠️ Helper restart was not started because I could not record the post-restart confirmation."}
+{"id":"restart.text-restart-scheduled","text":"🔄 Helper restart scheduled\n\nI may be silent for a few seconds.\nAfter it comes back, send `st` if you want to check status."}
+{"id":"runner.exec-turn.codex-execution-stopped-the-underlying-system","text":"Pi execution stopped: %s; the underlying system cause is unconfirmed","printf":true,"args":"s"}
+{"id":"runner.exec-turn.not-recorded-by-codex","text":"not recorded by Pi"}
+{"id":"runner.exec-turn.the-connection-to-the-shared-codex","text":"The connection to the shared Pi session was lost. The task may still be running in TUI. This chat is paused to avoid sending the request twice; close its TUI windows before restarting the helper to reconcile it.","role":"helper"}
+{"id":"runner.exec-turn.the-execution-outcome-is-unknown","text":"the execution outcome is unknown"}
+{"id":"runner.exec-turn.the-native-start-outcome-is-unknown","text":"the native start outcome is unknown"}
+{"id":"runner.failure-retry.codex-exhausted-its-connection-retries","text":"Pi exhausted its connection retries"}
+{"id":"runner.failure-retry.connection-retry-exhaustion","text":"connection retry exhaustion"}
+{"id":"runner.failure-retry.model-capacity-was-temporarily-unavailable","text":"model capacity was temporarily unavailable"}
+{"id":"runner.final-mention.chat","text":"**%s**\n\n**Chat:** %s","printf":true,"args":"ss"}
+{"id":"runner.final-mention.codex-finished","text":"✅ Pi finished"}
+{"id":"runner.final-mention.next","text":"\n\n**Next:** %s","printf":true,"args":"s"}
+{"id":"runner.final-mention.open-open-answer","text":"\n\n**Open:** [Open answer](%s)","printf":true,"args":"s"}
+{"id":"runner.final-mention.request","text":"\n**Request:** %s","printf":true,"args":"s"}
+{"id":"runner.finish.codex-finished-without-a-text-answer","text":"_Pi finished without a text answer._"}
+{"id":"runner.finish.codex-had-already-finished-its-answer","text":"%s Pi had already finished; its answer was discarded.","printf":true,"args":"s"}
+{"id":"runner.finish.codex-said","text":"%s\n\nPi said: %s","printf":true,"role":"status","args":"ss"}
+{"id":"runner.finish.the-answer-could-not-be-rendered","text":"The answer could not be rendered for this chat. Resend the request if you still need it.","role":"status"}
+{"id":"runner.finish.the-request-did-not-finish-open","text":"The request did not finish. Open the chat for details and retry instructions."}
+{"id":"runner.local-mention.new-local-codex-chat-detected-chat","text":"**💬 New local Pi chat detected**\n\n**Chat:** %s\n\n**Next:** Open this chat to watch the answer and continue from the full local context.","printf":true,"args":"s"}
+{"id":"runner.local-mention.open-open-chat","text":"\n\n**Open:** [Open chat](%s)","printf":true,"args":"s"}
+{"id":"runner.reconcile-turn.no-codex-thread-yet","text":"no Pi thread yet"}
+{"id":"runner.reconcile-turn.not-found-after-restart","text":"not found after restart"}
+{"id":"runner.reconcile-turn.recovery-could-not-confirm-a-terminal","text":"recovery could not confirm a terminal continuation"}
+{"id":"runner.reconcile-turn.recovery-could-not-confirm-a-terminal-2","text":"recovery could not confirm a terminal execution"}
+{"id":"runner.reconcile-turn.recovery-could-not-confirm-the-submitted","text":"recovery could not confirm the submitted continuation"}
+{"id":"runner.reconcile-turn.the-previous-helper-stopped-and-its","text":"the previous helper stopped and its managed Pi executor has ended; the underlying cause is unconfirmed"}
+{"id":"runner.reconcile-turn.turn-lookup-failed-after-restart","text":"turn lookup failed after restart: %s","printf":true,"args":"s"}
+{"id":"runner.reconcile-turn.turn-still-active-after-restart-execution","text":"turn still active after restart; execution state unknown"}
+{"id":"runner.retry-notice-text.codex-could-not-reconnect-after-its","text":"Pi could not reconnect after its automatic retries; the request will be retried automatically for up to 5 minutes."}
+{"id":"runner.retry-notice-text.codex-is-at-capacity-right-now","text":"Pi is at capacity right now; the request will be retried automatically for up to 5 minutes."}
+{"id":"runner.retry-window-expired-text.codex-could-not-reconnect-after-its","text":"Pi could not reconnect after its automatic retries, and the request did not complete within 5 minutes of retrying. Resend it later."}
+{"id":"runner.retry-window-expired-text.codex-is-over-capacity-and-the","text":"Pi is over capacity and the request did not run within 5 minutes of retrying. Resend it later."}
+{"id":"runner.try-start.automatic-recovery-stopped-because-its-time","text":"Automatic recovery stopped because its time budget expired.","role":"status"}
+{"id":"runner.try-start.automatic-recovery-stopped-because-the-conversation","text":"Automatic recovery stopped because the conversation's Pi thread changed.","role":"status"}
+{"id":"runner.try-start.the-source-task-or-thread-changed","text":"the source task or thread changed"}
+{"id":"runner.user-error.unknown-error","text":"unknown error"}
+{"id":"runner.voice-failure.the-voice-message-was-not-sent","text":"The voice message was not sent to Pi.\n\n%s","printf":true,"args":"s"}
+{"id":"scheduled.native-wait.continuing-the-task","text":"Continuing the task."}
+{"id":"scheduled.native-wait.wait-ended","text":"🕒 Wait ended","role":"label"}
+{"id":"scheduled.native-wait.wait-started","text":"🕒 Wait started","role":"label"}
+{"id":"scheduled.native-wait.waiting-for-up-to-new-input","text":"Waiting for up to %s. New input can end the wait early.","printf":true,"args":"s"}
+{"id":"scheduled.scheduled-doc.no-instructions-were-included-in-this","text":"_No instructions were included in this scheduled input._"}
+{"id":"scheduled.scheduled-doc.scheduled-task-started","text":"🕒 Scheduled task started"}
+{"id":"sender.delivery-chat-label.chat","text":"chat %d","printf":true,"args":"d"}
+{"id":"sender.drop-file.the-file-could-not-be-sent","text":"The file %s could not be sent.","printf":true,"role":"helper","args":"s"}
+{"id":"sender.report-unknown.delivery-unconfirmed-in-message-reference-the","text":"Delivery unconfirmed in %s (message reference %d). The complete message is retained. Later messages can continue; this message will not be resent automatically.","printf":true,"role":"helper","args":"sd"}
+{"id":"sender.send.message-delivery-failed-permanently-in-message","text":"Message delivery failed permanently in %s (message reference %d). Its complete content is retained locally; later messages may continue. Reason: %s","printf":true,"role":"helper","args":"sds"}
+{"id":"sendfile.cmd-send-file.teams-file-upload-is-not-available","text":"Teams file upload is not available in this helper.","role":"helper"}
+{"id":"sendfile.send-file-rejected.teams-file-upload-rejected-helper-file","text":"Teams file upload rejected: %s. `helper file` only reads relative files under the Teams outbound root: %s","printf":true,"args":"ss"}
+{"id":"sendfile.send-file-usage.usage-helper-file-relative-path-or","text":"usage: `helper file <relative-path>` or `!file <relative-path>`\nOutbound root: %s","printf":true,"args":"s"}
+{"id":"setuperr.diagnostic.diagnostic-for-the-admin","text":"Diagnostic for the admin:\n%s","printf":true,"args":"s"}
+{"id":"setuperr.err-launch-prefix","text":"Pi could not be started"}
+{"id":"setuperr.failed-turn.codex-reported-an-error-and-the","text":"Pi reported an error and the request did not finish: %s\n\nIt was not re-run. Send `helper retry last` to run it again.","printf":true,"args":"s"}
+{"id":"setuperr.not-started-turn.codex-could-not-load-the-workspace","text":"⚠️ Pi could not load the workspace-managed configuration through the selected network route.\n\nNo Pi thread or user work was started, so retrying later will not duplicate work.\nOnce the network/proxy path is corrected, send `helper retry last` here.\n\n%s","printf":true,"args":"s"}
+{"id":"setuperr.not-started-turn.codex-did-not-start-because-the","text":"⚠️ Pi did not start because the helper process could not find its Node.js runtime.\n\nNo user work ran or was duplicated. An administrator should repair or update CXP, then send `helper retry last` here.\n\n%s","printf":true,"args":"s"}
+{"id":"setuperr.not-started-turn.codex-did-not-start-this-request","text":"Pi did not start this request (%s). It was not run; send `helper retry last` to run it.","printf":true,"args":"s"}
+{"id":"setuperr.setup-issue.i-couldn-t-start-codex-due","text":"⚠️ I couldn't start Pi due to a setup issue on my side — this is not a problem with your request.\n\nThis usually means the Pi CLI or my own configuration needs attention (for example a version mismatch after an update). The helper will not automatically retry the user request after this failure, to avoid duplicating work.\nOnce it's sorted out, send `helper retry last` here.\n\n%s","printf":true,"args":"s"}
+{"id":"shutdown.cmd-shutdown.shutdown-failed-the-stop-could-not","text":"Shutdown failed: the stop could not be recorded (%s). The helper keeps running; run `pih teams stop` on a machine that shares its state.","printf":true,"role":"helper","args":"s"}
+{"id":"shutdown.text-shutdown","text":"Stopped on all machines. Teams is no longer read, so it cannot be restarted from here: run `pih teams start` on any machine."}
+{"id":"steer.settle-steer-check.codex-ended-the-previous-request-the","text":"Pi ended the previous request. The helper could not confirm whether it received your additional input. Later queued requests can continue."}
+{"id":"steer.try-steer.codex-did-not-accept-the-additional","text":"Pi did not accept the additional input: %s","printf":true,"role":"helper","args":"s"}
+{"id":"takeover.announce-takeover.it-took-over-from-whose-helper","text":"%s%s: it took over from %s, whose helper %s.","printf":true,"args":"ssss"}
+{"id":"takeover.announce-takeover.stopped-answering","text":"stopped answering"}
+{"id":"takeover.copy-skipped.layout","text":"\n- %s","printf":true,"args":"s"}
+{"id":"takeover.copy-skipped.not-run-here-the-helper-on","text":"⏭️ Not run here: the helper on %s already took these requests after its state was copied to this machine. If one of them got no answer, send it again.\n","printf":true,"args":"s"}
+{"id":"takeover.text-takeover-lead","text":"🔁 The helper now runs on "}
+{"id":"turncmds.cancel-all.cancel-all-requested-for-this-work","text":"cancel all requested for this Work chat."}
+{"id":"turncmds.cmd-cancel.nothing-to-cancel-no-request-is","text":"Nothing to cancel: no request is running or queued.\n\n%s","printf":true,"args":"s"}
+{"id":"turncmds.cmd-cancel.turn-not-found-in-this-session","text":"turn not found in this session: %s","printf":true,"args":"s"}
+{"id":"turncmds.cmd-retry.a-model-switch-is-still-pending","text":"A model switch is still pending. Cancel the active task before requesting a manual retry."}
+{"id":"turncmds.cmd-retry.continuing-again-as-without-replaying-the","text":"Continuing `%s` again as `%s` without replaying the original request.","printf":true,"args":"ss"}
+{"id":"turncmds.cmd-retry.retry-cannot-find-the-original-teams","text":"retry cannot find the original Teams message for %s","printf":true,"args":"s"}
+{"id":"turncmds.cmd-retry.running-again-as","text":"Running `%s` again as `%s`.","printf":true,"args":"ss"}
+{"id":"turncmds.cmd-retry.turn-already-continued-as","text":"turn %s already continued as `%s`.","printf":true,"args":"ss"}
+{"id":"turncmds.cmd-retry.turn-is-only-failed-or-interrupted","text":"turn %s is %s; only failed or interrupted turns can be retried.","printf":true,"args":"ss"}
+{"id":"turncmds.cmd-retry.turn-was-already-run-again-as","text":"turn %s was already run again as `%s`; only failed or interrupted turns can be retried.","printf":true,"args":"ss"}
+{"id":"turncmds.cmd-retry.turn-was-already-run-again-only","text":"turn %s was already run again; only failed or interrupted turns can be retried.","printf":true,"args":"s"}
+{"id":"turncmds.retry-duplicate-in.running-the-ignored-request-again","text":"Running the ignored request again."}
+{"id":"turncmds.text-cancel-no-queued","text":"no queued turn is available to cancel in this session."}
+{"id":"turncmds.text-cancel-no-running","text":"no running turn is available to cancel in this session."}
+{"id":"turncmds.text-cancel-none","text":"no running or queued turn is available to cancel in this session."}
+{"id":"turncmds.text-cancel-usage","text":"usage: `helper cancel last`, `helper cancel queued`, `helper cancel running`, `helper cancel all`, `helper cancel <turn-id>`, or `!cancel <turn-id>`\n\nThese commands apply to this Work chat."}
+{"id":"turncmds.text-cancelled-running","text":"Pi request canceled."}
+{"id":"turncmds.text-retry-none","text":"no failed or interrupted turn is available to retry in this session."}
+{"id":"turncmds.text-retry-usage","text":"usage: `helper retry last`, `helper retry <turn-id>`, or `!retry <turn-id>`"}
+{"id":"turncmds.turn-state-text.canceled","text":"canceled"}
+{"id":"upgrade.announce-update.helper-update-activation-failed-target-running","text":"⚠️ Helper update activation failed\n\nTarget: `%s`\n\nRunning helper: `%s`\n\nThe helper is still running the previous version. Run `pih teams service status` on that machine to check the installed and running versions.","printf":true,"args":"ss"}
+{"id":"upgrade.announce-update.helper-update-completed-version-the-teams","text":"✅ Helper update completed\n\nVersion: `%s`\n\nThe Teams helper is back online and running the updated code.","printf":true,"args":"s"}
+{"id":"upgrade.cmd-helper-update.helper-is-already-on-the-latest","text":"✅ Helper is already on the latest available release or pre-release for this machine.","role":"helper"}
+{"id":"upgrade.cmd-helper-update.helper-is-already-on-the-latest-2","text":"✅ Helper is already on the latest stable release for this machine.","role":"helper"}
+{"id":"upgrade.cmd-helper-update.helper-update-check-failed","text":"⚠️ Helper update check failed\n\n%s","printf":true,"role":"helper","args":"s"}
+{"id":"upgrade.cmd-helper-update.helper-update-is-not-available-in","text":"⚠️ Helper update is not available in this helper process. Start it with the normal Teams service command, then try again.","role":"helper"}
+{"id":"upgrade.helper-update-help.helper-update-this-updates-the-local","text":"## ⬇️ Helper update\n\nThis updates the local Teams helper from GitHub releases.\nIt waits until active Pi work is idle before replacing the helper.\n\nCommands:\n- `helper update now` - update to the latest stable release\n- `helper update prerelease` - update to the newest release or pre-release\n- `helper update status` - show a pending update\n\nAutomatic updates currently check: %s.","printf":true,"args":"s"}
+{"id":"upgrade.helper-update-help.stable-releases-only","text":"stable releases only"}
+{"id":"upgrade.helper-update-help.stable-releases-plus-eligible-pre-releases","text":"stable releases plus eligible pre-releases"}
+{"id":"upgrade.helper-update-scheduled.helper-update-scheduled-target-channel-i","text":"⬇️ Helper update scheduled\n\nTarget: `%s`\nChannel: %s\n\nI will install it when active Pi work is idle, then restart the helper.","printf":true,"args":"ss"}
+{"id":"upgrade.helper-update-scheduled.stable-release","text":"stable release"}
+{"id":"upgrade.run-codex-upgrade.codex-cli-upgrade-failed","text":"⚠️ Pi CLI upgrade failed\n\n%s","printf":true,"args":"s"}
+{"id":"upgrade.run-codex-upgrade.codex-cli-upgraded-new-teams-requests","text":"✅ Pi CLI upgraded.\n\nNew Teams requests will use the updated Pi CLI."}
+{"id":"upgrade.run-codex-upgrade.codex-cli-upgraded-retry-the-failed","text":"✅ Pi CLI upgraded.\n\nRetry the failed Work chat request with `helper retry last`."}
+{"id":"upgrade.run-codex-upgrade.codex-requests-were-still-running-after","text":"Pi requests were still running after %s, so Pi was not upgraded. Send `pi update now` in the control chat to try again.","printf":true,"args":"s"}
+{"id":"upgrade.run-codex-upgrade.error","text":"%s\n\nError: %s","printf":true,"args":"ss"}
+{"id":"upgrade.run-helper-update.helper-update-failed","text":"⚠️ Helper update failed\n\n%s","printf":true,"args":"s"}
+{"id":"upgrade.run-helper-update.helper-update-failed-codex-work-was","text":"⚠️ Helper update failed\n\nPi work was still running after %s, so `%s` was not installed. Send `helper update now` again when it is idle.","printf":true,"args":"ss"}
+{"id":"upgrade.text-codex-scheduled","text":"⬆️ Pi CLI update scheduled\n\nI will wait for active Pi requests to finish, then update the local Pi CLI using its detected install source.\nI will post the completion or failure here. Existing requests are not retried automatically."}
+{"id":"upgrade.text-codex-target-done","text":"✅ Pi CLI upgraded.\n\nRetry this request with `helper retry last`."}
+{"id":"upgrade.text-codex-target-failed","text":"⚠️ Pi CLI upgrade failed.\n\nI could not upgrade Pi automatically; an administrator needs to update it — no action needed from you. Once it's updated, send `helper retry last` here."}
+{"id":"upgrade.text-codex-too-old","text":"⚠️ Pi CLI needs an update\n\nPi rejected this request because the installed CLI is too old for the selected model.\n\nI will upgrade Pi after current Pi requests finish. I will not retry this request automatically.\nAfter the upgrade finishes, send `helper retry last` here."}
+{"id":"upgrade.text-codex-too-old-manual","text":"⚠️ Pi CLI needs an update\n\nPi rejected this request because the installed CLI is too old for the selected model.\n\nAutomatic Pi upgrade isn't enabled here, so an administrator needs to update Pi — no action needed from you. Once it's updated, send `helper retry last` here."}
+{"id":"upgrade.text-codex-update-help","text":"## ⬆️ Pi CLI update\n\nThis updates the local Pi CLI used by the Teams helper. It does not update cxp/codex-helper.\nThe helper waits for active Pi work to finish and keeps the detected Pi install source.\n\nCommand:\n- `pi update now` - update Pi CLI to the latest version available from its install source"}
+{"id":"upgrade.update-status.a-codex-cli-upgrade-is-scheduled","text":"A Pi CLI upgrade is scheduled."}
+{"id":"upgrade.update-status.automatic-updates-are-off-for-this","text":"Automatic updates are off for this helper process."}
+{"id":"upgrade.update-status.helper-update-status","text":"## ⬇️ Helper update status"}
+{"id":"upgrade.update-status.installed-waiting-for-the-restart","text":"Installed, waiting for the restart: `%s`","printf":true,"args":"s"}
+{"id":"upgrade.update-status.no-helper-update-is-pending","text":"No helper update is pending."}
+{"id":"upgrade.update-status.running","text":"Running: `%s`","printf":true,"args":"s"}
+{"id":"upgrade.update-status.scheduled","text":"Scheduled: `%s` (%s)","printf":true,"args":"ss"}
+{"id":"upgrade.update-status.waiting-for-its-turn","text":"waiting for its turn"}
+{"id":"upgrade.update-status.waiting-for-running-codex-work-to","text":"waiting for running Pi work to finish"}
+{"id":"webhook.cmd-webhook.workflow-webhook-disabled-send-helper-webhook","text":"🔕 Workflow webhook disabled.\n\nSend `helper webhook <https-url>` to enable Workflow notification cards.","role":"helper"}
+{"id":"webhook.cmd-webhook.workflow-webhook-disabled-the-helper-will","text":"🔕 Workflow webhook disabled.\n\nThe helper will stop sending Workflow notification cards.","role":"helper"}
+{"id":"webhook.cmd-webhook.workflow-webhook-enabled-notification-cards-will","text":"✅ Workflow webhook enabled.\n\nNotification cards will be sent for important helper events.\nWebhook URL: saved locally as a private secret file; I will not echo it back.\n\nSend `helper webhook test` to send a test card.","role":"helper"}
+{"id":"webhook.cmd-webhook.workflow-webhook-enabled-webhook-url-configured","text":"🔔 Workflow webhook enabled.\n\nWebhook URL: configured as a local private secret file.","role":"helper"}
+{"id":"webhook.cmd-webhook.workflow-webhook-status-failed","text":"⚠️ Workflow webhook status failed.\n\n%s","printf":true,"role":"helper","args":"s"}
+{"id":"webhook.cmd-webhook.workflow-webhook-was-not-disabled","text":"⚠️ Workflow webhook was not disabled.\n\n%s","printf":true,"role":"helper","args":"s"}
+{"id":"webhook.cmd-webhook.workflow-webhook-was-not-saved","text":"⚠️ Workflow webhook was not saved.\n\n%s","printf":true,"role":"helper","args":"s"}
+{"id":"webhook.cmd-webhook.workflow-webhooks-are-not-available-in","text":"⚠️ Workflow webhooks are not available in this Teams service.","role":"helper"}
+{"id":"webhook.text-webhook-save-usage","text":"⚠️ Workflow webhook URL was not saved.\n\nSend an absolute `https://...` Teams Workflow webhook URL, for example:\n`helper webhook https://...`"}
+{"id":"webhook.webhook-help-text.workflow-webhook-use-this-to-send","text":"## 🔔 Workflow webhook\n\nUse this to send Teams Workflow notification cards for important helper events.\n\nCommands:\n- `helper webhook setup` - show the setup steps\n- `helper webhook <https-url>` - save and enable the webhook\n- `helper webhook test` - send one test card\n- `helper webhook status` - show whether it is enabled\n- `helper webhook off` - disable cards\n\nThe webhook URL is stored locally as a private secret file and is not echoed back."}
+{"id":"webhook.webhook-setup-text.chat-id","text":"\nChat ID: `%s`","printf":true,"args":"s"}
+{"id":"webhook.webhook-setup-text.this-control-chat","text":"this Control chat"}
+{"id":"webhook.webhook-setup-text.workflow-webhook-setup-use-this-to","text":"## 🔔 Workflow webhook setup\n\nUse this to send notification cards when Pi finishes, restarts, or needs your attention.\n\nStep 1: Open Workflows here\nIn this Control chat, click the `+` button at the lower right of the message box, then choose `Workflow`.\n\nStep 2: Pick exactly this Workflow template\nSearch `webhook`, then choose exactly: **Send webhook alerts to a chat**\n\nStep 3: Confirm the target chat\nKeep the target set to this Control chat:\n%s\n\nStep 4: Create the Workflow and copy the URL\nClick `Next` / `Add workflow`. Teams will show a webhook URL; copy it.\n\nStep 5: Send this here\n`helper webhook <paste-url>`\nIf Teams turns the pasted URL into a shortened hyperlink, paste the full URL as plain text instead.\n\nNeed the Microsoft walkthrough? Open [Teams webhook setup guide](%s).\n\nNote: Microsoft does not provide a reliable one-click link that pre-fills every workflow field and returns the generated webhook URL.","printf":true,"args":"ss"}
+{"id":"webhook.webhook-test.codex-helper-notification-test","text":"✅ Pi helper notification test","role":"label"}
+{"id":"webhook.webhook-test.workflow-card-delivery-is-configured-for","text":"Workflow card delivery is configured for this control chat."}
+{"id":"webhook.webhook-test.workflow-webhook-test-card-queued","text":"✅ Workflow webhook test card queued.","role":"helper"}
+{"id":"webhook.webhook-test.workflow-webhook-test-failed","text":"⚠️ Workflow webhook test failed.\n\n%s","printf":true,"role":"helper","args":"s"}
+{"id":"webhook.webhook-test.workflow-webhook-test-the-helper-stopped","text":"⚠️ Workflow webhook test: the helper stopped while the test card was being sent, so it may have arrived already. It was not sent again; send `helper webhook test` to try once more.","role":"helper"}

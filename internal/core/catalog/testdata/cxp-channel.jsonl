@@ -1,0 +1,18 @@
+{"id":"label.formula-alt","sources":["internal/channel/teams/render.go:282:11"],"text":"Rendered TeX formula","role":"label"}
+{"id":"label.part","sources":["internal/channel/teams/render.go:162:12"],"text":" [part %d/%d]","role":"label","args":"dd","printf":true}
+{"id":"marker.outbox","sources":["internal/channel/teams/adapter.go:81:17"],"text":"codex-helper-outbox:"}
+{"id":"teams.adapter.new.microsoft-teams-chat-files","sources":["internal/channel/teams/adapter.go:111:22"],"text":"Microsoft Teams Chat Files","role":"label"}
+{"id":"teams.annotate.clips-html.empty-transcript","sources":["internal/channel/teams/annotate.go:328:11"],"text":"(empty transcript)","role":"label"}
+{"id":"teams.annotate.notice-edit.paused-at","sources":["internal/channel/teams/annotate.go:347:41"],"text":"Paused at","role":"label"}
+{"id":"teams.pending_questions.pending-question-prefix","sources":["internal/channel/teams/pending_questions.go:13:31"],"text":"❓Pending agent question","role":"label"}
+{"id":"teams.pending_questions.pending-questions-html.pending-questions","sources":["internal/channel/teams/pending_questions.go:91:2"],"text":"❓ Pending questions · %d","role":"label","args":"d","printf":true}
+{"id":"teams.pending_questions.pending-questions-html.sending-question","sources":["internal/channel/teams/pending_questions.go:107:24"],"text":"%s · Sending question…","role":"label","args":"s","printf":true}
+{"id":"teams.pending_questions.pending-questions-html.this-question","sources":["internal/channel/teams/pending_questions.go:111:21"],"text":" (this question)","role":"label"}
+{"id":"teams.pending_questions.render-question-directory.pending-question-directory","sources":["internal/channel/teams/pending_questions.go:163:46"],"text":"❓ Pending question directory","role":"label"}
+{"id":"teams.pending_questions.render-question-directory.sending-question","sources":["internal/channel/teams/pending_questions.go:158:4"],"text":"- %s · Sending question…\n","role":"label","args":"s","printf":true}
+{"id":"teams.prompt_confirmation.confirmation-edit.received-at","sources":["internal/channel/teams/prompt_confirmation.go:137:21"],"text":"Received at","role":"label"}
+{"id":"teams.render.render.teams-label-and-attachments-leave-no","sources":["internal/channel/teams/render.go:70:26"],"text":"teams: label and attachments leave no room for content"}
+{"id":"teams.render.render.teams-rendered-part-is-bytes-over","sources":["internal/channel/teams/render.go:145:16"],"text":"teams: rendered part %d is %d bytes, over the %d limit","args":"ddd","printf":true}
+{"id":"teams.workflow.notify.chat","sources":["internal/channel/teams/workflow.go:50:56"],"text":"Chat","role":"label"}
+{"id":"teams.workflow.notify.open-chat","sources":["internal/channel/teams/workflow.go:64:101","internal/core/engine/notify.go:314:89","internal/core/engine/notify.go:318:20","internal/core/engine/notify.go:322:20"],"text":"Open chat","role":"label"}
+{"id":"teams.workflow.notify.request","sources":["internal/channel/teams/workflow.go:50:79"],"text":"Request","role":"label"}

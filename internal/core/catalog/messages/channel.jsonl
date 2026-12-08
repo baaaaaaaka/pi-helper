@@ -1,0 +1,18 @@
+{"id":"label.formula-alt","text":"Rendered TeX formula","role":"label"}
+{"id":"label.part","text":" [part %d/%d]","printf":true,"role":"label","args":"dd"}
+{"id":"marker.outbox","text":"pih-outbox:"}
+{"id":"teams.adapter.new.microsoft-teams-chat-files","text":"Microsoft Teams Chat Files","role":"label"}
+{"id":"teams.annotate.clips-html.empty-transcript","text":"(empty transcript)","role":"label"}
+{"id":"teams.annotate.notice-edit.paused-at","text":"Paused at","role":"label"}
+{"id":"teams.pending_questions.pending-question-prefix","text":"❓Pending agent question","role":"label"}
+{"id":"teams.pending_questions.pending-questions-html.pending-questions","text":"❓ Pending questions · %d","printf":true,"role":"label","args":"d"}
+{"id":"teams.pending_questions.pending-questions-html.sending-question","text":"%s · Sending question…","printf":true,"role":"label","args":"s"}
+{"id":"teams.pending_questions.pending-questions-html.this-question","text":" (this question)","role":"label"}
+{"id":"teams.pending_questions.render-question-directory.pending-question-directory","text":"❓ Pending question directory","role":"label"}
+{"id":"teams.pending_questions.render-question-directory.sending-question","text":"- %s · Sending question…\n","printf":true,"role":"label","args":"s"}
+{"id":"teams.prompt_confirmation.confirmation-edit.received-at","text":"Received at","role":"label"}
+{"id":"teams.render.render.teams-label-and-attachments-leave-no","text":"teams: label and attachments leave no room for content"}
+{"id":"teams.render.render.teams-rendered-part-is-bytes-over","text":"teams: rendered part %d is %d bytes, over the %d limit","printf":true,"args":"ddd"}
+{"id":"teams.workflow.notify.chat","text":"Chat","role":"label"}
+{"id":"teams.workflow.notify.open-chat","text":"Open chat","role":"label"}
+{"id":"teams.workflow.notify.request","text":"Request","role":"label"}
