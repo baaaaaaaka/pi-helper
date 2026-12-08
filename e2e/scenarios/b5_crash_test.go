@@ -22,7 +22,7 @@ func TestB5KillDuringRunningTurn(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "crash", "B-5", harness.Options{
 		Guarantees: []string{"B-5", "R-5b", "R-32", "R-33", "R-1", "R-2"},
-		Title:      "recover once from a killed daemon with two running Pi turns and one launch in flight",
+		Title:      "kill -9 with turns running (with and without progress) / not started; restart reports each once and keeps the thread",
 		Budget:     150 * time.Second, NoStart: true,
 		Golden: harness.GoldenOptions{FinishedNotices: "the chats finish together after the restart"},
 	})
@@ -31,9 +31,9 @@ func TestB5KillDuringRunningTurn(t *testing.T) {
 	s.StartSUT()
 	control := readyControlChat(s)
 	work := make([]crashWork, 0, 3)
-	for _, name := range [...]string{"b5-x", "b5-y", "b5-z"} {
+	for i, name := range [...]string{"b5-x", "b5-y", "b5-z"} {
 		chat, _ := newWorkChat(s, control, name)
-		work = append(work, crashWork{chat.ID, s.Token(name)})
+		work = append(work, crashWork{chat.ID, s.Token([...]string{"streaming", "lost", "notstarted"}[i])})
 	}
 	progress := "Looking at the files now."
 	playPiCrashProgress(s, work[0], progress)
@@ -113,7 +113,9 @@ func verifyB5Recovery(s *scenario, control string, work []crashWork, paths []str
 			}
 		}
 		_, _ = s.WaitSUTMessage(c.chat, want, commandLimit)
-		token := askWork(s, control, c.chat, fmt.Sprintf("next%d", i+1))
+		token := s.Token([...]string{"nextx", "nexty", "nextz"}[i])
+		answerPrompt(s, c.chat, "Next request "+token, token)
+		awaitMessage(s, control, token)
 		assertSingleFinal(s, c.chat, token)
 		s.Check("one terminal notice before the new request's answer", countIn(s, c.chat, b5Interrupted)+countIn(s, c.chat, b5NotStarted) == 1 &&
 			inOrder(scenarioChatText(s, c.chat), want, answerFor(token)), want, scenarioChatText(s, c.chat))

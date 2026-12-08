@@ -20,6 +20,7 @@ const (
 	OutputCompact OutputKind = "compact"
 	OutputTool    OutputKind = "tool"
 	OutputInput   OutputKind = "input"
+	OutputDialog  OutputKind = "dialog"
 )
 
 const CompactText = "Context compacted. Earlier turns were summarized so Pi can continue the thread."
@@ -163,6 +164,8 @@ func Decode(e session.Entry) ([]Output, error) {
 
 func customOutput(out Output, p entryPayload) ([]Output, error) {
 	switch p.CustomType {
+	case "pih.dialog":
+		out.Kind = OutputDialog
 	case "pih.input":
 		out.Kind, out.Input = OutputInput, new(Input)
 		if err := json.Unmarshal(p.Data, out.Input); err != nil {

@@ -20,9 +20,11 @@ func TestBroaderScopesFailClosed(t *testing.T) {
 		Title:      "Graph scopes broader than the defaults are refused (auth config, status, run) unless CODEX_HELPER_TEAMS_ALLOW_UNSAFE_SCOPES=1",
 		Budget:     120 * time.Second,
 		NoStart:    true,
+		Args:       []string{"--"},
 		Invariants: harness.Invariants{Except: []harness.Exception{{Invariant: harness.InvCleanStop, Match: "exited on its own with \"exit status 1\"",
 			Reason: "the point of the scenario: broader scopes stop the helper with an error"}}},
 	})
+	delete(s.Env.Vars, "PIH_TEAMS_AUTH_CONFIG")
 	broad := "openid profile offline_access User.Read Chat.ReadWrite Mail.Read Sites.FullControl.All"
 	out, code := s.RunCLI(20*time.Second, "teams", "auth", "config", "--scopes", broad)
 	s.Check("`cxp teams auth config` saves the scopes and reports them refused",
