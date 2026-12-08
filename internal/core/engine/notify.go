@@ -94,6 +94,7 @@ func (e *Engine) notifyLoop(ctx context.Context) {
 			return
 		case <-time.After(e.t.Tick):
 		}
+		started := e.tickStart()
 		e.notifyMu.Lock()
 		scopes := e.notifyDirty
 		e.notifyDirty = nil
@@ -102,6 +103,7 @@ func (e *Engine) notifyLoop(ctx context.Context) {
 		for _, scope := range scopes {
 			e.pumpNotifyAvailable(ctx, scope, card)
 		}
+		e.tickEnd("notifier", started)
 	}
 }
 

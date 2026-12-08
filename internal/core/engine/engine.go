@@ -201,6 +201,8 @@ type Config struct {
 	// adaptive write pacing (pace.go). Default DefaultWriteRate.
 	WriteRate float64
 
+	ObserveTick func(loop string, started time.Time, elapsed time.Duration)
+
 	finishFault func() error // tests: fails the turn-finish transaction
 }
 
@@ -313,7 +315,8 @@ type Engine struct {
 	// liveRun counts the live reads the receiver dispatched in a row while
 	// background reads waited (receive.go orderReads). Receiver goroutine
 	// only.
-	liveRun int
+	liveRun      int
+	readSchedule *readSchedule // guarded by mu
 	// sendLast is, per send class (sendClass), the last work conversation
 	// the sender served; the next pass starts after it (round robin).
 	// Sender goroutine only.
@@ -844,6 +847,7 @@ func (e *Engine) trackLocked(c store.Conversation) *convState {
 	if c.ExtChatID != "" {
 		e.byChat[c.ExtChatID] = c.ID
 	}
+	e.indexReadLocked(cs)
 	e.wakeReader() // new, re-activated or re-bound: may be due now
 	return cs
 }

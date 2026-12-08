@@ -50,6 +50,7 @@ func (e *Engine) loadGates() error {
 				until := fromMS(g.Until)
 				if until.After(cs.nextRead) {
 					cs.nextRead = until
+					e.indexReadLocked(cs)
 				}
 				if last := until.Add(-e.t.ChatRate); last.After(cs.lastSend) {
 					cs.lastSend = last
@@ -66,11 +67,14 @@ func (e *Engine) maintenanceLoop(ctx context.Context) {
 	mt := time.NewTicker(e.t.Maintenance)
 	defer mt.Stop()
 	lastVacuum := e.now()
+	var started time.Time
 	for {
+		e.tickEnd("maintenance", started)
 		select {
 		case <-ctx.Done():
 			return
 		case <-hb.C:
+			started = e.tickStart()
 			if err := e.st.Heartbeat(); err != nil {
 				if err == store.ErrDisabled && e.stopping.Load() {
 					continue // `shutdown` stops this process once its reply is out
@@ -82,6 +86,7 @@ func (e *Engine) maintenanceLoop(ctx context.Context) {
 				}
 			}
 		case <-mt.C:
+			started = e.tickStart()
 			e.maintainQuestions(ctx)
 			e.ag.Maintain()
 			e.remindQueued()
