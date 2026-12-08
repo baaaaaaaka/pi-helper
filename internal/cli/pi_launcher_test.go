@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/baaaaaaaka/pi-helper/node/pih-control"
 )
 
 func TestPiLaunchPreservesNativeArgumentsAndExitCode(t *testing.T) {
@@ -29,7 +31,7 @@ func TestPiLaunchPreservesNativeArgumentsAndExitCode(t *testing.T) {
 	args := []string{"--agent-dir", "other agent", "auth", "--help", "--", "with spaces", ""}
 	var out, stderr bytes.Buffer
 	code := Execute(t.Context(), append([]string{"pi-launch"}, args...), strings.NewReader(""), &out, &stderr)
-	want := strings.Join(append([]string{entry, config, agent, launcher}, args...), "\n") + "\n"
+	want := strings.Join(append([]string{entry, config, agent, nodecache.PiGCFlag, launcher}, args...), "\n") + "\n"
 	if code != 37 || out.String() != want {
 		t.Fatalf("exit %d, stdout %q, stderr %q; want exit 37 and stdout %q", code, &out, &stderr, want)
 	}

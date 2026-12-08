@@ -21,6 +21,7 @@ import (
 
 	"github.com/baaaaaaaka/pi-helper/internal/core/engine"
 	"github.com/baaaaaaaka/pi-helper/internal/limitbuffer"
+	"github.com/baaaaaaaka/pi-helper/node/pih-control"
 )
 
 const (
@@ -34,6 +35,7 @@ const (
 // PiModels uses the selected Pi installation's own registry and settings.
 type PiModels struct {
 	Node, Entry, Cwd, AgentDir string
+	CacheDir                   string
 	Now                        func() time.Time
 }
 
@@ -247,9 +249,12 @@ func (l *modelLookup) close() {
 }
 
 func startModelProcess(pi PiModels) (*modelProcess, error) {
-	cmd := exec.Command(pi.Node, "--input-type=module", "--eval", modelsScript, pi.Entry, pi.Cwd, pi.AgentDir, strconv.Itoa(maxModelQueries))
+	cmd := exec.Command(pi.Node, nodecache.PiGCFlag, "--input-type=module", "--eval", modelsScript, pi.Entry, pi.Cwd, pi.AgentDir, strconv.Itoa(maxModelQueries))
 	p := &modelProcess{cmd: cmd, stderr: limitbuffer.New(maxModelOutput, "Pi model discovery exceeded output limit")}
 	cmd.Dir, cmd.Stderr, cmd.WaitDelay = pi.Cwd, p.stderr, modelExitLimit
+	if pi.CacheDir != "" {
+		nodecache.Set(cmd, pi.CacheDir, pi.Entry)
+	}
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, err
