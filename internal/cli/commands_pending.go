@@ -6,7 +6,7 @@ func newHistoryCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "history", Short: "Inspect Pi history"}
 	cmd.AddCommand(
 		pending("tui", "Browse history in a terminal UI", "history TUI (M17)"),
-		pending("list", "List discovered projects and sessions as JSON", "history index (M17)"),
+		&cobra.Command{Use: "list", Short: "List discovered projects and sessions as JSON", Args: cobra.NoArgs, RunE: listHistory},
 		pending("show <session-id>", "Print full history for a session", "history index (M17)"),
 		newOpenCmd(),
 	)

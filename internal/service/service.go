@@ -52,16 +52,17 @@ type Spec struct {
 }
 
 type Config struct {
-	GOOS        string
-	Home        string
-	ConfigDir   string
-	StateDir    string
-	UID         string
-	WSLDistro   string
-	WSLUser     string
-	WindowsUser string
-	Backend     Backend
-	Runner      Runner
+	GOOS           string
+	Home           string
+	ConfigDir      string
+	StateDir       string
+	UID            string
+	WSLDistro      string
+	WSLUser        string
+	WindowsUser    string
+	Backend        Backend
+	Runner         Runner
+	ResolveRuntime func(context.Context, Spec) (string, error)
 }
 
 type Manager struct {

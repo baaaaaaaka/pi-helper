@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/baaaaaaaka/pi-helper/internal/proxy/config"
+	"github.com/baaaaaaaka/pi-helper/internal/service"
 	"github.com/baaaaaaaka/pi-helper/internal/update/self"
 	"github.com/spf13/cobra"
 )
@@ -32,9 +32,22 @@ func buildVersion() string {
 	return "dev"
 }
 
-func runtimeStore() (self.Store, error) {
-	path, err := config.DefaultPath()
+func (o *rootOptions) runtimeStore() (self.Store, error) {
+	path, err := o.path()
 	return self.Store{Root: filepath.Join(filepath.Dir(path), "runtime"), GOOS: runtime.GOOS}, err
+}
+
+func resolveServiceRuntime(ctx context.Context, spec service.Spec) (string, error) {
+	o := rootOptions{configPath: spec.Environment["PIH_CONFIG"]}
+	store, err := o.runtimeStore()
+	if err != nil {
+		return "", err
+	}
+	target, err := store.Current(ctx)
+	if errors.Is(err, os.ErrNotExist) {
+		return spec.Executable, nil
+	}
+	return target.Path, err
 }
 
 // StartInstalled forwards the stable launcher's invocation to the active runtime.
@@ -54,10 +67,10 @@ func StartInstalled(ctx context.Context, args []string) (handled bool, code int)
 
 func activeExecutable(ctx context.Context, args []string) (string, error) {
 	// The readiness probe must check the candidate itself.
-	if len(args) > 0 && args[0] == "selftest" {
+	if skipRuntimeHandoff(args) {
 		return "", nil
 	}
-	store, err := runtimeStore()
+	store, err := (&rootOptions{}).runtimeStore()
 	if err != nil {
 		return "", err
 	}
@@ -84,6 +97,11 @@ func activeExecutable(ctx context.Context, args []string) (string, error) {
 		return "", nil
 	}
 	return target.Path, nil
+}
+
+func skipRuntimeHandoff(args []string) bool {
+	return len(args) > 0 && args[0] == "selftest" ||
+		len(args) >= 3 && args[0] == "teams" && args[1] == "service" && args[2] == "supervise"
 }
 
 func newSelftestCmd(o *rootOptions) *cobra.Command {
@@ -114,6 +132,9 @@ func newUpgradeCmd(o *rootOptions) *cobra.Command {
 }
 
 func (o *rootOptions) upgrade(cmd *cobra.Command, opts upgradeOptions) error {
+	if err := rejectTeamsChildManagement("upgrade the Teams helper", "helper update now"); err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(cmd.Context(), updateLimit)
 	defer cancel()
 	return o.withRoutedHTTP(ctx, func(client *http.Client) error {
@@ -168,7 +189,7 @@ func (o upgradeOptions) selectRelease(releases []self.GitHubRelease, installed s
 }
 
 func (o *rootOptions) installRelease(ctx context.Context, cmd *cobra.Command, source self.ReleaseSource, release self.AutoUpdateCandidate) (err error) {
-	store, err := runtimeStore()
+	store, err := o.runtimeStore()
 	if err != nil {
 		return err
 	}

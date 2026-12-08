@@ -1,0 +1,33 @@
+package app
+
+import (
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/baaaaaaaka/pi-helper/internal/agent/session"
+	"github.com/baaaaaaaka/pi-helper/internal/core/sessionlease"
+)
+
+func (h *hostPool) terminalStartError(id session.SessionID, cause error) error {
+	manager, err := sessionlease.New(h.cfg.SessionsDir(), h.self, h.cfg.Now)
+	if err != nil {
+		return errors.Join(cause, err)
+	}
+	for _, key := range [...]string{hostSessionKey(id), id.Path} {
+		current, err := manager.Inspect(key)
+		if err != nil {
+			return errors.Join(cause, err)
+		}
+		if current.State == sessionlease.Held && !strings.EqualFold(current.Owner.Host, h.self.Host) {
+			return fmt.Errorf("Pi session is open on %s. Use ssh %s to open its terminal", current.Owner.Host, current.Owner.Host)
+		}
+	}
+	return cause
+}
+
+// Match the ID lease key in node/pih-control/src/session-lease.ts.
+func hostSessionKey(id session.SessionID) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(id.Path+"\x00"+id.HeaderID)))
+}
