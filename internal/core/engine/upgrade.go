@@ -543,7 +543,7 @@ func (e *Engine) cmdCodexUpdate(j cmdJob, arg string) {
 		return
 	}
 	if e.cfg.CodexUpgrader == nil {
-		e.reply(j, "⚠️ Pi CLI update is not available in this helper process: it runs a Pi CLI chosen with `--codex-path`. Update that Pi installation directly.", nil)
+		e.reply(j, "⚠️ Pi CLI update is not available in this helper process: it runs an external Pi installation. Update that Pi installation directly.", nil)
 		return
 	}
 	e.reply(j, textCodexScheduled, func(tx *store.Tx) error { return e.requestCodexUpgrade(tx, j) })

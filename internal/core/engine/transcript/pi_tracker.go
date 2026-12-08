@@ -173,7 +173,11 @@ func (t *Tracker) piMessage(out []Output, r pitranscript.Output, entry session.E
 		}
 		p.prompt = nil
 	}
-	o := Output{RecordID: r.RecordID, Kind: OutputKind(r.Kind), User: r.User, Text: strings.TrimSpace(r.Text), Time: r.Time, End: r.End}
+	text := r.Text
+	if r.Kind == pitranscript.OutputStatus || r.Kind == pitranscript.OutputFinal {
+		text = StripMemCitations(text)
+	}
+	o := Output{RecordID: r.RecordID, Kind: OutputKind(r.Kind), User: r.User, Text: strings.TrimSpace(text), Time: r.Time, End: r.End}
 	if o.Text == "" {
 		return out
 	}

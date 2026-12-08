@@ -623,6 +623,7 @@ func Aggregate(stats []TokenStats) TokenStats {
 	out.SourcePaths = nil
 	out.Diagnostics = nil
 	out.FallbackOnly = true
+	out.Cost = 0
 	out.UsageEvents, out.NonAdvancing, out.Resets, out.Recoveries, out.MissingLast, out.Overflow = 0, 0, 0, 0, 0, false
 	var total TokenUsage
 	var tiers [][]ModelTierUsage
@@ -631,6 +632,7 @@ func Aggregate(stats []TokenStats) TokenStats {
 		if s.SourcePath != "" && !contains(out.SourcePaths, s.SourcePath) {
 			out.SourcePaths = append(out.SourcePaths, s.SourcePath)
 		}
+		out.Cost += s.Cost
 		out.UsageEvents += s.UsageEvents
 		out.NonAdvancing += s.NonAdvancing
 		out.Resets += s.Resets

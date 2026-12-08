@@ -126,12 +126,12 @@ func (e *Engine) newSession(ctx context.Context, f transcript.Found, atStart boo
 	conv, bound := e.byThread[meta.ID]
 	delegated := e.delegThreads[meta.ID]
 	e.mu.Unlock()
+	catchUp := catchUpFrom(f.Info, e.discoveredAtStartup(f, meta, atStart))
 	switch {
 	case delegated, !bound && meta.Subagent():
 		src.State = store.SrcIgnored
 		return src, true
 	case bound:
-		catchUp := catchUpFrom(f.Info, atStart || meta.Time.Before(e.mirror.startedAt))
 		return e.trackBoundSession(src, conv, catchUp)
 	case e.imp.forking.Load() > 0:
 		// The fork may finish binding this session before the next pass.
@@ -143,8 +143,17 @@ func (e *Engine) newSession(ctx context.Context, f transcript.Found, atStart boo
 		src.State = store.SrcIgnored
 		return src, true
 	}
-	e.mirrorSession(ctx, src, meta, 0, catchUpFrom(f.Info, atStart || meta.Time.Before(e.mirror.startedAt)))
+	e.mirrorSession(ctx, src, meta, 0, catchUp)
 	return store.TranscriptSource{}, false
+}
+
+func (e *Engine) discoveredAtStartup(f transcript.Found, meta transcript.SessionMeta, atStart bool) bool {
+	if e.fixtureDiscovery != nil {
+		return atStart || meta.Time.Before(e.mirror.startedAt)
+	}
+	// A path first seen after the initial inventory is new to this
+	// process even when the file contains an older session.
+	return e.mirror.firstPending && f.Info.MTime.Before(e.mirror.startedAt)
 }
 
 func (e *Engine) trackBoundSession(src store.TranscriptSource, conv, catchUp int64) (store.TranscriptSource, bool) {

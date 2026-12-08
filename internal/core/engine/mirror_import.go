@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"fmt"
 	"path/filepath"
 	"time"
 
@@ -43,17 +44,20 @@ func (e *Engine) importApplyOne(j importJob) bool {
 	if err != nil {
 		return false
 	}
-	if id, pi := transcript.ParsePiThreadID(j.Thread); pi {
+	var header string
+	if _, pi := transcript.ParsePiThreadID(j.Thread); pi {
 		meta, err := transcript.ReadMeta(path)
-		if err != nil || meta.HeaderID != id.HeaderID {
+		if err != nil {
+			e.logf("import %d: %v", j.ID, err)
 			return false
 		}
+		header = meta.HeaderID
 	}
 	var src store.TranscriptSource
 	var job importJob
 	err = e.update(func(tx *store.Tx) error {
 		var err error
-		src, job, err = e.applyImportJob(tx, j.ID, path, info)
+		src, job, err = e.applyImportJob(tx, j.ID, path, info, header)
 		return err
 	})
 	if err != nil {
@@ -67,7 +71,7 @@ func (e *Engine) importApplyOne(j importJob) bool {
 	return true
 }
 
-func (e *Engine) applyImportJob(tx *store.Tx, id int64, path string, info transcript.FileInfo) (store.TranscriptSource, importJob, error) {
+func (e *Engine) applyImportJob(tx *store.Tx, id int64, path string, info transcript.FileInfo, header string) (store.TranscriptSource, importJob, error) {
 	job, ok, err := tx.ImportJob(id)
 	if err != nil || !ok || job.Applied {
 		return store.TranscriptSource{}, job, err
@@ -78,6 +82,11 @@ func (e *Engine) applyImportJob(tx *store.Tx, id int64, path string, info transc
 	}
 	if !ok || c.State == store.ConvClosed {
 		return store.TranscriptSource{}, job, tx.DeleteImportJob(job.ID)
+	}
+	if header != "" {
+		if err := bindPiImport(tx, &job, header); err != nil {
+			return store.TranscriptSource{}, job, err
+		}
 	}
 	src, err := prepareImportSource(tx, job, path, info)
 	if err != nil {
@@ -94,6 +103,23 @@ func (e *Engine) applyImportJob(tx *store.Tx, id int64, path string, info transc
 		}
 	}
 	return src, job, tx.SetImportJob(job)
+}
+
+// A Pi fork snapshot contains the child's header. Older queued jobs still
+// name the parent, so use the binding that the fork transaction created.
+func bindPiImport(tx *store.Tx, job *importJob, header string) error {
+	if job.Kind == importFork {
+		child, _, err := tx.Thread(job.Conv)
+		if err != nil {
+			return err
+		}
+		job.Thread = child.ThreadID
+	}
+	id, ok := transcript.ParsePiThreadID(job.Thread)
+	if !ok || id.HeaderID != header {
+		return fmt.Errorf("unexpected Pi session header %q", header)
+	}
+	return nil
 }
 
 func prepareImportSource(tx *store.Tx, job importJob, path string, info transcript.FileInfo) (store.TranscriptSource, error) {

@@ -241,7 +241,7 @@ func configuredSelector(model string) string {
 	if model == "" || strings.EqualFold(model, "default") {
 		return "default"
 	}
-	return "official:" + model
+	return model
 }
 
 func defaultModelStatus(models []Model, d globalDefaults) string {

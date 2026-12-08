@@ -30,6 +30,7 @@ func TestCodexInputMatchesV0120(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner := strings.NewReplacer(
+		"the cxp skill and its `cxp delegate`", "the pih skill and its `pih delegate`",
 		"- Tell the user to send `helper reload now` only for source-checkout development reloads when a local `codex-helper` source tree is available.\n", "",
 		"- For cross-machine agent delegation,", "- Subagent requests use native Pi subagents. For cross-machine agent delegation,",
 		`{"version":1,"files":[{"path":"relative/path.ext","name":"display-name.ext"}]}`, `{"version":2,"files":[{"path":"relative/path.ext","name":"display-name.ext"}]}`,

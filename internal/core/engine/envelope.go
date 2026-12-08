@@ -37,7 +37,7 @@ const (
 	teamsSafety = "- Do not restart, reload, kill, replace, or background the Teams helper process, binary, or service from this turn.\n" +
 		"- If an installed helper needs to restart after an update or local repair, finish the answer and tell the user to send `helper restart now` in the Teams control chat.\n" +
 		"- If the helper needs a release update, tell the user to send `helper update now`, or `helper update prerelease` only when they asked for prereleases.\n" +
-		"- Subagent requests use native Pi subagents. For cross-machine agent delegation, use the cxp skill and its `cxp delegate` workflow when the task needs another signed-in Teams machine."
+		"- Subagent requests use native Pi subagents. For cross-machine agent delegation, use the pih skill and its `pih delegate` workflow when the task needs another signed-in Teams machine."
 
 	textInspectFiles  = "Please inspect the attached file(s)."
 	textUseReferences = "Please respond using the referenced Teams message context."
