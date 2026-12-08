@@ -98,8 +98,8 @@ func (e *Engine) dispatchReads(ctx context.Context, jobs chan<- int64) (time.Dur
 		// chat, gets the first read (scanLoop wakes the receiver after it).
 		return 0, true
 	}
-	if now.Before(e.nextChatRead) {
-		return e.nextChatRead.Sub(now), true
+	if wait := e.chatReadDelay(now); wait > 0 {
+		return wait, true
 	}
 	due, live := e.readDispatchBatch(now)
 	yielded := false

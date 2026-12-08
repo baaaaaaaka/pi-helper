@@ -32,6 +32,47 @@ func TestChatReadSliceCarriesDueReads(t *testing.T) {
 	}
 }
 
+func TestChatReadSliceLeavesTokenForWaitingReader(t *testing.T) {
+	now := time.Unix(1000, 0)
+	e, _ := quietReadEngine(&now)
+	for id := int64(1); id <= liveReadsInARow+1; id++ {
+		cs := e.convs[id]
+		cs.nextRead, cs.lastUser = now, now
+		e.indexReadLocked(cs)
+	}
+	for range e.cfg.Readers {
+		if ok, _ := e.readTokens.take(); !ok {
+			t.Fatal("initial read token unavailable")
+		}
+	}
+	now = now.Add(e.chatReadSpacing())
+	e.readWaiters.Add(1)
+	jobs := make(chan int64, e.cfg.Readers)
+	for range liveReadsInARow {
+		wait, _ := e.dispatchReads(t.Context(), jobs)
+		if len(jobs) != 1 || wait != e.chatReadSpacing() {
+			t.Fatalf("live dispatch: jobs=%d wait=%s", len(jobs), wait)
+		}
+		<-jobs
+		now = now.Add(wait)
+	}
+	wait, ok := e.dispatchReads(t.Context(), jobs)
+	if !ok || len(jobs) != 0 || wait != e.t.Tick {
+		t.Fatalf("waiting reader's slot: jobs=%d wait=%s ok=%t", len(jobs), wait, ok)
+	}
+	if again, _ := e.dispatchReads(t.Context(), jobs); len(jobs) != 0 || again != wait {
+		t.Fatalf("early wake bypassed the reserved slice: jobs=%d wait=%s", len(jobs), again)
+	}
+	if granted, _ := e.readTokens.take(); !granted {
+		t.Fatal("waiting reader did not get the token")
+	}
+	e.readWaiters.Add(-1)
+	now = now.Add(wait)
+	if _, ok := e.dispatchReads(t.Context(), jobs); !ok || len(jobs) != 1 {
+		t.Fatal("live read did not resume in the next slice")
+	}
+}
+
 func TestCapacityWakeTracksChanges(t *testing.T) {
 	now := time.Unix(1000, 0)
 	e, _ := quietReadEngine(&now)
