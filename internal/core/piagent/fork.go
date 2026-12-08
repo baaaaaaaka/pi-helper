@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/baaaaaaaka/pi-helper/internal/agent/session"
+	"github.com/baaaaaaaka/pi-helper/internal/core/engine"
 )
 
 // ForkSnapshot is the single ancestor chain used by the child and its mirror.
@@ -20,26 +21,26 @@ type ForkSnapshot struct {
 	Entries []session.Entry
 }
 
-func (a *Adapter) Fork(ctx context.Context, _ int64, threadID, lastTurnID, cwd string) (Forked, error) {
+func (a *Adapter) Fork(ctx context.Context, _ int64, threadID, lastTurnID, cwd string) (engine.Forked, error) {
 	parent, err := ParseThreadID(threadID)
 	if err != nil {
-		return Forked{}, err
+		return engine.Forked{}, err
 	}
 	if parent.Path == "" {
-		return Forked{}, errors.New("Pi fork requires a parent session")
+		return engine.Forked{}, errors.New("Pi fork requires a parent session")
 	}
 	snapshot, err := a.forkSnapshot(ctx, parent, lastTurnID, cwd)
 	if err != nil {
-		return Forked{}, err
+		return engine.Forked{}, err
 	}
 	child, err := a.cfg.Hosts.Fork(ctx, snapshot)
 	if err != nil {
-		return Forked{}, err
+		return engine.Forked{}, err
 	}
 	if child.Path == "" || child.HeaderID == "" || child.Path == parent.Path || child.HeaderID == parent.HeaderID {
-		return Forked{}, errors.New("Pi fork did not create an independent session")
+		return engine.Forked{}, errors.New("Pi fork did not create an independent session")
 	}
-	return Forked{ThreadID: ThreadID(child), Path: child.Path}, nil
+	return engine.Forked{ThreadID: ThreadID(child), Path: child.Path}, nil
 }
 
 func (a *Adapter) forkSnapshot(ctx context.Context, parent session.SessionID, runID, cwd string) (ForkSnapshot, error) {

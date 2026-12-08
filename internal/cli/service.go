@@ -49,8 +49,7 @@ func (o *rootOptions) teamsServiceCmd() *cobra.Command {
 }
 
 func (o *rootOptions) installServiceCmd(name, short string) *cobra.Command {
-	cmd := pending(name, short, "daemon (M24)")
-	cmd.Args = cobra.NoArgs
+	cmd := &cobra.Command{Use: name, Short: short, Args: cobra.NoArgs, RunE: o.installDaemon}
 	cmd.Flags().Bool("yes", false, "Approve the Windows permission prompt")
 	cmd.Flags().Bool("no-uac", false, "Skip the Windows permission prompt")
 	return cmd

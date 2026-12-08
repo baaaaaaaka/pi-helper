@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/baaaaaaaka/pi-helper/internal/agent/session"
+	"github.com/baaaaaaaka/pi-helper/internal/core/engine"
 )
 
 const maxActive = 128
@@ -33,7 +34,7 @@ type HostControl interface {
 
 type Config struct {
 	Hosts     HostControl
-	Questions QuestionAgent
+	Questions engine.QuestionAgent
 	Pi        PiModels
 }
 
@@ -42,9 +43,6 @@ type Adapter struct {
 	mu     sync.Mutex
 	active map[int64]*attempt
 }
-
-var _ Agent = (*Adapter)(nil)
-var _ QuestionAgent = (*Adapter)(nil)
 
 func New(cfg Config) *Adapter {
 	return &Adapter{cfg: cfg, active: make(map[int64]*attempt)}
@@ -55,7 +53,7 @@ func (a *Adapter) Kill(convID int64)                 { a.cfg.Hosts.Kill(convID) 
 func (a *Adapter) Maintain()                         { a.cfg.Hosts.Maintain() }
 func (a *Adapter) Close()                            { a.cfg.Hosts.Close() }
 
-func (a *Adapter) SetQuestionHandler(fn func(QuestionEvent) error) {
+func (a *Adapter) SetQuestionHandler(fn func(engine.QuestionEvent) error) {
 	if a.cfg.Questions != nil {
 		a.cfg.Questions.SetQuestionHandler(fn)
 	}
@@ -70,7 +68,7 @@ func (a *Adapter) AnswerQuestions(ctx context.Context, key string, answers map[s
 		return err
 	}
 	if a.cfg.Questions == nil {
-		return ErrQuestionExpired
+		return engine.ErrQuestionExpired
 	}
 	return a.cfg.Questions.AnswerQuestions(ctx, key, answers)
 }
@@ -93,17 +91,17 @@ func (a *Adapter) remove(convID int64, run *attempt) {
 	}
 }
 
-func notStarted(ctx context.Context, err error) (TurnOutcome, error) {
+func notStarted(ctx context.Context, err error) (engine.TurnOutcome, error) {
 	if ctx.Err() != nil {
-		return TurnOutcome{}, ctx.Err()
+		return engine.TurnOutcome{}, ctx.Err()
 	}
-	return TurnOutcome{NotStarted: true, Status: StatusFailed, Error: err.Error()}, nil
+	return engine.TurnOutcome{NotStarted: true, Status: engine.StatusFailed, Error: err.Error()}, nil
 }
 
-func uncertain(ctx context.Context, runID string, err error) (TurnOutcome, error) {
+func uncertain(ctx context.Context, runID string, err error) (engine.TurnOutcome, error) {
 	if ctx.Err() != nil {
-		return TurnOutcome{CodexTurnID: runID}, ctx.Err()
+		return engine.TurnOutcome{CodexTurnID: runID}, ctx.Err()
 	}
-	return TurnOutcome{CodexTurnID: runID, Unconfirmed: true, Status: StatusUnknown},
-		fmt.Errorf("%w: %v", ErrUnknownOutcome, err)
+	return engine.TurnOutcome{CodexTurnID: runID, Unconfirmed: true, Status: engine.StatusUnknown},
+		fmt.Errorf("%w: %v", engine.ErrUnknownOutcome, err)
 }

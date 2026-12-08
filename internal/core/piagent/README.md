@@ -1,8 +1,7 @@
 # Pi engine adapter
 
-`Adapter` implements the local copies of the cxp `Agent` and
-`QuestionAgent` contracts. `ThreadID` encodes the canonical path and Pi
-header ID together. The owner can replace the contract types when M07a merges.
+`Adapter` implements the Teams engine's `Agent` and `QuestionAgent` contracts. `ThreadID` encodes the canonical path and Pi
+header ID together.
 
 - `HostControl` supplies lifetime leases and owns startup, fencing, child
   hosts, shutdown and idle reaping. `ForkSnapshot.Write` publishes the chosen
