@@ -23,6 +23,7 @@ func TestEntryFreshInstall(t *testing.T) {
 		Title:      "The production daemon creates a new store and uses it after restart",
 		Budget:     120 * time.Second,
 	})
+	modelCount(s, 2)
 	control := readyControlChat(s)
 	chat, _ := newWorkChat(s, control, "entry")
 	token := s.Token("entry")
@@ -49,7 +50,6 @@ func TestEntryFreshInstall(t *testing.T) {
 		}
 	}
 	s.Check("one control chat across the restart", controls == 1, "1", fmt.Sprint(controls))
-	modelCount(s, 2)
 }
 
 func entryStore(s *scenario) string {

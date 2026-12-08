@@ -18,6 +18,7 @@ func TestR20_R33_CancelRunningTurn(t *testing.T) {
 		Title:      "cancel of a running turn is visible and final; next message works",
 		Budget:     90 * time.Second,
 	})
+	modelCount(s, 2)
 	stuck, next := s.Token("stuck"), s.Token("next")
 	control := readyControlChat(s)
 	work, _ := newWorkChat(s, control, "r20")
@@ -45,7 +46,6 @@ func TestR20_R33_CancelRunningTurn(t *testing.T) {
 	gate.Release()
 	answerPrompt(s, work.ID, "Next request "+next, next)
 	awaitMessage(s, control.ID, next)
-	modelCount(s, 2)
 
 	tr := s.Transcript(work.ID, 30)
 	s.Check("R-20 interrupt reaches the running Pi turn", cancelledInPi, "model stream canceled", fmt.Sprint(cancelledInPi))

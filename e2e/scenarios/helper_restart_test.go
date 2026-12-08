@@ -18,6 +18,7 @@ func TestHelperRestartConfirmation(t *testing.T) {
 		Title:      "`helper restart now`: one confirmation, posted by the new process after it owns the scope",
 		Budget:     120 * time.Second,
 	})
+	modelCount(s, 2)
 	control := readyControlChat(s)
 	chat, _ := newWorkChat(s, control, "restart")
 	warm := s.Token("warm")
@@ -64,6 +65,5 @@ func TestHelperRestartConfirmation(t *testing.T) {
 	next := s.Token("after")
 	answerPrompt(s, chat.ID, "After the restart "+next, next)
 	awaitMessage(s, control.ID, next)
-	modelCount(s, 2)
 	s.Check("restart: work continues afterwards", len(s.SUTMessagesContaining(chat.ID, "answer for "+next)) == 1, "answered once", fmt.Sprint(countPrompts(s, next)), s.Transcript(chat.ID, 8)...)
 }

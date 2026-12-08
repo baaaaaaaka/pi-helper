@@ -2,6 +2,7 @@ package scenarios
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -24,7 +25,7 @@ const (
 
 type scenario struct {
 	*harness.Scenario
-	expectedCalls *int
+	expectedCalls int
 }
 
 func newScenario(t *testing.T, family, id string, opts harness.Options) *scenario {
@@ -49,13 +50,7 @@ func newScenario(t *testing.T, family, id string, opts harness.Options) *scenari
 	t.Cleanup(func() { testOK(t, os.RemoveAll(root)) })
 	opts.Factory = daemonFactory(root, opts.Binary)
 	s := &scenario{}
-	t.Cleanup(func() {
-		if s.expectedCalls != nil {
-			if got := len(opts.Model.RequestTimes()); got != *s.expectedCalls {
-				t.Errorf("Pi model calls: got %d, want %d", got, *s.expectedCalls)
-			}
-		}
-	})
+	t.Cleanup(func() { checkModelRequests(t, opts.Model, s.expectedCalls) })
 	if opts.Golden.Skip == "" {
 		opts.Golden.Skip = "M25 compares against the SHA-256 verified cxp baseline"
 		t.Cleanup(func() {
@@ -75,6 +70,29 @@ func newScenario(t *testing.T, family, id string, opts harness.Options) *scenari
 		s.StartSUT()
 	}
 	return s
+}
+
+func checkModelRequests(t *testing.T, model *fakemodel.Server, expected int) {
+	t.Helper()
+	got := len(model.RequestTimes())
+	if got != expected {
+		t.Errorf("Pi model calls: got %d, want %d", got, expected)
+	}
+	for seq := 1; seq <= got; seq++ {
+		r, ok := model.WaitRequest(t.Context(), seq)
+		var body struct {
+			Model    string            `json:"model"`
+			Messages []json.RawMessage `json:"messages"`
+			Stream   bool              `json:"stream"`
+		}
+		if !ok || json.Unmarshal([]byte(r.Body), &body) != nil {
+			t.Errorf("Pi model request %d is missing or does not contain valid JSON", seq)
+			continue
+		}
+		if r.Path != "/v1/chat/completions" || body.Model == "" || len(body.Messages) == 0 || !body.Stream {
+			t.Errorf("Pi model request %d: path=%q, model=%q, messages=%d, stream=%t", seq, r.Path, body.Model, len(body.Messages), body.Stream)
+		}
+	}
 }
 
 func requireContainer(t *testing.T) {
@@ -103,9 +121,13 @@ func requiredFile(t *testing.T, key string) string {
 
 func daemonFactory(root, binary string) harness.SUTFactory {
 	return func(cfg harness.SUTConfig) (harness.SUT, error) {
-		runtime, err := os.MkdirTemp(root, "run-")
-		if err != nil {
-			return nil, err
+		runtime := cfg.UserEnv["XDG_RUNTIME_DIR"]
+		if runtime == "" {
+			var err error
+			runtime, err = os.MkdirTemp(root, "run-")
+			if err != nil {
+				return nil, err
+			}
 		}
 		if cfg.Peer == "" {
 			cfg.Env.Vars["XDG_RUNTIME_DIR"] = runtime
@@ -134,7 +156,7 @@ func daemonFactory(root, binary string) harness.SUTFactory {
 }
 
 func writePiConfig(dir, endpoint string) error {
-	models := fmt.Sprintf(`{"providers":{"fake":{"baseUrl":%q,"api":"openai-completions","apiKey":"fixture","models":[{"id":"probe","name":"Probe","reasoning":true,"input":["text","image"]},{"id":"quick","name":"Quick","reasoning":true}]}}}`, endpoint)
+	models := fmt.Sprintf(`{"providers":{"fake":{"baseUrl":%q,"api":"openai-completions","apiKey":"fixture","models":[{"id":"probe","name":"Probe","reasoning":true,"input":["text","image"]},{"id":"quick","name":"Quick","reasoning":true,"thinkingLevelMap":{"high":null}}]}}}`, endpoint)
 	settings := `{"defaultProvider":"fake","defaultModel":"probe","defaultThinkingLevel":"medium","modelThinkingLevels":{"fake/quick":"low"},"retry":{"enabled":false},"tuiMode":"fullscreen"}`
 	if err := os.WriteFile(filepath.Join(dir, "models.json"), []byte(models), 0o600); err != nil {
 		return err

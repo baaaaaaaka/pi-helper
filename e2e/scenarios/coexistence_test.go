@@ -17,6 +17,7 @@ func TestPiControlLeavesExistingCodexChatAlone(t *testing.T) {
 		NoStart:    true,
 		Golden:     harness.GoldenOptions{Skip: "Pi-specific contract with no corresponding cxp golden"},
 	})
+	modelCount(s, 1)
 	old := s.Graph.CreateMeetingChatAsUser("🏠 Codex Control - e2ehost")
 	seed := "<!-- codex-helper-outbox:coexistence --><p>Codex control chat is ready.</p>"
 	_, err := s.Graph.PostAsOtherHelper(old.ID, seed)
@@ -41,5 +42,4 @@ func TestPiControlLeavesExistingCodexChatAlone(t *testing.T) {
 			t.Errorf("Pi work message contains a cxp marker (%s)", m.ID)
 		}
 	}
-	modelCount(s, 1)
 }

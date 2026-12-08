@@ -12,7 +12,7 @@ func TestApprovalScopeAndFrozenHash(t *testing.T) {
 	path := goldenPath("turns", "fixture")
 	base := []byte("title\n   | model - gpt-5-codex, tier - standard\n   | user text\n")
 	m := diff.Manifest{path: sha256.Sum256(base)}
-	rule := approval{ux: "H5", path: path,
+	rule := approval{ux: "H5", path: path, line: 2,
 		before: "   | model - gpt-5-codex, tier - standard\n", after: "   | model - fake/probe\n"}
 	ok := []byte("title\n   | model - fake/probe\n   | user text\n")
 	report, err := compareApproved(m, path, base, ok, []approval{rule})
@@ -37,12 +37,21 @@ func TestApprovalScopeAndFrozenHash(t *testing.T) {
 	}
 }
 
-func TestApprovalRequiresUniqueWholeLines(t *testing.T) {
+func TestApprovalRequiresExactFrozenLines(t *testing.T) {
 	path := goldenPath("turns", "fixture")
-	rules := []approval{{ux: "H5", path: path, before: "old\n", after: "new\n"}}
-	for _, base := range [...]string{"not old\n", "old\nold\n", "old\nother\nold\n"} {
+	rule := approval{ux: "H5", path: path, line: 2, before: "old\n", after: "new\n"}
+	base := "old\nold\n"
+	got, err := applyApprovals(path, base, []approval{rule})
+	if err != nil || got != "old\nnew\n" {
+		t.Fatalf("line-scoped approval: %q %v", got, err)
+	}
+	for _, rules := range [][]approval{
+		{rule, rule},
+		{{ux: "H5", path: path, line: 1, before: "ld\n", after: "new\n"}},
+		{{ux: "H5", path: path, line: 3, before: "old\n", after: "new\n"}},
+	} {
 		if _, err := applyApprovals(path, base, rules); err == nil {
-			t.Errorf("ambiguous approval matched %q", base)
+			t.Errorf("invalid approvals matched: %+v", rules)
 		}
 	}
 }

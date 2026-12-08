@@ -20,6 +20,7 @@ func TestShutdownSlashForm(t *testing.T) {
 		Budget:     120 * time.Second,
 		Seam:       stopSeam(),
 	})
+	modelCount(s, 0)
 	control := readyControlChat(s)
 	from := s.Graph.LastSeq()
 	const notice = "Stopped on all machines. Teams is no longer read, so it cannot be restarted from here: run pih teams start on any machine."
@@ -33,7 +34,6 @@ func TestShutdownSlashForm(t *testing.T) {
 	checkStoppedStatus(s, "`shutdown` in the Teams control chat")
 	out, code := s.RunCLI(commandLimit, "teams", "start")
 	s.Check("pih teams start succeeds", code == 0, "exit 0", out)
-	modelCount(s, 0)
 }
 
 // cxp sharedhome/stop_everywhere_test.go
@@ -45,6 +45,7 @@ func TestStopAndStartFromTheCLI(t *testing.T) {
 		Budget:     150 * time.Second,
 		Seam:       stopSeam(),
 	})
+	modelCount(s, 2)
 	control := readyControlChat(s)
 	work, _ := newWorkChat(s, control, "stopstart")
 	first := s.Token("first")
@@ -72,7 +73,6 @@ func TestStopAndStartFromTheCLI(t *testing.T) {
 	awaitMessage(s, work.ID, answerFor(held))
 	awaitMessage(s, control.ID, held)
 	assertAnswerOrder(s, work.ID, []string{first, held})
-	modelCount(s, 2)
 }
 
 func stopSeam() harness.Seam {

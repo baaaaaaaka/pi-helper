@@ -3,6 +3,7 @@ package scenarios
 import (
 	"encoding/json"
 	"fmt"
+	"html"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -86,9 +87,18 @@ func answerFor(token string) string { return "E2EANSWER-1 answer for " + token }
 func answerPrompt(s *scenario, chat, prompt, token string) {
 	s.T.Helper()
 	answer := answerFor(token)
+	seq := len(s.Model.RequestTimes()) + 1
 	enqueue(s, fakemodel.Text(answer))
 	post(s, chat, prompt)
+	checkModelPrompt(s, seq, token)
 	awaitMessage(s, chat, answer)
+}
+
+func awaitQueuedPrompt(s *scenario, chat, prompt string) {
+	s.T.Helper()
+	if !waitPromptConfirmation(s, chat, prompt, commandLimit) {
+		s.T.Fatalf("no confirmation for queued prompt %q", prompt)
+	}
 }
 
 func waitPromptConfirmation(s *scenario, chat, sub string, timeout time.Duration) bool {
@@ -124,7 +134,7 @@ func replyAfter(s *scenario, chat string, seq int64, sub string, timeout time.Du
 				continue
 			}
 			last = m.PlainText()
-			if strings.Contains(strings.ToLower(last), strings.ToLower(sub)) {
+			if strings.Contains(strings.ToLower(html.UnescapeString(harness.NormalizeSpace(last))), strings.ToLower(harness.NormalizeSpace(sub))) {
 				got = last
 				return true, ""
 			}
@@ -201,6 +211,24 @@ func promptText(s *scenario, data []byte) string {
 	return out.String()
 }
 
+func checkModelPrompt(s *scenario, seq int, want string) {
+	s.T.Helper()
+	req := modelRequest(s, seq)
+	got := modelPrompt(s, req)
+	s.Check("Pi request contains "+want, req.Path == "/v1/chat/completions" && strings.Contains(got, want), want, clip(got, 400))
+}
+
+func checkModelProfile(s *scenario, seq int, model, effort string) {
+	s.T.Helper()
+	var body struct {
+		Model  string `json:"model"`
+		Effort string `json:"reasoning_effort"`
+	}
+	testOK(s.T, json.Unmarshal([]byte(modelRequest(s, seq).Body), &body))
+	s.Check("Pi request model and reasoning effort", body.Model == model && body.Effort == effort,
+		model+"/"+effort, body.Model+"/"+body.Effort)
+}
+
 func countPrompts(s *scenario, token string) int {
 	count := 0
 	for seq := range len(s.Model.RequestTimes()) {
@@ -212,5 +240,5 @@ func countPrompts(s *scenario, token string) int {
 }
 
 func modelCount(s *scenario, count int) {
-	s.expectedCalls = &count
+	s.expectedCalls = count
 }

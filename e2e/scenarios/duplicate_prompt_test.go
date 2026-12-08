@@ -18,6 +18,7 @@ func TestDuplicatePromptIgnoredThenRetried(t *testing.T) {
 		Title:      "same prompt twice within 3 min: one run + one notice; `helper retry` forces a rerun",
 		Budget:     90 * time.Second,
 	})
+	modelCount(s, 2)
 	control := readyControlChat(s)
 	work, _ := newWorkChat(s, control, "dup")
 	tok := s.Token("same")
@@ -39,7 +40,6 @@ func TestDuplicatePromptIgnoredThenRetried(t *testing.T) {
 	if retried {
 		awaitMessage(s, work.ID, retryAnswer)
 	}
-	modelCount(s, 2)
 	var replies []string
 	for _, m := range s.SUTMessages(work.ID) {
 		if m.RequestSeq > retrySeq {

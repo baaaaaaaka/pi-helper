@@ -19,6 +19,7 @@ func TestR04_PagedBacklogAfterRestart(t *testing.T) {
 		Title:      "a prompt reachable only via @odata.nextLink after downtime is answered once",
 		Budget:     90 * time.Second,
 	})
+	modelCount(s, 2)
 	control := readyControlChat(s)
 	work, _ := newWorkChat(s, control, "r04-paging")
 
@@ -43,7 +44,6 @@ func TestR04_PagedBacklogAfterRestart(t *testing.T) {
 		awaitMessage(s, control.ID, token)
 	}
 	assertAnswerOrder(s, work.ID, []string{older, newer})
-	modelCount(s, 2)
 
 	reads := s.Graph.Requests(fakegraph.RequestFilter{Route: "GET /chats/{chat}/messages", ChatID: work.ID, Since: restartSeq})
 	paged := 0

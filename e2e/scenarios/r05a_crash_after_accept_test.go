@@ -19,6 +19,7 @@ func TestR05a_CrashAfterPostAccepted(t *testing.T) {
 		Title:      "SIGKILL between Graph accepting the final and the helper recording it: never re-posted, never echoed",
 		Budget:     120 * time.Second,
 	})
+	modelCount(s, 2)
 	control := readyControlChat(s)
 	work, _ := newWorkChat(s, control, "r05a-crash")
 
@@ -48,7 +49,6 @@ func TestR05a_CrashAfterPostAccepted(t *testing.T) {
 		awaitMessage(s, work.ID, answerFor(tok2))
 		awaitMessage(s, control.ID, tok2)
 	}
-	modelCount(s, 2)
 
 	tr := s.Transcript(work.ID, 25)
 	posts := answerPosts(s, work.ID, tok)

@@ -23,6 +23,7 @@ func TestR05b_UnconfirmedFinalRetained(t *testing.T) {
 	s.Require("control reports unconfirmed delivery", 45*time.Second, func() (bool, string) {
 		return len(s.SUTMessagesContaining(control.ID, "Delivery unconfirmed")) == 1, "no warning"
 	})
+	modelCount(s, 3)
 	s.Check("the ambiguous send was attempted once", fault.Fired() == 1 && len(answerPosts(s, work.ID, tok)) == 1, "1 POST", fmt.Sprint(len(answerPosts(s, work.ID, tok))))
 	s.StopSUT()
 	s.StartSUT()
@@ -44,7 +45,6 @@ func TestR05b_UnconfirmedFinalRetained(t *testing.T) {
 	post(s, other.ID, "Answer independently "+next)
 	s.Require("other chats can answer", 30*time.Second, func() (bool, string) { return len(answerPosts(s, other.ID, next)) > 0, "other answer pending" })
 	awaitMessage(s, control.ID, next)
-	modelCount(s, 3)
 	s.Check("restart does not resend ambiguous content", len(answerPosts(s, work.ID, tok)) == 1, "1 POST", fmt.Sprint(len(answerPosts(s, work.ID, tok))))
 	s.Check("missing original remains absent", len(s.SUTMessagesContaining(work.ID, answerFor(tok))) == 0, "no original delivered", "check transcript", s.Transcript(work.ID, 8)...)
 	s.Check("original task never reruns", countPrompts(s, tok) == 1, "one execution", fmt.Sprint(countPrompts(s, tok)))

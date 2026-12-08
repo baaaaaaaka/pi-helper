@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -27,6 +28,7 @@ const (
 
 type approval struct {
 	ux, path, before, after string
+	line                    int
 }
 
 func readDocument(path string) (string, error) {
@@ -87,16 +89,17 @@ func readApprovals(t *testing.T, m diff.Manifest) []approval {
 
 func parseApproval(row string) (approval, error) {
 	fields := strings.Split(row, "\t")
-	if len(fields) != 4 {
-		return approval{}, fmt.Errorf("expected four approval fields: %q", row)
+	if len(fields) != 5 {
+		return approval{}, fmt.Errorf("expected five approval fields: %q", row)
 	}
-	before, e1 := strconv.Unquote(fields[2])
-	after, e2 := strconv.Unquote(fields[3])
-	if e1 != nil || e2 != nil || before == after || !strings.HasSuffix(before, "\n") ||
+	line, e1 := strconv.Atoi(fields[2])
+	before, e2 := strconv.Unquote(fields[3])
+	after, e3 := strconv.Unquote(fields[4])
+	if e1 != nil || e2 != nil || e3 != nil || line < 1 || before == after || !strings.HasSuffix(before, "\n") ||
 		(after != "" && !strings.HasSuffix(after, "\n")) {
 		return approval{}, fmt.Errorf("expected a change to complete transcript lines: %q", row)
 	}
-	return approval{ux: fields[0], path: fields[1], before: before, after: after}, nil
+	return approval{ux: fields[0], path: fields[1], line: line, before: before, after: after}, nil
 }
 
 func uxApproved(doc, id string) bool {
@@ -135,6 +138,30 @@ func sourceGolden(repo, path string) ([]byte, error) {
 		return nil, fmt.Errorf("read %s from cxp origin/main: %w", path, err)
 	}
 	return out.Bytes(), nil
+}
+
+func TestFrozenApprovalLines(t *testing.T) {
+	repo := os.Getenv(baselineEnv)
+	if repo == "" {
+		t.Skip("set PIH_CXP_BASELINE_REPO to verify approvals against frozen bytes")
+	}
+	manifest := readManifest(t)
+	rules := readApprovals(t, manifest)
+	scenarios := make(map[string]bool)
+	for _, rule := range rules {
+		scenarios[rule.path] = true
+	}
+	for path := range scenarios {
+		base, err := sourceGolden(repo, path)
+		testOK(t, err)
+		if sha256.Sum256(base) != manifest[path] {
+			t.Errorf("frozen baseline checksum mismatch: %s", path)
+			continue
+		}
+		_, err = applyApprovals(path, string(base), rules)
+		testOK(t, err)
+	}
+	t.Logf("verified %d approved line edits against %d frozen files", len(rules), len(scenarios))
 }
 
 func compareTranscript(t *testing.T, family, id, actual string) {
@@ -176,20 +203,35 @@ func compareApproved(m diff.Manifest, path string, base, actual []byte, rules []
 }
 
 func applyApprovals(path, base string, rules []approval) (string, error) {
-	text := "\n" + base
+	var scoped []approval
 	for _, rule := range rules {
-		if rule.path != path {
-			continue
-		}
-		before := "\n" + rule.before
-		at := strings.Index(text, before)
-		if at < 0 || strings.Contains(text[at+1:], before) {
-			return "", fmt.Errorf("%s approval for %s must match exactly one block", rule.ux, path)
-		}
-		text = text[:at+1] + rule.after + text[at+len(before):]
-		if len(text) > diff.MaxGoldenBytes+1 {
-			return "", fmt.Errorf("approved golden exceeds %d bytes", diff.MaxGoldenBytes)
+		if rule.path == path {
+			scoped = append(scoped, rule)
 		}
 	}
-	return text[1:], nil
+	if len(scoped) == 0 {
+		return base, nil
+	}
+	sort.Slice(scoped, func(i, j int) bool { return scoped[i].line < scoped[j].line })
+	lines := strings.SplitAfter(base, "\n")
+	var result strings.Builder
+	at := 0
+	for _, rule := range scoped {
+		start := rule.line - 1
+		end := start + strings.Count(rule.before, "\n")
+		if start < at || end > len(lines) || strings.Join(lines[start:end], "") != rule.before {
+			return "", fmt.Errorf("%s approval for %s:%d must match exact, non-overlapping lines", rule.ux, path, rule.line)
+		}
+		result.WriteString(strings.Join(lines[at:start], ""))
+		if len(rule.after) > diff.MaxGoldenBytes-result.Len() {
+			return "", fmt.Errorf("approved golden exceeds %d bytes", diff.MaxGoldenBytes)
+		}
+		result.WriteString(rule.after)
+		at = end
+	}
+	result.WriteString(strings.Join(lines[at:], ""))
+	if result.Len() > diff.MaxGoldenBytes {
+		return "", fmt.Errorf("approved golden exceeds %d bytes", diff.MaxGoldenBytes)
+	}
+	return result.String(), nil
 }

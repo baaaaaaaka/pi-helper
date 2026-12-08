@@ -19,6 +19,7 @@ func TestR43_GroupChatAudience(t *testing.T) {
 		Title:      "2-member work chat: plain text ignored, @codex runs once with a quoted ACK and the final only",
 		Budget:     120 * time.Second,
 	})
+	modelCount(s, 2)
 	control := readyControlChat(s)
 	work, _ := newWorkChat(s, control, "r43")
 	// Make the helper see the chat as a 1:1 work chat first (as in real use
@@ -48,7 +49,6 @@ func TestR43_GroupChatAudience(t *testing.T) {
 
 	tr := s.Transcript(work.ID, 20)
 	nCo, nOwner, nMention := countPrompts(s, plainCo), countPrompts(s, plainOwner), countPrompts(s, mention)
-	modelCount(s, 2)
 	s.Check("R-43 coworker plain text starts no turn", nCo == 0, "0 turns", fmt.Sprint(nCo), tr...)
 	s.Check("R-43 owner plain text in a group chat starts no turn", nOwner == 0, "0 turns", fmt.Sprint(nOwner))
 	s.Check("R-43/R-3 @pi message starts exactly one turn", nMention == 1, "1 turn", fmt.Sprint(nMention))

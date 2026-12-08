@@ -91,7 +91,25 @@ func (m Manifest) Compare(baselinePath, actualName string, baseline, actual []by
 	if bytes.Equal(baseline, actual) {
 		return "", nil
 	}
-	want, got := harness.NormalizeTranscript(string(baseline)), harness.NormalizeTranscript(string(actual))
+	want := harness.NormalizeTranscript(withoutCallDiagnostics(string(baseline)))
+	got := harness.NormalizeTranscript(withoutCallDiagnostics(string(actual)))
 	oldLines, newLines := strings.Split(want, "\n"), strings.Split(got, "\n")
 	return harness.UnifiedDiffLines(oldLines, newLines, baselinePath, actualName, approvedLines(oldLines)), nil
+}
+
+const callDiagnosticsHeading = "== codex turns (per thread; threads by kind, directory and first prompt; turns in start order)"
+
+func withoutCallDiagnostics(baseline string) string {
+	const heading = "\n" + callDiagnosticsHeading + "\n"
+	before, body, found := strings.Cut("\n"+baseline, heading)
+	if !found {
+		return baseline
+	}
+	// cxp writes a blank separator before each section. Keep the separator
+	// only if another visible section follows the app-server diagnostics.
+	_, next, found := strings.Cut(body, "\n== ")
+	if !found {
+		return strings.TrimPrefix(before, "\n")
+	}
+	return strings.TrimPrefix(before+"\n== "+next, "\n")
 }

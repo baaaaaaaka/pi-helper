@@ -25,6 +25,7 @@ func TestR36_LongAnswerIsChunked(t *testing.T) {
 		Title:      "200-row table + 100 KB prose: parts <= 32 KiB, headers repeated, in order, complete, owner notified once",
 		Budget:     120 * time.Second,
 	})
+	modelCount(s, 1)
 	tok := s.Token("long")
 	answer := longAnswer(tok)
 	control := readyControlChat(s)
@@ -38,7 +39,6 @@ func TestR36_LongAnswerIsChunked(t *testing.T) {
 		return len(s.SUTMessagesContaining(work.ID, lastRow)) > 0 && len(s.SUTMessagesContaining(work.ID, lastProse)) > 0, "last row/paragraph not visible yet"
 	})
 	awaitMessage(s, control.ID, "Write the long report "+tok)
-	modelCount(s, 1)
 	checkChunks(s, work.ID, control.ID, tok, promptSeq)
 }
 

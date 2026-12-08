@@ -20,6 +20,7 @@ func TestTakeoverAfterOwnerKilled(t *testing.T) {
 		Budget:     90 * time.Second,
 		Seam:       harness.Seam{Hostname: "host-a", Knobs: map[string]string{"Takeover": "3s"}},
 	})
+	modelCount(s, 2)
 	control := readyControlChat(s)
 	work, _ := newWorkChat(s, control, "killed")
 	first := s.Token("first")
@@ -45,5 +46,4 @@ func TestTakeoverAfterOwnerKilled(t *testing.T) {
 		"1 notice naming host-b", fmt.Sprint(notices))
 	st := s.RunCLIAs(commandLimit, harness.CLIAs{Hostname: "host-a", Poll: true}, "teams", "status")
 	s.Check("status on the old host names the new owner", st.Code == 0 && strings.Contains(st.Combined, "Owner: host-b"), "Owner: host-b", st.Combined)
-	modelCount(s, 2)
 }

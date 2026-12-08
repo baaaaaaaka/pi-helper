@@ -117,7 +117,7 @@ type localSession struct {
 // The Pi v3 JSONL prefix represents turns finished before daemon startup.
 func seedLocalSession(s *scenario, index int, cwd string, start time.Time, texts ...string) localSession {
 	s.T.Helper()
-	if len(texts) == 0 || len(texts)%2 != 0 || len(texts) > maxFixtureMessages {
+	if len(texts)%2 != 0 || len(texts) > maxFixtureMessages {
 		s.T.Fatalf("invalid local session fixture message count %d", len(texts))
 	}
 	id := fmt.Sprintf("e2500000-0000-4000-8000-%012d", index)
