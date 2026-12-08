@@ -1,0 +1,166 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    name: Native checks (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Preserve LF for Go format checks
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.3'
+      - name: Install Go complexity checker
+        run: go install github.com/fzipp/gocyclo/cmd/gocyclo@v0.6.0
+      - name: Static checks
+        if: runner.os != 'Windows'
+        run: ./scripts/check.sh
+      - name: Static checks on Windows
+        if: runner.os == 'Windows'
+        run: |
+          # The full Go file list exceeds the Windows process command-line limit.
+          batch_bytes=16000
+          unformatted=$(git ls-files -z '*.go' | xargs -0 -s "$batch_bytes" gofmt -l)
+          if [[ -n "$unformatted" ]]; then
+            printf 'gofmt:\n%s\n' "$unformatted"
+            exit 1
+          fi
+          go vet ./...
+          exempt=$(sed -e '/^#/d' -e '/^$/d' -e 's#^#^#' scripts/ported-exempt.txt | paste -sd'|')
+          sources=$(git ls-files '*.go' | grep -v '_test.go$' | grep -Ev "$exempt")
+          over=$(printf '%s\n' "$sources" | xargs -s "$batch_bytes" "$HOME/go/bin/gocyclo" | awk '$1 > 15')
+          if [[ -n "$over" ]]; then
+            printf 'gocyclo > 15:\n%s\n' "$over"
+            exit 1
+          fi
+          printf '%s\n' "$sources" | xargs -s "$batch_bytes" go run ./tools/lintlimits
+          go test ./internal/archtest/...
+          echo "check: ok"
+      - name: Go race tests
+        env:
+          CGO_ENABLED: '1'
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            # Full-size latency tests need the runner to themselves.
+            go test -race -count=1 -p 1 ./...
+          else
+            # go list applies the native build tags and omits Linux-only packages.
+            packages=$(go list ./...)
+            go test -race -count=1 $packages
+          fi
+      - name: Release index tests
+        if: runner.os == 'Linux'
+        run: python3 -B .github/workflows/test_release_update_index.py
+      - uses: actions/setup-node@v4
+        if: runner.os != 'Linux'
+        with:
+          node-version: '22.21.1'
+      - name: Portable Node and Pi tests
+        if: runner.os != 'Linux'
+        env:
+          PI_OFFLINE: '1'
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pi" --ignore-scripts --no-audit --no-fund @earendil-works/pi-coding-agent@1.8.0
+          export PIH_PI_ENTRY
+          PIH_PI_ENTRY=$(node -e 'const path = require("node:path"); const {pathToFileURL} = require("node:url");
+            console.log(pathToFileURL(path.join(process.env.RUNNER_TEMP, "pi/node_modules/@earendil-works/pi-coding-agent/dist/index.js")).href)')
+          node --test node/pih-control/test/{cancel,pi-input}.test.ts \
+            node/pih-host/test/{compat,fork-point,pi-tui,terminal}.test.ts
+
+  cross-build:
+    name: Cross-build (${{ matrix.goos }}/${{ matrix.goarch }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        goos: [linux, darwin, windows]
+        goarch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.3'
+      - name: Build pih
+        env:
+          CGO_ENABLED: '0'
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: go build -trimpath -o "$RUNNER_TEMP/" ./cmd/pih
+
+  linux-offline:
+    name: Linux offline integration
+    # The install wrapper bind-mounts the runner's xz into Debian bookworm.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      CXP_BASELINE: 91d1f01125cd5c866c6cf96c075c16825c2dc90e
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: baaaaaaaka/codex-helper
+          ref: ${{ env.CXP_BASELINE }}
+          path: .cxp-baseline
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.3'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.21.1'
+      - name: Prepare offline fixtures
+        run: |
+          dev="$HOME/.local/share/pih-dev"
+          mkdir -p "$dev" "$RUNNER_TEMP"/{scenarios,terminal,install,contracts}
+          ln -s "$(dirname "$(dirname "$(readlink -f "$(command -v node)")")")" "$dev/node"
+          npm install --global --prefix "$RUNNER_TEMP/pi-1.8.0" --ignore-scripts --no-audit --no-fund @earendil-works/pi-coding-agent@1.8.0
+          ln -s "$RUNNER_TEMP/pi-1.8.0" "$dev/pi-1.8.0"
+          curl -fsSL -o "$dev/node.tar.xz" https://nodejs.org/dist/v22.21.1/node-v22.21.1-linux-x64.tar.xz
+          git -C .cxp-baseline update-ref refs/remotes/origin/main "$CXP_BASELINE"
+          # The scenario wrapper mounts this fixed path for the frozen corpus.
+          sudo mkdir -p /home/baka/project
+          sudo ln -s "$PWD/.cxp-baseline" /home/baka/project/codex-helper
+          go mod download
+          docker pull golang:1.25.11-bookworm
+          docker build -t pih-e2e:tmux -f .github/workflows/offline.Dockerfile .github/workflows
+      - name: Node and core Pi contract tests
+        run: |
+          bash .github/workflows/run-pi-contracts.sh all "$RUNNER_TEMP/contracts" "$RUNNER_TEMP/pi-1.8.0"
+      - name: Offline scenarios
+        run: ./scripts/e2e-container.sh "$RUNNER_TEMP/scenarios" -timeout=30m -parallel=4
+      - name: Terminal matrix
+        run: bash e2e/terminal/run.sh "$RUNNER_TEMP/terminal"
+      - name: Install journey
+        run: ./e2e/install/container.sh "$RUNNER_TEMP/install"
+      - name: Short performance suite
+        run: go test -race -short -count=1 ./e2e/perf/...

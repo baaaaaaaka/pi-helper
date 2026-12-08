@@ -1,0 +1,66 @@
+name: Nightly Pi compatibility
+
+on:
+  schedule:
+    - cron: '19 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-pi-compat
+  cancel-in-progress: false
+
+jobs:
+  compatibility:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    outputs:
+      version: ${{ steps.pi.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.3'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.21.1'
+      - name: Install latest published Pi
+        id: pi
+        run: |
+          npm install --global --prefix "$RUNNER_TEMP/pi" --ignore-scripts --no-audit --no-fund @earendil-works/pi-coding-agent@latest
+          pi="$RUNNER_TEMP/pi/lib/node_modules/@earendil-works/pi-coding-agent"
+          version=$(node -p 'require(process.argv[1]).version' "$pi/package.json")
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+      - name: Run Pi compatibility and core contracts
+        run: |
+          go mod download
+          docker pull golang:1.25.11-bookworm
+          mkdir "$RUNNER_TEMP/contracts"
+          bash .github/workflows/run-pi-contracts.sh compat "$RUNNER_TEMP/contracts" "$RUNNER_TEMP/pi"
+
+  report:
+    if: always() && needs.compatibility.result == 'failure'
+    needs: compatibility
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PI_VERSION: ${{ needs.compatibility.outputs.version || 'unknown' }}
+    steps:
+      - name: Open one issue per failing version
+        run: |
+          title="Nightly Pi compatibility failed ($PI_VERSION)"
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 \
+            --search "$title in:title" --json title --jq '.[].title')
+          if printf '%s\n' "$existing" | grep -Fxq -- "$title"; then
+            exit 0
+          fi
+          printf 'The nightly Pi compatibility job failed for npm version `%s`.\n\nRun: %s/%s/actions/runs/%s\n\nUsers can still upgrade Pi.\n' \
+            "$PI_VERSION" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > "$RUNNER_TEMP/issue.md"
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file "$RUNNER_TEMP/issue.md"
