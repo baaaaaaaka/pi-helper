@@ -33,9 +33,9 @@ func (e *Engine) senderLoop(ctx context.Context) {
 		case <-e.senderWake:
 		case <-timer.C:
 		}
-		started := e.tickStart()
+		started := e.tickStart("sender")
 		again := e.sendPass(ctx, sem)
-		e.tickEnd("sender", started)
+		e.tickEnd("sender", &started)
 		if !timer.Stop() {
 			select {
 			case <-timer.C:
@@ -756,9 +756,9 @@ func (e *Engine) resolverLoop(ctx context.Context) {
 		case <-e.resolverWake:
 		case <-timer.C:
 		}
-		started := e.tickStart()
+		started := e.tickStart("resolver")
 		next := e.resolvePass(ctx)
-		e.tickEnd("resolver", started)
+		e.tickEnd("resolver", &started)
 		if !timer.Stop() {
 			select {
 			case <-timer.C:

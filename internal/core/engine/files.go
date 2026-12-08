@@ -58,7 +58,7 @@ func (e *Engine) asrLoop(ctx context.Context) {
 	tick := time.NewTicker(e.t.Maintenance) // retries transient failures
 	defer tick.Stop()
 	for {
-		started := e.tickStart()
+		started := e.tickStart("media")
 		ids, err := e.st.PendingInboundFiles()
 		if err != nil {
 			e.logf("pending attachments: %v", err)
@@ -69,7 +69,7 @@ func (e *Engine) asrLoop(ctx context.Context) {
 			}
 			e.fetchInbound(ctx, id)
 		}
-		e.tickEnd("media", started)
+		e.tickEnd("media", &started)
 		select {
 		case <-ctx.Done():
 			return

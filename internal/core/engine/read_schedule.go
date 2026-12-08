@@ -40,8 +40,8 @@ func (q *backgroundReads) Pop() any {
 }
 
 func readDeadlineBefore(a, b *convState) bool {
-	if !a.nextRead.Equal(b.nextRead) {
-		return a.nextRead.Before(b.nextRead)
+	if ad, bd := a.readDue(), b.readDue(); !ad.Equal(bd) {
+		return ad.Before(bd)
 	}
 	return a.id < b.id
 }
@@ -106,7 +106,7 @@ func (e *Engine) readyActiveReadsLocked(now time.Time) (live, flagged []*convSta
 		if e.coldReadLocked(cs, now) && q.background.Len() < indexedReadChats {
 			delete(q.active, cs.id)
 			heap.Push(&q.background, cs)
-		} else if !now.Before(cs.nextRead) {
+		} else if !now.Before(cs.readDue()) {
 			if e.liveReadLocked(cs, now) {
 				live = append(live, cs)
 			} else {
@@ -132,7 +132,7 @@ func (e *Engine) scheduledReadsLocked(now time.Time) ([]int64, []bool) {
 	var classes []bool
 	run := e.liveRun
 	for range limit {
-		cold := q.background.Len() > 0 && !now.Before(q.background[0].nextRead)
+		cold := q.background.Len() > 0 && !now.Before(q.background[0].readDue())
 		background := cold || len(flagged) > 0
 		useLive := len(live) > 0 && (!background || run < liveReadsInARow)
 		var cs *convState

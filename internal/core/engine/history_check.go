@@ -303,9 +303,9 @@ func (e *Engine) historyCheckLoop(ctx context.Context) {
 	}
 	for _, c := range pending {
 		for failures := 0; ; failures++ {
-			started := e.tickStart()
+			started := e.tickStart("history-check")
 			err := e.checkHistory(ctx, c)
-			e.tickEnd("history-check", started)
+			e.tickEnd("history-check", &started)
 			if err == nil || ctx.Err() != nil {
 				break
 			}

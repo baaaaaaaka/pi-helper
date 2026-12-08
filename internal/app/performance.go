@@ -6,26 +6,29 @@ import (
 	"os"
 	"runtime"
 	"runtime/pprof"
-	"time"
+	"runtime/trace"
+
+	"github.com/baaaaaaaka/pi-helper/internal/core/engine"
 )
 
-func (d *diagnostics) tickStart() time.Time {
+func (d *diagnostics) tickStart(loop string) engine.Tick {
 	if !d.ticks {
-		return time.Time{}
+		return engine.Tick{}
 	}
-	return time.Now()
+	return engine.StartTick(loop)
 }
 
-func (d *diagnostics) tickEnd(loop string, started time.Time) {
-	if !started.IsZero() {
-		d.observeTick(loop, started, time.Since(started))
+func (d *diagnostics) tickEnd(loop string, t *engine.Tick) {
+	if sample := t.Stop(); !sample.Started.IsZero() {
+		d.observeTick(loop, sample)
 	}
 }
 
-func (d *diagnostics) observeTick(loop string, started time.Time, elapsed time.Duration) {
+func (d *diagnostics) observeTick(loop string, sample engine.TickSample) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	fmt.Fprintf(d.out, "pih-perf-tick %s %d %d\n", loop, started.UnixNano(), elapsed.Nanoseconds())
+	fmt.Fprintf(d.out, "pih-perf-tick %s %d %d %d %d\n", loop, sample.Started.UnixNano(),
+		sample.Wall.Nanoseconds(), sample.CPU.Nanoseconds(), sample.Thread)
 }
 
 func cpuProfile(path string) (func() error, error) {
@@ -53,4 +56,21 @@ func allocationProfile(path string) error {
 	runtime.GC()
 	err = pprof.Lookup("allocs").WriteTo(f, 0)
 	return errors.Join(err, f.Close())
+}
+
+func executionTrace(path string) (func() error, error) {
+	if path == "" {
+		return func() error { return nil }, nil
+	}
+	out, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err := trace.Start(out); err != nil {
+		return nil, errors.Join(err, out.Close())
+	}
+	return func() error {
+		trace.Stop()
+		return out.Close()
+	}, nil
 }

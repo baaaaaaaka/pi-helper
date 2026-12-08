@@ -103,6 +103,9 @@ func (e *Engine) labelVoice(conv int64, in store.Inbound, clips []voiceClip) {
 		e.mu.Lock()
 		cs := e.convs[conv]
 		ready := cs != nil && cs.readOnce
+		if cs != nil && !ready {
+			e.requestDirectReadLocked(cs, e.now())
+		}
 		group := cs == nil || cs.group
 		e.mu.Unlock()
 		if !ready {

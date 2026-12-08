@@ -20,7 +20,11 @@ func (t *Tracker) PiProof() []byte {
 	if t.pi == nil || t.pi.safe.Offset == 0 || t.pi.safe.Offset < t.pi.floor {
 		return nil
 	}
-	cp := t.pi.safe
+	return EncodePiProof(t.pi.safe)
+}
+
+// EncodePiProof stores the reader proof alongside the mirror cursor.
+func EncodePiProof(cp session.Checkpoint) []byte {
 	encoded, err := binary.Append(nil, binary.LittleEndian, piProof{
 		Version: piProofVersion, HeaderBytes: uint16(cp.HeaderBytes), EntryHeadBytes: uint16(cp.EntryHeadBytes),
 		EntryStart: cp.EntryStart, Header: cp.Header, EntryHead: cp.EntryHead, Boundary: cp.Boundary,

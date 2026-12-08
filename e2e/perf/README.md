@@ -1,4 +1,4 @@
-# M26 / M26b 性能验收
+# M26 / M26b / F5 性能验收
 
 本包用 M21 fixture 和 Linux 进程树采样器验证性能预算。结果见 [REPORT.md](REPORT.md)。
 
@@ -27,6 +27,8 @@ go test -run '^$' -bench '^(BenchmarkHotSenderQueue|BenchmarkSendableLargeHeads)
   `smoke` 运行前 5 项。`scaled` 配合
   `PIH_TEST_ONLY_SEAM='endpoint=http://127.0.0.1:1;timing=fast:100ms'` 以 10× 速度执行，
   设置 `-timeout=20m`。endpoint 字段由解析器验证，实际端点由 fake Graph 提供。
+- `PIH_PERF_TRACE_DIR` 用已有可写目录开始 60 秒逐 loop trace 诊断。
+  用 `go tool trace` 检查 Go 调度和系统调用区间。正式采样不设该变量。
 - L-GRAPH fixture 需约 600 MB，发送数据库另占磁盘空间。
 - 历史组件需要 Python 3、PTY 和 xterm-256color terminfo。历史性能测量的子进程无竞态插桩。
   存储组件的写入追踪需要 strace。
@@ -38,8 +40,8 @@ go test -run '^$' -bench '^(BenchmarkHotSenderQueue|BenchmarkSendableLargeHeads)
 - 每次启动用独立 HOME、回环 fake Graph 和 fake 模型。只有兼容性探针向真实 Pi 提交提示词。
 - 测量开始时预置的 work chat、已读位置和镜像 checkpoint 已经存在。
   L-BIG 的 20 个文件另有绑定，其中 5 个文件每秒各追加一项。
-- 空闲及追加各使用 10 分钟和 100 ms 的进程树采样。逐 loop 数据记录墙钟耗时。
-  写入追踪按实际 fd 路径和返回字节归因，业务库、lease、状态快照分别计数。
+- 空闲及追加各使用 10 分钟和 100 ms 的进程树采样。逐 loop 数据记录墙钟、线程 CPU 和线程 ID。
+  空闲和追加窗口另按 Graph 路由统计请求。写入追踪按实际 fd 路径和返回字节归因，业务库、lease、状态快照分别计数。
 - L-GRAPH 以同种子 M21 配额计划为门槛，核对成功数、尝试数及剩余 outbox。
 - 只读及同值保存验证零修改调用。长行只按新增字节读取，换行后才推进 cursor。
   冷历史重建保留原始会话，B-ORD-1 核对本地顺序、POST 顺序及未知结果跨重启。

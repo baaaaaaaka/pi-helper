@@ -89,8 +89,10 @@ func (e *Engine) closePiDiscovery() {
 func (d *piDiscovery) collect(e *Engine, path string) {
 	e.mirror.mu.Lock()
 	_, tracking := e.mirror.files[path]
+	state := e.mirror.known[path]
+	last, checked := e.mirror.checked[path]
 	e.mirror.mu.Unlock()
-	if tracking {
+	if tracking || (state != "" && state != store.SrcBaseline) {
 		return
 	}
 	info, err := e.statFile(path)
@@ -98,6 +100,9 @@ func (d *piDiscovery) collect(e *Engine, path string) {
 		if !errors.Is(err, os.ErrNotExist) {
 			e.logf("Pi session stat: %v", err)
 		}
+		return
+	}
+	if checked && baselineUnchanged(last, info) {
 		return
 	}
 	d.pending = append(d.pending, transcript.Found{Path: path, Info: info})

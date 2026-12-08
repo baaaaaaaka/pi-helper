@@ -144,9 +144,9 @@ func (e *Engine) updateLoop(ctx context.Context) {
 		case <-t.C:
 		case <-e.updateWake:
 		}
-		started := e.tickStart()
+		started := e.tickStart("updater")
 		next := e.updateStep(ctx)
-		e.tickEnd("updater", started)
+		e.tickEnd("updater", &started)
 		if ctx.Err() != nil {
 			return
 		}

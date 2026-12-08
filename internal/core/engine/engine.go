@@ -201,7 +201,7 @@ type Config struct {
 	// adaptive write pacing (pace.go). Default DefaultWriteRate.
 	WriteRate float64
 
-	ObserveTick func(loop string, started time.Time, elapsed time.Duration)
+	ObserveTick func(loop string, sample TickSample)
 
 	finishFault func() error // tests: fails the turn-finish transaction
 }
@@ -281,6 +281,7 @@ type Engine struct {
 	// activity scan has failed for longer than scanBlindAfter (0: the scan
 	// works). Guarded by mu (receive.go scanFallbackLocked).
 	scanBlind time.Duration
+	scanStart time.Time // Oldest confirmed empty stream covered by the initial scan.
 	// drainFlag holds new turn starts while an update waits for running
 	// turns to finish (upgrade.go).
 	drainFlag atomic.Bool
@@ -567,6 +568,9 @@ func (e *Engine) Run(ctx context.Context) error {
 	open, err := e.st.OpenTurns()
 	if err != nil {
 		return fmt.Errorf("load open requests: %w", err)
+	}
+	if err := e.deferEmptyStartupReads(open); err != nil {
+		return fmt.Errorf("load pending sends: %w", err)
 	}
 	e.mu.Lock()
 	e.orphans = map[int64]bool{}
