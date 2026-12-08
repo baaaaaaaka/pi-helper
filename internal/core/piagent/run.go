@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/baaaaaaaka/pi-helper/internal/core/engine"
 )
 
-func (a *Adapter) Run(ctx context.Context, req TurnRequest, hooks TurnHooks) (TurnOutcome, error) {
+func (a *Adapter) Run(ctx context.Context, req engine.TurnRequest, hooks engine.TurnHooks) (engine.TurnOutcome, error) {
 	q, err := delivery(req)
 	if err != nil {
 		return notStarted(ctx, err)
@@ -43,7 +45,7 @@ func (a *Adapter) Run(ctx context.Context, req TurnRequest, hooks TurnHooks) (Tu
 	return a.submit(ctx, w, req, hooks, run, q)
 }
 
-func (a *Adapter) submit(ctx context.Context, w *wire, req TurnRequest, hooks TurnHooks, r *attempt, q request) (TurnOutcome, error) {
+func (a *Adapter) submit(ctx context.Context, w *wire, req engine.TurnRequest, hooks engine.TurnHooks, r *attempt, q request) (engine.TurnOutcome, error) {
 	if err := configure(w, r, req); err != nil {
 		return notStarted(ctx, err)
 	}
@@ -74,7 +76,7 @@ func (a *Adapter) submit(ctx context.Context, w *wire, req TurnRequest, hooks Tu
 	return a.awaitRun(ctx, w, r, hooks)
 }
 
-func configure(w *wire, r *attempt, req TurnRequest) error {
+func configure(w *wire, r *attempt, req engine.TurnRequest) error {
 	if req.Model != "" && req.Model != "default" {
 		provider, model, ok := strings.Cut(req.Model, "/")
 		if !ok || provider == "" || model == "" {
@@ -92,11 +94,11 @@ func configure(w *wire, r *attempt, req TurnRequest) error {
 	return nil
 }
 
-func cancelledBeforeStart() TurnOutcome {
-	return TurnOutcome{Status: StatusInterrupted, NotStarted: true, Error: "cancelled before Pi started the turn"}
+func cancelledBeforeStart() engine.TurnOutcome {
+	return engine.TurnOutcome{Status: engine.StatusInterrupted, NotStarted: true, Error: "cancelled before Pi started the turn"}
 }
 
-func (a *Adapter) awaitRun(ctx context.Context, w *wire, r *attempt, hooks TurnHooks) (TurnOutcome, error) {
+func (a *Adapter) awaitRun(ctx context.Context, w *wire, r *attempt, hooks engine.TurnHooks) (engine.TurnOutcome, error) {
 	for i := 0; i < maxWireEvents; i++ {
 		ev, err := readFrame(w.conn)
 		if err != nil {
@@ -127,12 +129,12 @@ func (a *Adapter) awaitRun(ctx context.Context, w *wire, r *attempt, hooks TurnH
 	return uncertain(ctx, r.runID(), errors.New("Pi run exceeded host event limit"))
 }
 
-func inputOutcome(ctx context.Context, r *attempt, status string) (TurnOutcome, bool, error) {
-	var out TurnOutcome
+func inputOutcome(ctx context.Context, r *attempt, status string) (engine.TurnOutcome, bool, error) {
+	var out engine.TurnOutcome
 	var err error
 	switch status {
 	case "handled":
-		out.Status = StatusCompleted
+		out.Status = engine.StatusCompleted
 	case "wrong_target":
 		out, err = notStarted(ctx, errors.New("Pi host session changed before submission"))
 	case "failed":
@@ -143,9 +145,9 @@ func inputOutcome(ctx context.Context, r *attempt, status string) (TurnOutcome, 
 	return out, true, err
 }
 
-func (a *Adapter) settled(ctx context.Context, r *attempt, ev event, hooks TurnHooks) (TurnOutcome, error) {
+func (a *Adapter) settled(ctx context.Context, r *attempt, ev event, hooks engine.TurnHooks) (engine.TurnOutcome, error) {
 	out, found, err := a.Lookup(ctx, 0, ThreadID(r.target.session()), r.key)
-	if err == nil && found && out.CodexTurnID == ev.RunID && out.Status != StatusUnknown {
+	if err == nil && found && out.CodexTurnID == ev.RunID && out.Status != engine.StatusUnknown {
 		r.started(hooks, out.CodexTurnID)
 		return out, nil
 	}

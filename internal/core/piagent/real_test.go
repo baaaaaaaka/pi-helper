@@ -9,14 +9,15 @@ import (
 	"testing"
 
 	"github.com/baaaaaaaka/pi-helper/e2e/fakemodel"
+	"github.com/baaaaaaaka/pi-helper/internal/core/engine"
 )
 
 type runResult struct {
-	out TurnOutcome
+	out engine.TurnOutcome
 	err error
 }
 
-func startRun(t *testing.T, a *Adapter, req TurnRequest, hooks TurnHooks) <-chan runResult {
+func startRun(t *testing.T, a *Adapter, req engine.TurnRequest, hooks engine.TurnHooks) <-chan runResult {
 	t.Helper()
 	result := make(chan runResult, 1)
 	go func() {
@@ -26,7 +27,7 @@ func startRun(t *testing.T, a *Adapter, req TurnRequest, hooks TurnHooks) <-chan
 	return result
 }
 
-func checkResult(t *testing.T, ch <-chan runResult, status, final string) TurnOutcome {
+func checkResult(t *testing.T, ch <-chan runResult, status, final string) engine.TurnOutcome {
 	t.Helper()
 	result := <-ch
 	if result.err != nil || result.out.Status != status || result.out.Final != final {
@@ -44,7 +45,7 @@ func TestRealPiRunLookupAndFork(t *testing.T) {
 	f.reply(t, barrier, fakemodel.ToolCall{Name: "read", Arguments: `{"path":"read.txt"}`})
 	f.reply(t, fakemodel.Text("answer through boundary"))
 	threads := make(chan string, 1)
-	first := startRun(t, f.agent, TurnRequest{ConvID: 1, TurnKey: "first", Cwd: f.cwd, Text: "read fixture"}, TurnHooks{
+	first := startRun(t, f.agent, engine.TurnRequest{ConvID: 1, TurnKey: "first", Cwd: f.cwd, Text: "read fixture"}, engine.TurnHooks{
 		ThreadStarted: func(thread string) error { threads <- thread; return nil },
 	})
 	thread := awaitThread(t, threads, first)
@@ -52,16 +53,16 @@ func TestRealPiRunLookupAndFork(t *testing.T) {
 		t.Fatal("model did not reach the tool boundary")
 	}
 	ready := make(chan struct{})
-	second := startRun(t, f.agent, TurnRequest{ConvID: 2, TurnKey: "injected", ThreadID: thread, Cwd: f.cwd, Text: "include injected text"},
-		TurnHooks{Ready: func() { close(ready) }})
+	second := startRun(t, f.agent, engine.TurnRequest{ConvID: 2, TurnKey: "injected", ThreadID: thread, Cwd: f.cwd, Text: "include injected text"},
+		engine.TurnHooks{Ready: func() { close(ready) }})
 	select {
 	case <-ready:
 	case result := <-second:
 		t.Fatalf("injection ended before admission: %+v", result)
 	}
 	barrier.Release()
-	checkResult(t, first, StatusCompleted, "answer through boundary")
-	secondOut := checkResult(t, second, StatusCompleted, "answer through boundary")
+	checkResult(t, first, engine.StatusCompleted, "answer through boundary")
+	secondOut := checkResult(t, second, engine.StatusCompleted, "answer through boundary")
 	req, ok := f.model.WaitRequest(t.Context(), 2)
 	if !ok || !strings.Contains(string(req.Body), "include injected text") {
 		t.Fatal("injected input was not on the second model request")
@@ -92,8 +93,8 @@ func checkFork(t *testing.T, f realEnv, thread string) {
 		t.Fatalf("invalid fork %v: %s", fork, child)
 	}
 	f.reply(t, fakemodel.Text("child answer"))
-	childResult := startRun(t, f.agent, TurnRequest{ConvID: 3, TurnKey: "child-turn", ThreadID: fork.ThreadID, Cwd: f.cwd, Text: "continue child"}, TurnHooks{})
-	checkResult(t, childResult, StatusCompleted, "child answer")
+	childResult := startRun(t, f.agent, engine.TurnRequest{ConvID: 3, TurnKey: "child-turn", ThreadID: fork.ThreadID, Cwd: f.cwd, Text: "continue child"}, engine.TurnHooks{})
+	checkResult(t, childResult, engine.StatusCompleted, "child answer")
 	data, err := os.ReadFile(parent.Path)
 	if err != nil || strings.Contains(string(data), "child answer") {
 		t.Fatalf("parent changed with child: %v", err)
@@ -107,8 +108,8 @@ func TestRealPiInterruptAndCrash(t *testing.T) {
 			barrier := fakemodel.NewBarrier()
 			f.reply(t, barrier, fakemodel.Text("must not be final"))
 			threads := make(chan string, 1)
-			result := startRun(t, f.agent, TurnRequest{ConvID: 1, TurnKey: "all", Cwd: f.cwd, Text: "pause"},
-				TurnHooks{ThreadStarted: func(thread string) error { threads <- thread; return nil }})
+			result := startRun(t, f.agent, engine.TurnRequest{ConvID: 1, TurnKey: "all", Cwd: f.cwd, Text: "pause"},
+				engine.TurnHooks{ThreadStarted: func(thread string) error { threads <- thread; return nil }})
 			thread := awaitThread(t, threads, result)
 			if !barrier.Wait(t.Context()) {
 				t.Fatal("model did not pause")
@@ -117,15 +118,15 @@ func TestRealPiInterruptAndCrash(t *testing.T) {
 				if err := f.agent.Interrupt(t.Context(), 1); err != nil {
 					t.Fatal(err)
 				}
-				checkResult(t, result, StatusInterrupted, "")
+				checkResult(t, result, engine.StatusInterrupted, "")
 				return
 			}
 			f.hosts.Kill(1)
-			if got := <-result; !errors.Is(got.err, ErrUnknownOutcome) {
+			if got := <-result; !errors.Is(got.err, engine.ErrUnknownOutcome) {
 				t.Fatalf("crash outcome = %+v, %v", got.out, got.err)
 			}
 			out, found, err := f.agent.Lookup(t.Context(), 1, thread, "all")
-			if err != nil || !found || out.Status != StatusUnknown || !out.Unconfirmed {
+			if err != nil || !found || out.Status != engine.StatusUnknown || !out.Unconfirmed {
 				t.Fatalf("crash lookup = %+v %v %v", out, found, err)
 			}
 		})
@@ -166,15 +167,15 @@ func TestRealPiInterruptInjectedInput(t *testing.T) {
 	f.reply(t, firstBarrier, fakemodel.ToolCall{Name: "read", Arguments: "{\"path\":\"read.txt\"}"})
 	f.reply(t, secondBarrier, fakemodel.Text("too late"))
 	threads := make(chan string, 1)
-	first := startRun(t, f.agent, TurnRequest{ConvID: 1, TurnKey: "native", Cwd: f.cwd, Text: "read"},
-		TurnHooks{ThreadStarted: func(id string) error { threads <- id; return nil }})
+	first := startRun(t, f.agent, engine.TurnRequest{ConvID: 1, TurnKey: "native", Cwd: f.cwd, Text: "read"},
+		engine.TurnHooks{ThreadStarted: func(id string) error { threads <- id; return nil }})
 	thread := awaitThread(t, threads, first)
 	if !firstBarrier.Wait(t.Context()) {
 		t.Fatal("native run did not start")
 	}
 	admitted := make(chan struct{})
-	injected := startRun(t, f.agent, TurnRequest{ConvID: 2, TurnKey: "injected", ThreadID: thread, Text: "also check"},
-		TurnHooks{Ready: func() { close(admitted) }})
+	injected := startRun(t, f.agent, engine.TurnRequest{ConvID: 2, TurnKey: "injected", ThreadID: thread, Text: "also check"},
+		engine.TurnHooks{Ready: func() { close(admitted) }})
 	select {
 	case <-admitted:
 	case result := <-injected:
@@ -187,6 +188,6 @@ func TestRealPiInterruptInjectedInput(t *testing.T) {
 	if err := f.agent.Interrupt(t.Context(), 2); err != nil {
 		t.Fatal(err)
 	}
-	checkResult(t, first, StatusInterrupted, "")
-	checkResult(t, injected, StatusInterrupted, "")
+	checkResult(t, first, engine.StatusInterrupted, "")
+	checkResult(t, injected, engine.StatusInterrupted, "")
 }

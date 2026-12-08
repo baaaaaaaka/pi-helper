@@ -1,0 +1,38 @@
+# pihd
+
+`pih daemon run` starts the local daemon in the foreground. The OS service
+manager owns restarts. `pih open <session-id>` opens a Pi terminal through the
+local daemon. `pih history open <session-id>` uses the same entry point.
+
+## Interfaces
+
+- `Run` takes the local paths, clock, network stack, and Pi runtime factory.
+  `ResolveTeams` reads the configured Teams profile and token location.
+- `OpenTerminal` asks the local attach socket for a Pi host and holds the host
+  reference until the terminal disconnects.
+- `ReadSnapshot` reads the local or Teams JSON snapshot.
+  `pih teams status` uses the Teams lease to judge the owner snapshot.
+
+## Invariants
+
+- The local socket uses a private runtime directory and a capability token.
+  Its lock permits one daemon per runtime directory.
+- A managed Pi host serves one session. The terminal and Teams adapter share
+  the host pool. An active attachment or turn prevents idle reaping.
+- The local stack stays active without Teams credentials or ownership. Only
+  the Teams lease holder opens the business store, runs the engine, and
+  drains CLI requests. Graph mutations check the lease fence before sending.
+- The first owner prepares and opens the database before publishing its
+  generation. A missing database for a published generation is an error.
+- Snapshot timestamps advance only when changed content is published.
+  Writes are at least ten seconds apart.
+- On Unix, send `SIGUSR1` to the daemon to write a goroutine dump to
+  `goroutines.txt` in the private runtime directory. The daemon keeps running.
+
+## Tests
+
+Run `go test -race -count=1 ./internal/app/...` from the repository root.
+Run the `pih_daemon_integration` tests in a disposable Linux container with
+loopback access, a built `pih`, Node, and the pinned Pi. Set
+`PIH_M24_CONTAINER=1`, `PIH_M24_BINARY`, `PIH_HOST_ENTRY` and `PIH_PI_ENTRY`.
+Each scenario sets up a temporary HOME and uses a fake Graph and model.

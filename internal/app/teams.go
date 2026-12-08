@@ -1,0 +1,306 @@
+package app
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/baaaaaaaka/pi-helper/internal/asr"
+	"github.com/baaaaaaaka/pi-helper/internal/assets"
+	"github.com/baaaaaaaka/pi-helper/internal/channel"
+	chteams "github.com/baaaaaaaka/pi-helper/internal/channel/teams"
+	"github.com/baaaaaaaka/pi-helper/internal/core/engine"
+	"github.com/baaaaaaaka/pi-helper/internal/core/exchange"
+	"github.com/baaaaaaaka/pi-helper/internal/core/lease"
+	"github.com/baaaaaaaka/pi-helper/internal/core/store"
+	"github.com/baaaaaaaka/pi-helper/internal/core/voice"
+	pihmath "github.com/baaaaaaaka/pi-helper/internal/math"
+	"github.com/baaaaaaaka/pi-helper/internal/testseam"
+)
+
+// TeamsConfig is resolved without Graph requests. The selected token slot
+// belongs to one tenant and profile. The engine binds it to a Graph account.
+type TeamsConfig struct {
+	Full, Read              chteams.AuthConfig
+	Anchor, Domain, Machine string
+}
+
+func ResolveTeams(stateRoot, machine string) (*TeamsConfig, error) {
+	full, err := chteams.ResolveAuthConfig("")
+	var missing *channel.AuthRequired
+	if errors.As(err, &missing) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	token, err := chteams.ReadTokenCache(full.Cache)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if token.AccessToken == "" && token.RefreshToken == "" {
+		return nil, nil
+	}
+	read, err := chteams.ResolveReadAuthConfig("")
+	if err != nil {
+		return nil, err
+	}
+	profile := chteams.AuthProfile()
+	domain := fmt.Sprintf("%x", sha256.Sum256([]byte(strings.ToLower(full.TenantID)+"\x00"+profile)))
+	return &TeamsConfig{Full: full, Read: read, Domain: domain, Machine: machine,
+		Anchor: filepath.Join(stateRoot, "teams", domain, "core.sqlite")}, nil
+}
+
+func (c *TeamsConfig) SnapshotPath() string {
+	return filepath.Join(filepath.Dir(c.Anchor), "status.json")
+}
+
+type teamsRuntime struct {
+	cfg                      *TeamsConfig
+	self                     lease.Ident
+	sessions, cache, version string
+	now                      func() time.Time
+	http                     *http.Client
+	assets                   *assets.Manager
+	log                      *diagnostics
+	seam                     *testseam.Seam
+	agent                    func(context.Context) (engine.Agent, error)
+	observe                  func(Mode, int64)
+}
+
+func (r teamsRuntime) run(ctx context.Context) error {
+	if err := os.MkdirAll(filepath.Dir(r.cfg.Anchor), 0700); err != nil {
+		return err
+	}
+	leaseCfg := lease.Config{Anchor: r.cfg.Anchor, Self: r.self, Timing: leaseTiming(r.seam), Wait: true, Clock: r.now,
+		Report: func(s lease.Standby) {
+			mode := Standby
+			if s.Reason == lease.ReasonDisabled {
+				mode = Stopped
+			}
+			r.observe(mode, s.Gen)
+			r.log.event("Teams lease: " + string(s.Reason))
+		}}
+	for ctx.Err() == nil {
+		holder, err := lease.Acquire(ctx, leaseCfg)
+		if err != nil {
+			return err
+		}
+		err = r.serve(ctx, holder)
+		release := holder.Release()
+		if release != nil {
+			return errors.Join(err, release)
+		}
+		if !lostOwnership(err) {
+			return err
+		}
+		r.observe(Standby, 0)
+	}
+	return ctx.Err()
+}
+
+func lostOwnership(err error) bool {
+	return errors.Is(err, lease.ErrDisabled) || errors.Is(err, lease.ErrFenced) ||
+		errors.Is(err, store.ErrDisabled) || errors.Is(err, store.ErrFenced)
+}
+
+func (r teamsRuntime) serve(parent context.Context, holder *lease.Holder) (err error) {
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	go func() {
+		select {
+		case <-holder.Lost():
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	defer func() {
+		if parent.Err() == nil {
+			err = errors.Join(err, holder.Err())
+		}
+	}()
+	if err := holder.WaitQuiet(ctx); err != nil {
+		return err
+	}
+	st, err := openTeamsCoreStore(ctx, holder)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, st.Close()) }()
+	if _, err := st.Acquire(store.Ident{Host: r.self.Host, PID: r.self.PID, BootID: r.self.Boot}); err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, st.Release()) }()
+	return r.owned(ctx, holder, st)
+}
+
+func (r teamsRuntime) owned(ctx context.Context, holder *lease.Holder, st *store.Store) (err error) {
+	client := r.http
+	if r.seam != nil {
+		client = r.seam.Client(client)
+	}
+	fenced := teamsFencedHTTPClient(client, st.Fence)
+	progress := &channelProgress{base: fenced.Transport, now: r.now}
+	fenced.Transport = progress
+	renderer, err := pihmath.New(pihmath.Config{Assets: r.assets, Dir: filepath.Join(r.cache, "math"), Now: r.now})
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, renderer.Close()) }()
+	ch, err := newTeamsChannel(fenced, r.cfg, renderer, r.now)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, ch.Close()) }()
+	if err := bindAccount(ctx, st, ch); err != nil {
+		return err
+	}
+	mail, err := exchange.Open(r.cfg.Anchor)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, mail.Close()) }()
+	tr := voice.New(asr.NewManaged(asr.ManagedConfig{
+		CacheDir: filepath.Join(r.cache, "asr"), Hostname: r.self.Host, HTTPClient: r.http,
+		Logf: func(string, ...any) { r.log.failure("ASR maintenance") },
+	}), "")
+	defer func() { err = errors.Join(err, tr.Close()) }()
+	ag, err := r.agent(ctx)
+	if err != nil {
+		return err
+	}
+	e, err := engine.New(r.engineConfig(st, ch, ag, tr, holder.Plan()))
+	if err != nil {
+		return err
+	}
+	r.observe(Owner, holder.Gen())
+	r.log.event("Teams lease: owner")
+	return r.runEngine(ctx, e, st, mail, holder.Gen(), progress)
+}
+
+func newTeamsChannel(client *http.Client, cfg *TeamsConfig, renderer chteams.MathRenderer, now func() time.Time) (*chteams.Adapter, error) {
+	c := chteams.Config{HTTP: client, Tokens: chteams.NewDelegatedAuth(cfg.Full, client), TenantID: cfg.Full.TenantID,
+		SharePointHosts: chteams.SharePointHostsFromEnv(os.Getenv("PIH_TEAMS_ALLOWED_SHAREPOINT_HOSTS")),
+		Math:            renderer, Now: now}
+	if cfg.Read.ClientID != cfg.Full.ClientID {
+		c.ReadTokens = chteams.NewDelegatedAuth(cfg.Read, client)
+		c.ReadFallback = true
+	}
+	return chteams.New(c)
+}
+
+func bindAccount(ctx context.Context, st *store.Store, ch *chteams.Adapter) error {
+	const key = "scope_id"
+	id, _, err := ch.Owner(ctx)
+	if err != nil {
+		return err
+	}
+	if id == "" {
+		return errors.New("Teams Graph did not identify the signed-in account")
+	}
+	return st.Update(func(tx *store.Tx) error {
+		previous, exists, err := tx.Meta(key)
+		if err != nil {
+			return err
+		}
+		if exists && previous != id {
+			return errors.New("Teams state is bound to a different account; select a separate Teams profile")
+		}
+		return tx.SetMeta(key, id)
+	})
+}
+
+func (r teamsRuntime) engineConfig(st *store.Store, ch *chteams.Adapter, ag engine.Agent, tr engine.Transcriber, plan lease.Plan) engine.Config {
+	timing, readRate := engineTiming(r.seam)
+	return engine.Config{Store: st, Channel: ch, ChannelName: "teams", Agent: ag, Transcriber: tr,
+		Now: r.now, Timing: timing, ReadRate: readRate, Machine: r.cfg.Machine, Host: r.self.Host,
+		Version: r.version, TakeoverWhy: plan.Why, SessionsDir: r.sessions,
+		FilesDir: filepath.Join(filepath.Dir(r.cfg.Anchor), "core-files"), ActivityScan: true}
+}
+
+func (r teamsRuntime) runEngine(ctx context.Context, e *engine.Engine, st *store.Store, mail *exchange.Store, gen int64, progress *channelProgress) error {
+	ctx, cancel := context.WithCancel(ctx)
+	workerDone := make(chan struct{})
+	go func() {
+		defer close(workerDone)
+		r.runMailbox(ctx, mail, mailboxOwner{e, st})
+	}()
+	defer func() {
+		cancel()
+		<-workerDone
+	}()
+	return r.publishEngine(ctx, e, st, gen, progress)
+}
+
+// Keep the status reader outside the business database and the Teams loops.
+func (r teamsRuntime) publishEngine(ctx context.Context, e *engine.Engine, st *store.Store, gen int64, progress *channelProgress) error {
+	done := make(chan struct{})
+	ctx, cancel := context.WithCancel(ctx)
+	go func() {
+		defer close(done)
+		r.publishTeamsStatus(ctx, st, gen, progress)
+	}()
+	err := e.Run(ctx)
+	cancel()
+	<-done
+	return err
+}
+
+func (r teamsRuntime) publishTeamsStatus(ctx context.Context, st *store.Store, gen int64, progress *channelProgress) {
+	p := publisher{write: func(s Snapshot) error {
+		if err := st.Fence(); err != nil {
+			return err
+		}
+		return writeSnapshot(r.cfg.SnapshotPath(), s)
+	}}
+	ticker := time.NewTicker(snapshotInterval)
+	defer ticker.Stop()
+	for ctx.Err() == nil {
+		now := r.now()
+		status, err := r.teamsStatus(st, gen, now)
+		status.LastRead = observedAt(progress.lastRead.Load())
+		status.LastWrite = observedAt(progress.lastWrite.Load())
+		if err != nil {
+			r.log.failure("Teams snapshot query")
+		} else if err := p.publish(now, status); err != nil {
+			r.log.failure("Teams snapshot publication")
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func (r teamsRuntime) teamsStatus(st *store.Store, gen int64, now time.Time) (Status, error) {
+	status := Status{Mode: Owner, Domain: r.cfg.Domain, Host: r.self.Host, PID: r.self.PID, Generation: gen}
+	counts, err := st.OpenTurnCounts()
+	if err != nil {
+		return status, err
+	}
+	status.Running = counts[store.TurnRunning] + counts[store.TurnStarting]
+	status.Queued = counts[store.TurnQueued]
+	gates, err := st.Gates(now.UnixMilli())
+	if err != nil {
+		return status, err
+	}
+	for _, gate := range gates {
+		switch gate.Key {
+		case store.AccountReadGate("teams"):
+			status.ReadGateUntil = time.UnixMilli(gate.Until).UTC()
+		case store.AccountWriteGate("teams"):
+			status.WriteGateUntil = time.UnixMilli(gate.Until).UTC()
+		}
+	}
+	return status, nil
+}

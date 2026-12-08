@@ -16,7 +16,7 @@ func newHistoryCmd() *cobra.Command {
 		pending("tui", "Browse history in a terminal UI", "history TUI (M17)"),
 		pending("list", "List discovered projects and sessions as JSON", "history index (M17)"),
 		pending("show <session-id>", "Print full history for a session", "history index (M17)"),
-		pending("open <session-id>", "Open a session in Pi", "session attach (M24)"),
+		newOpenCmd(),
 	)
 	return cmd
 }

@@ -29,6 +29,10 @@ func exitCodeFor(err error) int {
 	if err == nil {
 		return 0
 	}
+	var daemon daemonRestartError
+	if errors.As(err, &daemon) {
+		return daemon.ExitCode()
+	}
 	var child *exec.ExitError
 	if errors.As(err, &child) && child.ExitCode() > 0 {
 		return child.ExitCode()
@@ -54,6 +58,7 @@ func newRootCmd() *cobra.Command {
 		newInitCmd(opts), newSetupCmd(opts), newDoctorCmd(opts), newRunCmd(opts),
 		newProxyCmd(opts), newProviderCmd(opts), newSecretCmd(opts), newTeamsCmd(opts),
 		newUpgradeCmd(opts), newSelftestCmd(opts), newHistoryCmd(), newSkillsCmd(),
+		newDaemonCmd(opts), newOpenCmd(),
 		pending("tui", "Browse Pi history in a terminal UI", "history TUI (M17)"),
 		pending("delegate", "Manage cross-machine delegation", "delegation (M22)"),
 	)
