@@ -25,8 +25,12 @@ func TestManagedUpdateKeepsPiSettings(t *testing.T) {
 			if err := configureManagedPiUpdate(dir); err != nil {
 				t.Fatal(err)
 			}
-			settings, err := loadPiUpdateSettings(path)
+			data, err := os.ReadFile(path)
 			if err != nil {
+				t.Fatal(err)
+			}
+			var settings map[string]json.RawMessage
+			if err := json.Unmarshal(data, &settings); err != nil {
 				t.Fatal(err)
 			}
 			var command []string

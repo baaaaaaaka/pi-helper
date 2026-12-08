@@ -26,8 +26,8 @@
 {"id":"cmdtable.usage-r-session-number","text":"usage: `r <session-number>`","role":"helper"}
 {"id":"control.create-chat.codex-control-chat-is-ready-on","text":"Pi control chat is ready on %s. Send `new <directory>` to start a session, or `help`.","printf":true,"role":"helper","args":"s"}
 {"id":"control.enqueue-control-created.work-chat-created-open-this-teams","text":"✅ Work chat created: %s\n\nOpen this Teams link and send your task there:\n%s\n\nIf Teams does not show it right away, search for: %s","printf":true,"role":"helper","args":"sss"}
-{"id":"control.inbox-title.cxp-machine-inbox","text":"CXP Machine Inbox"}
-{"id":"control.inbox-title.cxp-machine-inbox-2","text":"CXP Machine Inbox %s","printf":true,"args":"s"}
+{"id":"control.inbox-title.cxp-machine-inbox","text":"PIH Machine Inbox"}
+{"id":"control.inbox-title.cxp-machine-inbox-2","text":"PIH Machine Inbox %s","printf":true,"args":"s"}
 {"id":"control.machine.this-machine","text":"this machine"}
 {"id":"control.project-label.helper-default-directory","text":"helper default directory"}
 {"id":"control.project-label.root","text":"root"}

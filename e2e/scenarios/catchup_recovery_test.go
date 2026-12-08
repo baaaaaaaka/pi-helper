@@ -3,6 +3,7 @@ package scenarios
 import (
 	"database/sql"
 	"fmt"
+	"net/url"
 	"os"
 	"regexp"
 	"strings"
@@ -47,11 +48,14 @@ func TestCatchUpSurvivesCrashes(t *testing.T) {
 	for _, reached := range [...]int{turns / 3, (2 * turns) / 3} {
 		crashAfterCatchupPost(s, work.ID, live[2*reached-1])
 	}
+	restartedAfter := s.Graph.LastSeq()
 	s.StartSUT()
 	downChat := waitMirrorAnswer(s, offline[len(offline)-1])
 	awaitMessage(s, control.ID, "New local Pi chats")
 	waitOutboxSettled(s, path)
-	pollAfter(s, work.ID)
+	if _, ok := s.WaitPolled(work.ID, restartedAfter, commandLimit); !ok {
+		t.FailNow()
+	}
 	checkCrashHistory(s, work.ID, append([]string{firstPrompt, firstAnswer}, live...))
 	checkCrashHistory(s, downChat.ID, offline)
 	onceEach(s, control.ID, "one summary", "New local Pi chats")
@@ -153,7 +157,7 @@ func TestCatchUpOwnerStaysLive(t *testing.T) {
 	s := newScenario(t, "entry", "CATCHUP-LIVE", harness.Options{
 		Guarantees: []string{"N-2", "N-3", "F-MIR-4"}, Budget: 6 * time.Minute,
 		Seam: harness.Seam{ProductionTiming: true}, Invariants: harness.Invariants{CPUBudget: 30 * time.Second},
-		Title: "one control command and four live turns take priority over startup reads and catching up Pi history",
+		Title: "the owner's messages are read at the live poll interval while a large catch-up runs",
 	})
 	modelCount(s, 4)
 	control := readyControlChat(s)
@@ -195,7 +199,7 @@ func seedStartupChats(s *scenario, path string) map[string]bool {
 	known := make(map[string]bool, chats)
 	for i := range chats {
 		label, chat := fmt.Sprintf("s%03d", 100+i), fmt.Sprintf("19:chat-l%03d@thread.v2", i)
-		s.Graph.SeedChat(chat, "💬 "+harness.MachineLabel+" - "+label)
+		s.Graph.SeedChat(chat, "")
 		known[chat] = true
 		row, err := tx.ExecContext(ctx, "INSERT INTO conversations(label,kind,channel,ext_chat_id,state,created_at,updated_at) VALUES(?,'work','teams',?,'active',?,?)", label, chat, at.UnixMilli(), at.UnixMilli())
 		testOK(s.T, err)
@@ -239,19 +243,20 @@ func seedCatchupSessions(s *scenario) [][]string {
 func checkCatchupLiveWork(s *scenario, control fakegraph.ChatInfo) {
 	s.T.Helper()
 	before := knownChats(s)
-	dir := s.Env.WorkDir(s.T, "catchup-live")
+	dir := s.Env.WorkDir(s.T, "live")
 	command := post(s, control.ID, "new "+dir)
 	checkCatchupRead(s, control.ID, command.Created, 7*time.Second)
 	work := waitNewWorkChat(s, before, "live work during catch-up")
 	const turns = 4
 	for i := range turns {
-		token := s.Token(fmt.Sprintf("live%d", i))
-		enqueue(s, fakemodel.Text(answerFor(token)))
-		msg := post(s, work.ID, "Live prompt "+token)
+		tokenName, prompt := fmt.Sprintf("followup%d", i), fmt.Sprintf("Follow-up %d", i)
 		limit := 3 * time.Second
 		if i == 0 {
-			limit = 7 * time.Second
+			tokenName, prompt, limit = "first", "Live task", 7*time.Second
 		}
+		token := s.Token(tokenName)
+		enqueue(s, fakemodel.Text(answerFor(token)))
+		msg := post(s, work.ID, prompt+" "+token)
 		checkCatchupRead(s, work.ID, msg.Created, limit)
 		awaitMessage(s, work.ID, answerFor(token))
 		awaitMessage(s, control.ID, token)
@@ -276,13 +281,43 @@ func checkCatchupRead(s *scenario, chat string, sent time.Time, budget time.Dura
 func checkCatchupSessions(s *scenario, control string, backlog [][]string) {
 	s.T.Helper()
 	seen := map[string]bool{}
+	links := make(map[string]string, len(backlog))
 	for _, texts := range backlog {
 		chat := waitMirrorAnswer(s, texts[len(texts)-1])
 		s.Check("each catch-up session has a unique chat", !seen[chat.ID], "unique chat", chat.ID)
 		seen[chat.ID] = true
+		links[texts[0]] = chat.ID
 		onceEach(s, chat.ID, "catch-up", texts...)
 	}
 	awaitMessage(s, control, "New local Pi chats")
+	checkCatchupSummary(s, control, links)
+}
+
+func checkCatchupSummary(s *scenario, control string, links map[string]string) {
+	s.T.Helper()
+	const maxSummaryItems = 17 // 16 entries, plus one to detect unexpected entries.
+	items := regexp.MustCompile(`(?s)<li\b[^>]*>(.*?)</li>`)
+	alias := regexp.MustCompile(`<strong>([^<]+)</strong>`)
+	var summaries strings.Builder
+	for _, m := range s.SUTMessagesContaining(control, "New local Pi chats") {
+		summaries.WriteString(m.Content)
+	}
+	entries := items.FindAllString(summaries.String(), maxSummaryItems)
+	s.Check("catch-up summary lists each session once", len(entries) == len(links), fmt.Sprint(len(links)), fmt.Sprint(len(entries)))
+	aliases := map[string]bool{}
+	for prompt, chat := range links {
+		found := 0
+		for _, entry := range entries {
+			if strings.Contains(entry, prompt) && strings.Contains(entry, `href="https://teams.microsoft.com/l/chat/`+url.QueryEscape(chat)+"/0?") {
+				name := alias.FindStringSubmatch(entry)
+				if len(name) == 2 && !aliases[name[1]] {
+					aliases[name[1]] = true
+					found++
+				}
+			}
+		}
+		s.Check("catch-up summary links to its session: "+prompt, found == 1, "one link with a unique alias", fmt.Sprint(found))
+	}
 }
 
 func scenarioChatText(s *scenario, chat string) string {

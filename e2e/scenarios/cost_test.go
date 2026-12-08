@@ -2,6 +2,7 @@ package scenarios
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -13,10 +14,12 @@ import (
 // cxp cost/cost_test.go
 func TestDelegationInboxReadPressure(t *testing.T) {
 	harness.Parallel(t)
+	host, err := os.Hostname()
+	testOK(t, err)
 	s := newScenario(t, "cost", "INBOX", harness.Options{
 		Guarantees: []string{"F-XM-2", "R-14", "R-12"}, Budget: 120 * time.Second,
-		Seam: harness.Seam{ProductionTiming: true}, Args: []string{"--machine-registry"},
-		Title: "the idle machine inbox has no dedicated polling and Teams sees no writes",
+		Hostname: host, Seam: harness.Seam{ProductionTiming: true, Hostname: host},
+		Args: []string{"--machine-registry"}, Title: "idle helper with machine registry: inbox reads <= 1/min, no idle writes",
 	})
 	control := readyControlChat(s)
 	var inbox string
@@ -27,6 +30,10 @@ func TestDelegationInboxReadPressure(t *testing.T) {
 			}
 		}
 		return inbox != "", fmt.Sprint(s.Graph.Chats())
+	})
+	s.Require("initial registry card is published", commandLimit, func() (bool, string) {
+		count := countIn(s, "", "PIH_REGISTRY_CARD_V1")
+		return count == 1, fmt.Sprint(count)
 	})
 	waitOutboxSettled(s, entryStore(s))
 	probe := measureIdle(s, control.ID)

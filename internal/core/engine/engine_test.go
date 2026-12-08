@@ -773,7 +773,7 @@ func TestRegistryInboxCreatedOnceSilentAndNeverRuns(t *testing.T) {
 	r.control()
 	var inbox string
 	r.wait("inbox chat", func() bool { inbox = r.chatOf("inbox"); return inbox != "" })
-	if info, _ := r.ch.Chat(inbox); info.Title != "CXP Machine Inbox m" {
+	if info, _ := r.ch.Chat(inbox); info.Title != "PIH Machine Inbox m" {
 		t.Fatalf("inbox title %q", info.Title)
 	}
 	r.ch.PostUser(inbox, "please run this")

@@ -70,7 +70,7 @@ func (h *hostPool) pi(ctx context.Context) (PiRuntime, error) {
 
 func (h *hostPool) models(ctx context.Context) (piagent.PiModels, error) {
 	pi, err := h.pi(ctx)
-	return piagent.PiModels{Node: pi.Node, Entry: pi.Entry, Cwd: h.cfg.Home, AgentDir: h.cfg.AgentDir}, err
+	return piagent.PiModels{Node: pi.Node, Entry: pi.Entry, Cwd: h.cfg.Home, AgentDir: h.cfg.AgentDir, Now: h.cfg.Now}, err
 }
 
 type reservationKey struct{}

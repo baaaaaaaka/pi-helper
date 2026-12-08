@@ -24,6 +24,7 @@ import (
 	"github.com/baaaaaaaka/pi-helper/internal/core/store"
 	"github.com/baaaaaaaka/pi-helper/internal/core/voice"
 	pihmath "github.com/baaaaaaaka/pi-helper/internal/math"
+	"github.com/baaaaaaaka/pi-helper/internal/setup"
 	"github.com/baaaaaaaka/pi-helper/internal/testseam"
 )
 
@@ -35,6 +36,7 @@ const TeamsOnce TeamsRunMode = "once"
 // selected tenant and profile's token to a Graph account.
 type TeamsConfig struct {
 	Mode                    TeamsRunMode
+	Registry                bool
 	Full, Read              chteams.AuthConfig
 	Anchor, Domain, Machine string
 	Interval                time.Duration
@@ -208,6 +210,9 @@ func (r teamsRuntime) owned(ctx context.Context, holder *lease.Holder, st *store
 	}
 	config := r.engineConfig(st, ch, ag, tr, holder.Plan())
 	config.Skills = skills
+	if err := r.configureRegistry(ctx, &config, ch); err != nil {
+		r.log.event("Machine registry is off until the next start: " + err.Error())
+	}
 	notifier := &teamsWorkflowNotifier{st: st, mail: mail, client: fenced, log: r.log, dir: filepath.Dir(r.cfg.Anchor)}
 	config.Notifier = notifier
 	e, err := engine.New(config)
@@ -294,7 +299,7 @@ func (r teamsRuntime) engineConfig(st *store.Store, ch *chteams.Adapter, ag engi
 		Now:         r.now, Timing: timing, ReadRate: readRate, Machine: r.cfg.Machine, Host: r.self.Host,
 		Version: r.version, TakeoverWhy: plan.Why, SessionsDir: r.sessions,
 		FilesDir: filepath.Join(filepath.Dir(r.cfg.Anchor), "core-files"), ActivityScan: true,
-		CodexUpgrader: r.piUpgrader}
+		CodexUpgrader: r.piUpgrader, Defaults: setup.PiDefaults{AgentDir: filepath.Dir(r.sessions)}}
 }
 
 func (r teamsRuntime) runEngine(ctx context.Context, e *engine.Engine, notifier *teamsWorkflowNotifier, gen int64, progress *channelProgress) error {

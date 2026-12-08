@@ -216,8 +216,9 @@ func (e *Engine) createChat(ctx context.Context, id int64) bool {
 	}
 	machine := e.machine() // reads the store: not inside the transaction
 	found := false         // a discovered session's chat (announce.go)
+	ownerCreated := false
 	err = e.update(func(tx *store.Tx) error {
-		found = false
+		found, ownerCreated = false, false
 		if err := tx.SetChat(id, info.ID, info.URL); err != nil {
 			return err
 		}
@@ -259,6 +260,7 @@ func (e *Engine) createChat(ctx context.Context, id int64) bool {
 			// conversation; the link follows its history (fork.go).
 		default:
 			// `new`: v0.1.20's chat-created notice, then its ready anchor.
+			ownerCreated = true
 			if err := e.enqueueNotice(tx, id, "ready:"+label, textWorkChatCreated(label, cwd)); err != nil {
 				return err
 			}
@@ -293,6 +295,9 @@ func (e *Engine) createChat(ctx context.Context, id int64) bool {
 		cs.nextRead = e.now().Add(e.t.SafetyRead)
 	}
 	cs.lastActivity = e.now()
+	if ownerCreated {
+		cs.lastUser = cs.lastActivity
+	}
 	e.indexReadLocked(cs)
 	e.mu.Unlock()
 	if inbox {

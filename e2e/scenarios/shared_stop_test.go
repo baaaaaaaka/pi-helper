@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -17,7 +18,8 @@ func TestStoppedAcrossAHelperRestart(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "sharedhome", "STOP-RESTART", harness.Options{
 		Guarantees: []string{"F-XM-4"}, Budget: leaseScenarioLimit, Seam: stopSeam(),
-		Title: "stopped across a restart: a foreground start exits and a service-run helper stands by, with no Graph traffic, until `cxp teams start`",
+		Golden: harness.GoldenOptions{Masks: []harness.Mask{restartPickupAdvice()}},
+		Title:  "stopped across a restart: a foreground start exits and a service-run helper stands by, with no Graph traffic, until `cxp teams start`",
 	})
 	modelCount(s, 2)
 	control := readyControlChat(s)
@@ -25,8 +27,23 @@ func TestStoppedAcrossAHelperRestart(t *testing.T) {
 	stopOwnerWithCLI(s)
 	run := s.RunCLIAs(commandLimit, harness.CLIAs{Poll: true}, "teams", "run")
 	s.Check("a foreground start refuses a stopped installation", run.Code != 0 && strings.Contains(run.Combined, "pih teams start"), "refused with start instructions", run.Combined)
-	standby := startStandby(s, "B", "host-b")
+	standby := sharedPeer(s, "B", "host-a")
+	testOK(t, standby.Start(s.Ctx()))
+	waitLeaseReport(s, standby)
+	s.Check("restarted service recognizes the stop", strings.Contains(standby.Output(), "Teams lease: disabled"),
+		"disabled lease", standby.Output())
 	checkStoppedStandby(s, standby, chat, "While stopped", func() { startFromHostC(s) })
+}
+
+// Acquisition races the CLI's read of the last lease holder.
+func restartPickupAdvice() harness.Mask {
+	const running = "The helper on host-a is running; it resumes within a minute."
+	const standby = "No Teams service is installed on this machine. A helper standing by on any machine (the last one ran on host-a) resumes within a minute; if none is, run `pih teams run`, or install the service with `pih teams service install`."
+	return harness.Mask{
+		Pattern: regexp.MustCompile(`(?m)^   stdout\| (?:` + regexp.QuoteMeta(running) + `|` + regexp.QuoteMeta(standby) + `)$`),
+		Replace: "   stdout| <helper pickup advice>",
+		Reason:  "standby lease acquisition races the CLI pickup advice read",
+	}
 }
 
 func TestStopOnASharedHomeKeepsTheStandbyIdle(t *testing.T) {

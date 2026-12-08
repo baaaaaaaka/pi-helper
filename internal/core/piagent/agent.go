@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/baaaaaaaka/pi-helper/internal/agent/session"
 	"github.com/baaaaaaaka/pi-helper/internal/core/engine"
@@ -40,12 +41,16 @@ type Config struct {
 }
 
 type Adapter struct {
-	cfg    Config
-	mu     sync.Mutex
-	active map[int64]*attempt
+	cfg       Config
+	mu        sync.Mutex
+	active    map[int64]*attempt
+	inventory modelInventory
 }
 
 func New(cfg Config) *Adapter {
+	if cfg.Pi.Now == nil {
+		cfg.Pi.Now = time.Now
+	}
 	return &Adapter{cfg: cfg, active: make(map[int64]*attempt)}
 }
 

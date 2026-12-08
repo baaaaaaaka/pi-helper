@@ -647,6 +647,29 @@ K1	internal/e2e/scenarios/commands/testdata/WEBHOOK-CTL.golden	255	"   stdout| S
 A2	internal/e2e/scenarios/edits/testdata/EDIT-VOICE.golden	64	"   | <p>⏳ Codex is working. Request accepted.</p>\n"	"   | <p>⏳ Pi is working. Request accepted.</p>\n"
 A2	internal/e2e/scenarios/edits/testdata/EDIT-VOICE.golden	75	"   | <p>⏳ Codex is working. Request accepted.</p>\n"	"   | <p>⏳ Pi is working. Request accepted.</p>\n"
 K1	internal/e2e/scenarios/edits/testdata/EDIT-VOICE.golden	50	"   | <p><em><a href=\"https://teams.microsoft.com/l/message/<chat:2>/<msg:3>?context=%7B%22contextType%22%3A%22chat%22%7D#cxp-transcript%<b64:1>\">Clip: voice.ogg</a></em></p>\n"	"   | <p><em><a href=\"https://teams.microsoft.com/l/message/<chat:2>/<msg:3>?context=%7B%22contextType%22%3A%22chat%22%7D#pih-transcript%<b64:1>\">Clip: voice.ogg</a></em></p>\n"
+K1	internal/e2e/scenarios/sharedhome/testdata/STOP-RESTART.golden	141	"   stdout| Stopping the Teams helper on all machines (created <root>/home/.local/state/codex-helper/teams/DISABLED).\n"	"   stdout| Stopping the Teams helper on all machines (created <root>/home/.local/state/pih/teams/<hex:1>/DISABLED).\n"
+K1	internal/e2e/scenarios/sharedhome/testdata/STOP-RESTART.golden	148	"   stdout| Started the Teams helper again on all machines (it was: Stopped on all machines by `cxp teams stop` (host-a, <time:1>); removed <root>/home/.local/state/codex-helper/teams/DISABLED).\n"	"   stdout| Started the Teams helper again on all machines (it was: Stopped on all machines by `pih teams stop` (host-a, <time:1>); removed <root>/home/.local/state/pih/teams/<hex:1>/DISABLED).\n"
+K1	internal/e2e/scenarios/sharedhome/testdata/STOP-SHARED.golden	144	"   stdout| Stopping the Teams helper on all machines (created <root>/home/.local/state/codex-helper/teams/DISABLED).\n"	"   stdout| Stopping the Teams helper on all machines (created <root>/home/.local/state/pih/teams/<hex:1>/DISABLED).\n"
+K1	internal/e2e/scenarios/sharedhome/testdata/STOP-SHARED.golden	151	"   stdout| Started the Teams helper again on all machines (it was: Stopped on all machines by `cxp teams stop` (host-a, <time:1>); removed <root>/home/.local/state/codex-helper/teams/DISABLED).\n"	"   stdout| Started the Teams helper again on all machines (it was: Stopped on all machines by `pih teams stop` (host-a, <time:1>); removed <root>/home/.local/state/pih/teams/<hex:1>/DISABLED).\n"
+C5	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT-CONFIG.golden	21	"   | Configured selector: <code>official:gpt-5-mini</code><br>\n"	"   | Configured selector: <code>fake/quick</code><br>\n"
+C1	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT-CONFIG.golden	22	"   | Effective for new chats: <code>gpt-5-mini</code><br>\n"	"   | Effective for new chats: <code>fake/quick</code><br>\n"
+A2	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT-CONFIG.golden	23	"   | Provider: <code>Codex Official</code><br>\n"	"   | Provider: <code>Pi Official</code><br>\n"
+C1	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT-CONFIG.golden	29	"   | Model: <code>gpt-5-mini</code><br>\n"	"   | Model: <code>fake/quick</code><br>\n"
+C6	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT-CONFIG.golden	80	"   | Model: gpt-5-mini<br>\n"	"   | Model: Pi default<br>\n"
+C6	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT-CONFIG.golden	81	"   | Reasoning effort: medium</p>\n"	"   | Reasoning effort: model default</p>\n"
+K3	internal/e2e/scenarios/cost/testdata/INBOX.golden	4	"== chat <chat:1> \"CXP Machine Inbox e2ehost\"\n"	"== chat <chat:1> \"PIH Machine Inbox e2ehost\"\n"
+K3	internal/e2e/scenarios/cost/testdata/INBOX.golden	7	"== chat <chat:2> \"CXP Machine Registry\"\n"	"== chat <chat:2> \"PIH Machine Registry\"\n"
+K3	internal/e2e/scenarios/cost/testdata/INBOX.golden	10	"   | <p>CXP_REGISTRY_CARD_V1 <b64:1></p>\n"	"   | <p>PIH_REGISTRY_CARD_V1 <b64:1></p>\n"
+K3	internal/e2e/scenarios/cost/testdata/INBOX.golden	11	"   record CXP_REGISTRY_CARD_V1:\n"	"   record PIH_REGISTRY_CARD_V1:\n"
+K3	internal/e2e/scenarios/cost/testdata/INBOX.golden	18	"   record|     \"cxp\",\n"	"   record|     \"pih\",\n"
+K3	internal/e2e/scenarios/cost/testdata/INBOX.golden	19	"   record|     \"codex\",\n"	"   record|     \"pi\",\n"
+K3	internal/e2e/scenarios/cost/testdata/INBOX.golden	24	"   record|   \"cxp_version\": \"v0.1.24\",\n"	""
+K3	internal/e2e/scenarios/cost/testdata/INBOX.golden	30	"   record|   \"inbox_ref\": \"cxp-inbox-<id:1>\",\n"	"   record|   \"inbox_ref\": \"pih-inbox-<id:1>\",\n"
+K3	internal/e2e/scenarios/cost/testdata/INBOX.golden	32	"   record|   \"kind\": \"cxp.machine-card.v1\",\n"	"   record|   \"kind\": \"pih.machine-card.v1\",\n"
+K3	internal/e2e/scenarios/cost/testdata/INBOX.golden	35	"   record|   \"machine_label\": \"e2ehost\",\n"	"   record|   \"machine_label\": \"e2ehost\",\n   record|   \"pih_version\": \"dev\",\n"
+K3	internal/e2e/scenarios/cost/testdata/INBOX.golden	41	"   record|     \"cxp-delegation-v1\"\n"	"   record|     \"pih-delegation-v1\"\n"
+K3	internal/e2e/scenarios/cost/testdata/INBOX.golden	44	"   record|   \"registry_key\": \"cxp-registry-<id:3>\",\n"	"   record|   \"registry_key\": \"pih-registry-<id:3>\",\n"
+K3	internal/e2e/scenarios/cost/testdata/INBOX.golden	48	"   record|     \"cxp\"\n"	"   record|     \"pih\"\n"
 ```
 
 H2 的逐行登记依据如下。
@@ -738,3 +761,11 @@ G5 逐行核对了 M25c 的 46 个场景。232 条登记从第一条 BREAKER 记
 - **K1** “两者完全独立”及“互不读取、互不误认对方的消息”。按架构 §9 的产品专属命名空间登记隐藏冻结标记。出站路径对应架构 §4 的独立 Teams 状态域。
 - **A2、A4、I2** “只换指代 agent 的词，其余一字不改”、“全部换成对应的 `pih ...` 命令”及“`pih --upgrade-pi`、`--upgrade-pi-path`”。用于更新提示和离线收件箱的 CLI 提示。
 - **H5** “模型写成 `provider/model`。” 用于共享终端和更新重试的回答附行。
+
+## J4 核对依据
+
+- **K1** “两者完全独立”。停用开关位于 pih 自己的 Teams 账号及 profile 状态目录。同一行引用的命令改名依据 **A4** “全部换成对应的 `pih ...` 命令”。
+
+- **K3** “只有 pih 的机器之间能互相委派；cxp 的机器和 pih 的机器互相看不见。” 收件箱、注册聊天、卡片、协议和标识使用 pih 命名空间。卡片公布同一测试二进制的 pih 版本和技能。
+
+- **C5** “同样的命令，写入 pi 自己的默认设置（`defaultModel`、`defaultThinkingLevel`）。” 夹具从 Pi 原生设置读取默认选择器。**C1** “模型名写成 `provider/model`。” **A2** “只换指代 agent 的词，其余一字不改。” **C6** “`Model: Pi default`、`Reasoning effort: model default`。” 原生默认选择使用就绪消息的默认字段。
