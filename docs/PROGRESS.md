@@ -96,3 +96,4 @@
 - 07:02 **ASR 资产 r2 已发布**（github.com/baaaaaaaka/pi-helper/releases/tag/llama-asr-b9437-r2，预发布、非 latest）；pins.go 改为 r2，与 release 的 SHA256SUMS 逐项一致。按用户路径从已发布资产下载并转写真实音频：本机 Linux x64 5 种格式通过（冷启动 1m52s 含下载），本机 Windows x64 原生 5 种格式通过；CI verify 7 平台全部通过
 - 07:03 CI（P7 合并后）：engine 两个测试、E2E TestWorkModelCommands 在 runner 上偶发失败 → F9（负载复现，区分缺陷与墙钟等待）
 - 07:14 CI run 48182226662：Ubuntu 又有 3 个 engine 测试偶发失败（mirror outbox 停在 queued、next=0），macOS 一个 socket 测试超时 → F10（怀疑 sender 漏唤醒）
+- 07:34 F9 合并：CI 失败发生在 engine 包 10 分钟期限将尽时（本机 race 下 engine 包 504 s）；两个测试改用虚拟时钟，E2E fork 场景恢复 cxp 的读取起点做法；负载下各 20/20
