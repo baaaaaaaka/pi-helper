@@ -75,6 +75,8 @@ type Config struct {
 	MaxHosts              int
 	MemoryBudget, PeakRSS int64
 	Now                   func() time.Time
+	// Process launches pih-host. Start substitutes a host for tests.
+	Process *ProcessConfig
 	// Start returns a ready host. A failed start leaves no process running.
 	Start       func(context.Context, string) (Host, error)
 	ReportCrash func(Crash)
@@ -108,8 +110,17 @@ func New(cfg Config) (*Controller, error) {
 	if cfg.MaxHosts < 0 || cfg.MemoryBudget < 0 || cfg.PeakRSS <= 0 {
 		return nil, errors.New("invalid host slot budget")
 	}
-	if cfg.Now == nil || cfg.Start == nil || cfg.ReportCrash == nil {
-		return nil, errors.New("host clock, starter, and crash reporter are required")
+	if cfg.Now == nil || cfg.ReportCrash == nil {
+		return nil, errors.New("host clock and crash reporter are required")
+	}
+	if cfg.Start == nil {
+		if cfg.Process == nil {
+			return nil, errors.New("host process configuration is required")
+		}
+		if err := cfg.Process.validate(); err != nil {
+			return nil, err
+		}
+		cfg.Start = cfg.Process.start
 	}
 	limit := int(min(int64(cfg.MaxHosts), cfg.MemoryBudget/cfg.PeakRSS))
 	return &Controller{cfg: cfg, limit: limit, sessions: make(map[string]*session)}, nil

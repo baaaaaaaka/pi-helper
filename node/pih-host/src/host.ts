@@ -4,9 +4,11 @@ import type { AgentSessionRuntime, CreateAgentSessionRuntimeFactory, ExtensionFa
 import { Submissions } from "../../pih-control/src/submission.ts";
 import { installWriteBarrier } from "../../pih-control/src/write-barrier.ts";
 import type { LeaseOptions } from "../../pih-control/src/session-lease.ts";
-import type { HostEvent, Request, SessionTarget } from "./protocol.ts";
+import type { HostEvent, IdleStatus, Request, SessionTarget } from "./protocol.ts";
+import { HostActivity, sessionActivity } from "./activity.ts";
+import { restoreCheckpoint, saveCheckpoint } from "./checkpoint.ts";
 import { latestForkPoint } from "./fork-point.ts";
-import { controlInteractiveMode, initialTuiMode } from "./pi-tui.ts";
+import { controlInteractiveMode, initialTuiMode, interactiveInput } from "./pi-tui.ts";
 import { VirtualTerminal } from "./virtual-terminal.ts";
 import type { TerminalClient } from "./virtual-terminal.ts";
 
@@ -20,6 +22,8 @@ export interface HostOptions extends LeaseOptions {
     sessionFile?: string;
     leafId?: string;
     sessionId?: string;
+    stateDir?: string;
+    restore?: boolean;
     extensionFactories?: ExtensionFactory[];
     report(event: HostEvent): void;
 }
@@ -74,7 +78,7 @@ function initialSelection(manager: SessionManager, settings: SettingsManager, sc
 }
 
 function makeRuntime(pi: Pi, options: HostOptions, barrier: Barrier, submissions: Submissions,
-    terminal: VirtualTerminal): CreateAgentSessionRuntimeFactory {
+    terminal: VirtualTerminal, activity: HostActivity): CreateAgentSessionRuntimeFactory {
     const extensionFactories = [...(options.extensionFactories ?? []),
         controls(barrier, submissions, terminal, options.report)];
     return async ({ cwd, agentDir, sessionManager, sessionStartEvent }) => {
@@ -95,6 +99,11 @@ function makeRuntime(pi: Pi, options: HostOptions, barrier: Barrier, submissions
             services, sessionManager: manager, sessionStartEvent, scopedModels: scope.scopedModels,
             ...initialSelection(manager, settingsManager, scope.scopedModels),
         });
+        created.session.subscribe((event) => {
+            if (event.type !== "message_update" && event.type !== "bash_execution_update") activity.touch();
+        });
+        const bash = created.session.executeBash.bind(created.session);
+        created.session.executeBash = (...args) => activity.track(() => bash(...args));
         const extensionErrors = services.resourceLoader.getExtensions().errors
             .slice(0, MAX_DIAGNOSTICS).map(({ path, error }) => ({ type: "error" as const, message: path + ": " + error }));
         const diagnostics = [...services.diagnostics, ...scope.diagnostics, ...extensionErrors].slice(0, MAX_DIAGNOSTICS);
@@ -105,7 +114,7 @@ function makeRuntime(pi: Pi, options: HostOptions, barrier: Barrier, submissions
 const REPLACEMENTS = ["switchSession", "newSession", "fork", "importFromJsonl"] as const;
 
 function guardedRuntime(runtime: AgentSessionRuntime, barrier: Barrier, report: HostOptions["report"],
-    submissions: Submissions) {
+    submissions: Submissions, activity: HostActivity) {
     let state: "ready" | "replacing" = "ready";
     const operations = new Map<PropertyKey, (...args: any[]) => unknown>();
     for (const name of REPLACEMENTS) {
@@ -115,7 +124,8 @@ function guardedRuntime(runtime: AgentSessionRuntime, barrier: Barrier, report: 
             state = "replacing";
             const previous = submissions.target;
             try {
-                return await submissions.replaceRuntime(() => barrier.replacing(() => replace(...args)));
+                return await activity.track(() =>
+                    submissions.replaceRuntime(() => barrier.replacing(() => replace(...args))));
             } finally {
                 state = "ready";
                 const target = submissions.target;
@@ -143,16 +153,24 @@ function openInitial(pi: Pi, barrier: Barrier, options: HostOptions) {
 
 export async function createHost(options: HostOptions) {
     const barrier = installWriteBarrier(options.sessionRoot, options);
-    const terminal = new VirtualTerminal();
-    const submissions = new Submissions(options.nonce, options.now, options.report);
+    const activity = new HostActivity(options.now);
+    const terminal = new VirtualTerminal(activity.touch);
+    const report: HostOptions["report"] = (event) => {
+        if (event.type !== "fault") activity.touch();
+        options.report(event);
+    };
+    const submissions = new Submissions(options.nonce, options.now, report);
     try {
         const pi: Pi = await import(options.piEntry);
         const manager = openInitial(pi, barrier, options);
-        const runtime = await pi.createAgentSessionRuntime(makeRuntime(pi, options, barrier, submissions, terminal), {
+        if (options.restore && (!options.stateDir || !options.sessionFile)) throw new Error("Restore requires state and session paths");
+        const checkpoint = options.restore ? restoreCheckpoint(options.stateDir!, manager) : undefined;
+        const runtime = await pi.createAgentSessionRuntime(makeRuntime(pi, { ...options, report }, barrier,
+            submissions, terminal, activity), {
             cwd: manager.getCwd(), agentDir: options.agentDir, sessionManager: manager,
         });
-        return await startInteractive(pi, guardedRuntime(runtime, barrier, options.report, submissions),
-            barrier, submissions, terminal, options.report);
+        const guarded = guardedRuntime(runtime, barrier, report, submissions, activity);
+        return await startInteractive(pi, guarded, barrier, submissions, terminal, activity, options, checkpoint);
     } catch (error) {
         barrier.close();
         throw error;
@@ -160,15 +178,17 @@ export async function createHost(options: HostOptions) {
 }
 
 async function startInteractive(pi: Pi, runtime: AgentSessionRuntime, barrier: Barrier, submissions: Submissions,
-    terminal: VirtualTerminal, report: HostOptions["report"]) {
+    terminal: VirtualTerminal, activity: HostActivity, options: HostOptions, checkpoint: ReturnType<typeof restoreCheckpoint>) {
     pi.initTheme(runtime.services.settingsManager.getTheme(), false);
     const mode = new pi.InteractiveMode(runtime, { terminal, tuiMode: initialTuiMode(pi.InteractiveMode.prototype),
         startupDiagnostics: runtime.takeUnreportedDiagnostics() });
     try {
-        const redraw = controlInteractiveMode(mode, () => terminal.detach("detach"), report);
+        const redraw = controlInteractiveMode(mode, () => terminal.detach("detach"), options.report);
         await mode.init();
-        void mode.run().catch((error) => report({ type: "fault", message: String(error) }));
-        return new HostedSession(runtime, mode, barrier, submissions, terminal, redraw);
+        const input = interactiveInput(mode, activity.track);
+        if (checkpoint) input.restore(checkpoint.draft);
+        void mode.run().catch((error) => options.report({ type: "fault", message: String(error) }));
+        return new HostedSession({ runtime, mode, barrier, submissions, terminal, activity, options, input, redraw, checkpoint });
     } catch (error) {
         mode.stop("clear");
         await runtime.dispose();
@@ -178,41 +198,84 @@ async function startInteractive(pi: Pi, runtime: AgentSessionRuntime, barrier: B
 
 type Command = Exclude<Request, { type: "hello" }>;
 
+type HostParts = {
+    runtime: AgentSessionRuntime;
+    mode: InstanceType<Pi["InteractiveMode"]>;
+    barrier: Barrier;
+    submissions: Submissions;
+    terminal: VirtualTerminal;
+    activity: HostActivity;
+    options: HostOptions;
+    input: ReturnType<typeof interactiveInput>;
+    redraw?: () => void;
+    checkpoint: ReturnType<typeof restoreCheckpoint>;
+};
+
 class HostedSession {
     private closePromise?: Promise<void>;
-    private readonly runtime: AgentSessionRuntime;
-    private readonly mode: InstanceType<Pi["InteractiveMode"]>;
-    private readonly barrier: Barrier;
-    private readonly submissions: Submissions;
-    readonly terminal: VirtualTerminal;
-    private readonly redraw?: () => void;
+    private observation?: { token: string; revision: number; leaf: string | null; draft: string };
+    private readonly parts: HostParts;
 
-    constructor(runtime: AgentSessionRuntime, mode: InstanceType<Pi["InteractiveMode"]>, barrier: Barrier,
-        submissions: Submissions, terminal: VirtualTerminal, redraw?: () => void) {
-        this.runtime = runtime;
-        this.mode = mode;
-        this.barrier = barrier;
-        this.submissions = submissions;
-        this.terminal = terminal;
-        this.redraw = redraw;
+    constructor(parts: HostParts) { this.parts = parts; }
+
+    get terminal() { return this.parts.terminal; }
+    get target() { return this.parts.submissions.target!; }
+    get busy() { return this.parts.submissions.busy; }
+
+    consumeCheckpoint() {
+        this.parts.checkpoint?.consume();
+        this.parts.checkpoint = undefined;
     }
 
-    get target() { return this.submissions.target!; }
-    get busy() { return this.submissions.busy; }
+    private idleCheck(): IdleStatus {
+        const { runtime, input, activity, options } = this.parts;
+        const state = sessionActivity(runtime.session);
+        state.pendingInput ||= input.pending() || (this.busy && !state.running && !state.shell);
+        state.running ||= activity.pending;
+        state.question ||= input.question();
+        const attached = this.terminal.attached;
+        const idle = !(attached || state.running || state.pendingInput || state.question || state.shell);
+        if (!idle) {
+            this.observation = undefined;
+            return { ...state, attached, idle, lastUsed: activity.lastUsed };
+        }
+        const leaf = runtime.session.sessionManager.getLeafId();
+        const draft = input.draft();
+        const prior = this.observation;
+        if (prior && (prior.leaf !== leaf || prior.draft !== draft)) activity.touch();
+        if (prior?.revision !== activity.revision) {
+            this.observation = { token: options.nonce(), revision: activity.revision, leaf, draft };
+        }
+        return { ...state, attached, idle, lastUsed: activity.lastUsed, token: this.observation!.token };
+    }
+
+    private saveAndStop(token: string) {
+        if (this.idleCheck().token !== token) return { status: "in_use" };
+        const { options, runtime } = this.parts;
+        if (!options.stateDir) throw new Error("Host state directory is required");
+        saveCheckpoint(options.stateDir, this.target.path, runtime.session.sessionManager,
+            this.observation!.draft, options.nonce());
+        this.close();
+        return { status: "stopping" };
+    }
 
     async command(request: Command, client: TerminalClient): Promise<unknown> {
         if (this.closePromise) throw new Error("Host is closing");
+        const { runtime, submissions, activity, redraw } = this.parts;
+        if (request.type === "idle_check") return this.idleCheck();
+        if (request.type === "save_and_stop") return this.saveAndStop(request.token);
+        if (request.type !== "fork_point") activity.touch();
         switch (request.type) {
-            case "deliver": return { status: this.submissions.deliver(request) };
-            case "cancel": return this.submissions.cancel(request.target, request.selector);
-            case "set_model": return this.setModel(request);
+            case "deliver": return { status: submissions.deliver(request) };
+            case "cancel": return activity.track(() => submissions.cancel(request.target, request.selector));
+            case "set_model": return activity.track(() => this.setModel(request));
             case "set_thinking": return this.setThinking(request);
             case "fork_point":
                 this.checkTarget(request.target);
-                return { entryId: latestForkPoint(this.runtime.session.sessionManager), target: this.target };
+                return { entryId: latestForkPoint(runtime.session.sessionManager), target: this.target };
             case "attach":
                 this.terminal.attach(client, request.columns, request.rows);
-                if (this.redraw) this.redraw();
+                if (redraw) redraw();
                 else if (this.terminal.isAttached(client)) this.terminal.resize(client, request.columns, request.rows);
                 return {};
             case "detach":
@@ -230,8 +293,9 @@ class HostedSession {
 
     private async setModel(q: Extract<Command, { type: "set_model" }>) {
         this.checkTarget(q.target);
-        const session = this.runtime.session;
-        const model = this.runtime.services.modelRuntime.getModel(q.provider, q.model);
+        const { runtime } = this.parts;
+        const session = runtime.session;
+        const model = runtime.services.modelRuntime.getModel(q.provider, q.model);
         if (!model) throw new Error("Unknown model: " + q.provider + "/" + q.model);
         await session.setModel(model);
         this.checkTarget(q.target);
@@ -240,7 +304,7 @@ class HostedSession {
 
     private setThinking(q: Extract<Command, { type: "set_thinking" }>) {
         this.checkTarget(q.target);
-        const session = this.runtime.session;
+        const session = this.parts.runtime.session;
         if (!session.getAvailableThinkingLevels().includes(q.level)) throw new Error("Unsupported thinking level");
         session.setThinkingLevel(q.level);
         return { thinking: session.thinkingLevel };
@@ -252,15 +316,16 @@ class HostedSession {
     }
 
     private async dispose() {
-        this.submissions.close();
+        const { runtime, mode, barrier, submissions } = this.parts;
+        submissions.close();
         this.terminal.detach("detach");
         try {
-            this.mode.stop("clear");
+            mode.stop("clear");
         } finally {
             try {
-                await this.runtime.dispose();
+                await runtime.dispose();
             } finally {
-                this.barrier.close();
+                barrier.close();
             }
         }
     }

@@ -50,6 +50,22 @@ test("Pi 1.8 adapter members have compatible signatures", async (t) => {
             assert.ok(settled instanceof Promise, "_emitAgentSettled must return a promise");
             assert.equal(await settled, undefined);
         });
+        await t.test("reclaim can inspect pending input and restore an unpublished leaf", (t) => {
+            const mode = new pi.InteractiveMode(r, { terminal: new VirtualTerminal(), tuiMode: "fullscreen" });
+            t.after(() => mode.stop("clear"));
+            const editor = Reflect.get(mode, "editor");
+            method(editor, "setText", 1).call(editor, "probe draft");
+            assert.equal(method(editor, "getText", 0).call(editor), "probe draft");
+            assert.ok(Array.isArray(Reflect.get(mode, "pendingUserInputs")));
+            assert.ok(Array.isArray(Reflect.get(r.session, "_pendingCustomMessages")));
+            assert.ok(Reflect.has(r.session.extensionRunner, "activeUIPrompt"));
+            const manager = pi.SessionManager.inMemory(cwd);
+            const load = Reflect.get(manager, "_loadEntries");
+            assert.equal(typeof load, "function");
+            const header = { ...manager.getHeader(), id: "probe-session" };
+            load.call(manager, [header]);
+            assert.equal(manager.getSessionId(), header.id);
+        });
     } finally {
         await r.dispose();
     }
