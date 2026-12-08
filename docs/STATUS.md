@@ -1,5 +1,10 @@
 # pih 状态（每小时更新，最新在上）
 
+## 2026-12-09 01:36
+- CI 第 3 轮：Windows、Ubuntu 原生检查通过；6 平台交叉编译通过；macOS 失败（安装测试的 /private/var 路径别名；engine 包在 macOS Intel runner 上 10 分钟超时）。
+- ASR 资产：linux-x64/arm64、macos-x64/arm64、windows-arm64 构建成功；windows-x64 在 LLVM 22 下有一个 ggml 编译诊断变成错误。
+- 进行中：P3 修复以上问题。
+
 ## 2026-12-09 00:45
 - CI 第 2 轮：Windows 原生检查通过；6 平台交叉编译通过；Linux 离线集成失败于 egress 测试对 file: URL 的处理；Ubuntu 有一个代理栈测试偶发；macOS job 被取消（原因待查）。
 - ASR 资产构建：linux-x64/arm64、macos-x64、windows-arm64、media 通过；windows-x64 因 MSVC STL 与 clang 版本不匹配失败；macos-arm64 被取消。
