@@ -83,6 +83,7 @@ func (e *Engine) ensureInbox() error {
 	e.inboxID = id
 	if cs := e.convs[id]; cs != nil {
 		cs.nextRead = e.now().Add(e.t.SafetyRead) // covered by the activity scan
+		e.indexReadLocked(cs)
 	}
 	e.mu.Unlock()
 	return nil
@@ -208,6 +209,7 @@ func (e *Engine) createChat(ctx context.Context, id int64) bool {
 		e.mu.Lock()
 		cs.failures++
 		cs.nextRead = next
+		e.indexReadLocked(cs)
 		e.mu.Unlock()
 		e.logf("create chat for %s: %v", label, err)
 		return false
@@ -291,6 +293,7 @@ func (e *Engine) createChat(ctx context.Context, id int64) bool {
 		cs.nextRead = e.now().Add(e.t.SafetyRead)
 	}
 	cs.lastActivity = e.now()
+	e.indexReadLocked(cs)
 	e.mu.Unlock()
 	if inbox {
 		wake(e.registryWake) // the card can be published now

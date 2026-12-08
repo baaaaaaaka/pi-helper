@@ -14,6 +14,7 @@ import (
 
 	"github.com/baaaaaaaka/pi-helper/e2e/fakegraph"
 	"github.com/baaaaaaaka/pi-helper/internal/core/store"
+	"github.com/baaaaaaaka/pi-helper/internal/testseam"
 )
 
 const (
@@ -103,19 +104,26 @@ func readGraphInputs(t *testing.T, root string, count int, use func(graphInput))
 func TestGraphDrain(t *testing.T) {
 	longTest(t)
 	if os.Getenv("PIH_PERF_GRAPH_DRAIN") == "" {
-		t.Skip("set PIH_PERF_GRAPH_DRAIN=smoke or full")
+		t.Skip("set PIH_PERF_GRAPH_DRAIN=smoke, full or scaled")
 	}
 	root := generate(t, buildBench(t), "L-GRAPH")
 	plan := loadGraphPlan(t, root)
-	count, budget := graphInputs, time.Duration(plan.DrainBudgetMillis)*time.Millisecond
+	count, budget, scale := graphInputs, time.Duration(plan.DrainBudgetMillis)*time.Millisecond, 1
 	switch os.Getenv("PIH_PERF_GRAPH_DRAIN") {
 	case "smoke":
 		count, budget = 5, 30*time.Second
 	case "full":
+	case "scaled":
+		seam, err := testseam.Load(os.LookupEnv)
+		check(t, err)
+		if seam == nil || seam.FastInterval() != 100*time.Millisecond {
+			t.Fatal("scaled drain requires PIH_TEST_ONLY_SEAM with timing=fast:100ms")
+		}
+		scale = int(time.Second / seam.FastInterval())
 	default:
-		t.Fatal("PIH_PERF_GRAPH_DRAIN must be smoke or full")
+		t.Fatal("PIH_PERF_GRAPH_DRAIN must be smoke, full or scaled")
 	}
-	limiter := newGraphLimiter(plan)
+	limiter := newGraphLimiter(plan, scale)
 	graph, adapter, st := deliveryFixture(t, "drain", limiter)
 	convs := make(map[string]int64)
 	expected := 0
@@ -128,7 +136,7 @@ func TestGraphDrain(t *testing.T) {
 	if count == graphInputs && expected != plan.WriteRequests {
 		t.Fatalf("queued %d writes, want %d", expected, plan.WriteRequests)
 	}
-	elapsed := drainGraph(t, st, adapter, limiter, expected, budget)
+	elapsed := drainGraph(t, st, adapter, limiter, expected, budget/time.Duration(scale))
 	wantAttempts := expected
 	if count == graphInputs {
 		wantAttempts = plan.WriteAttempts
@@ -141,7 +149,8 @@ func TestGraphDrain(t *testing.T) {
 		t.Errorf("fake Graph recorded %d successful POSTs, want %d", len(posts), expected)
 	}
 	if count == graphInputs {
-		t.Logf("B-THR-1 engine drain: %d writes in %s, maximum %s", expected, elapsed, budget)
+		t.Logf("B-THR-1 engine drain: %d writes, %d attempts, wall %s, scale %dx, production equivalent %s, maximum %s",
+			expected, wantAttempts, elapsed, scale, elapsed*time.Duration(scale), budget)
 	} else {
 		t.Logf("L-GRAPH smoke: %d writes in %s; full budget unmeasured", expected, elapsed)
 	}

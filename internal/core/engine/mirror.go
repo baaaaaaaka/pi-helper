@@ -333,26 +333,33 @@ func (e *Engine) mirrorLoop(ctx context.Context) {
 	defer stat.Stop()
 	disc := time.NewTicker(e.t.Discovery)
 	defer disc.Stop()
+	var started time.Time
 	for {
+		e.tickEnd("mirror", started)
 		select {
 		case <-ctx.Done():
 			return
 		case <-stat.C:
+			started = e.tickStart()
 			// One start-up batch per stat tick, and none at start: the
 			// listing above is the start's cost, and a wake or the
 			// discovery tick in the same second adds no second batch
 			// (W1b).
 			e.discoverFirst(ctx)
 		case <-e.mirrorWake:
+			started = e.tickStart()
 			if !e.now().Before(discoverAfter) {
 				e.discover(ctx)
 				discoverAfter = e.now().Add(e.t.MirrorStat)
 			}
 		case result := <-e.mirror.rebindResults:
+			started = e.tickStart()
 			e.applyMirrorRebind(result)
 		case <-e.historyWake:
+			started = e.tickStart()
 			e.mirrorHistory() // a resume history check was decided
 		case <-disc.C:
+			started = e.tickStart()
 			e.discover(ctx)
 			e.discoverOld(ctx)
 		}

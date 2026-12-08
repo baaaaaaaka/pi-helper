@@ -43,6 +43,7 @@ func (e *Engine) runnerLoop(ctx context.Context) {
 		case <-timer.C:
 			all = true
 		}
+		started := e.tickStart()
 		for _, id := range e.takeDirty(all) {
 			if ctx.Err() != nil {
 				return
@@ -63,6 +64,7 @@ func (e *Engine) runnerLoop(ctx context.Context) {
 				<-sem
 			}
 		}
+		e.tickEnd("runner", started)
 		if next := e.nextCapWake(); !next.IsZero() {
 			d := time.Until(next)
 			if d < e.t.Tick {
@@ -420,6 +422,7 @@ func (e *Engine) tryStart(ctx context.Context, id int64, sem chan struct{}) bool
 	rs := &runState{turnID: tr.ID, clientKey: tr.TurnKey, done: make(chan struct{}), request: request}
 	e.mu.Lock()
 	cs.running = rs
+	e.indexReadLocked(cs)
 	if batch > cs.batchThrough {
 		cs.batchThrough = batch
 	}
@@ -727,6 +730,7 @@ func (e *Engine) clearRun(id int64, rs *runState) {
 	e.mu.Lock()
 	if cs := e.convs[id]; cs != nil && cs.running == rs {
 		cs.running = nil
+		e.indexReadLocked(cs)
 		if cs.steerCheck != nil {
 			wake(cs.steerCheck)
 		}
@@ -1299,6 +1303,7 @@ func (e *Engine) reconcileTurn(ctx context.Context, cs *convState, tr store.Turn
 	rs := &runState{turnID: tr.ID, clientKey: tr.TurnKey, done: make(chan struct{})}
 	e.mu.Lock()
 	cs.running = rs
+	e.indexReadLocked(cs)
 	e.mu.Unlock()
 	defer func() {
 		e.mu.Lock()

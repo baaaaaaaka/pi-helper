@@ -1,11 +1,13 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -96,12 +98,21 @@ const recoveryFairWaitMS = 2 * 60 * 1000
 func (t *Tx) nextSendable(now int64, recoveryTurn bool) ([]Outbox, error) {
 	// Keep the indexed FIFO lookup on the normal path. Only a recovery head
 	// needs the bounded active-row ordering; ordinary polling never sorts.
+	// Each recursive step seeks past the previous conversation's backlog
+	// in outbox_active. It stops after the last active conversation.
 	rows, err := collect(scanOutbox)(t.rows(`SELECT `+outboxCols+` FROM outbox
 WHERE id IN (SELECT (SELECT p.id FROM outbox p WHERE p.conv_id = h.conv_id AND p.state IN ('queued','sending') AND p.hold_turn IS NULL
                      ORDER BY p.seq LIMIT 1)
-             FROM (SELECT DISTINCT conv_id FROM outbox WHERE state IN ('queued','sending')) h)
-  AND state='queued' AND (next_attempt_at IS NULL OR next_attempt_at<=? OR (kind='mirror' AND progress_group GLOB 'recovery:*') OR note=?)
-ORDER BY conv_id`, now, sendRetryBackoff))
+             FROM (
+               WITH RECURSIVE active(conv_id) AS (
+                 SELECT MIN(conv_id) FROM outbox WHERE state IN ('queued','sending')
+                 UNION ALL
+                 SELECT (SELECT MIN(conv_id) FROM outbox WHERE conv_id>active.conv_id AND state IN ('queued','sending'))
+                 FROM active WHERE conv_id IS NOT NULL
+               )
+               SELECT conv_id FROM active WHERE conv_id IS NOT NULL
+             ) h)
+  AND state='queued' AND (next_attempt_at IS NULL OR next_attempt_at<=? OR (kind='mirror' AND progress_group GLOB 'recovery:*') OR note=?)`, now, sendRetryBackoff))
 	if err != nil {
 		return nil, err
 	}
@@ -113,40 +124,41 @@ ORDER BY conv_id`, now, sendRetryBackoff))
 				return nil, err
 			}
 		}
-		if row.State != OutQueued {
-			continue
+		row, ok, err := t.readySendHead(row, now)
+		if err != nil {
+			return nil, err
 		}
-		if row.Note == sendRetryBackoff {
-			// A reminder may still own the send slot when this retry becomes due.
-			var sending bool
-			err := t.row(`SELECT EXISTS(SELECT 1 FROM outbox WHERE conv_id=?
+		if ok {
+			ready = append(ready, row)
+		}
+	}
+	// SQLite sorts the entire result, including each message body. Order
+	// the decoded rows instead so the query does not copy those bodies.
+	slices.SortFunc(ready, func(a, b Outbox) int { return cmp.Compare(a.ConvID, b.ConvID) })
+	return ready, nil
+}
+
+func (t *Tx) readySendHead(row Outbox, now int64) (Outbox, bool, error) {
+	if row.State != OutQueued {
+		return Outbox{}, false, nil
+	}
+	if row.Note != sendRetryBackoff {
+		return row, row.NextAttemptAt <= now, nil
+	}
+	// A reminder may still own the send slot when this retry becomes due.
+	var sending bool
+	err := t.row(`SELECT EXISTS(SELECT 1 FROM outbox WHERE conv_id=?
 AND state IN ('queued','sending','unknown') AND state='sending')`, row.ConvID).Scan(&sending)
-			if err != nil {
-				return nil, err
-			}
-			if sending {
-				continue
-			}
-		}
-		if row.NextAttemptAt > now {
-			if row.Note != sendRetryBackoff {
-				continue
-			}
-			var ok bool
-			row, ok, err = one(t.row(`SELECT `+outboxCols+` FROM outbox
+	if err != nil || sending {
+		return Outbox{}, false, err
+	}
+	if row.NextAttemptAt <= now {
+		return row, true, nil
+	}
+	return one(t.row(`SELECT `+outboxCols+` FROM outbox
 WHERE conv_id=? AND state='queued' AND kind='notice' AND hold_turn IS NULL
   AND delivery_key GLOB `+deliveryWaitNoticeKey+`
   AND (next_attempt_at IS NULL OR next_attempt_at<=?) ORDER BY seq LIMIT 1`, row.ConvID, now), scanOutbox)
-			if err != nil {
-				return nil, err
-			}
-			if !ok {
-				continue
-			}
-		}
-		ready = append(ready, row)
-	}
-	return ready, nil
 }
 
 // Outbox reads one outbox row.
