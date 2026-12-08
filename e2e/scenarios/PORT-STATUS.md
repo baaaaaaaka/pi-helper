@@ -17,7 +17,7 @@ strict 清点为 **154/154** 个适用冻结场景和 **74/74** 个 UX 条目。
 
 用 README 的容器方式运行，挂载本地 Go 1.26.3、Node 22.21.1、Pi 1.8.0。首次全包命令遇到 Go 默认 10 分钟超时，其余场景分两批用 `-timeout=30m` 补跑。收紧断言的场景单独复跑。下表使用每个场景最近一次完整结果。缺少前置事件的场景可能还有断言尚未执行。
 
-适用冻结场景共 **154** 个场景中 **32 通过，122 失败**。pih 补充场景共 **13** 个场景中 **6 通过，7 失败**。合计 **167** 个场景中 **38 通过，129 失败**。冻结失败中 76 项归为生产缺陷，46 项涉及已批准差异。
+适用冻结场景共 **154** 个场景中 **32 通过，122 失败**。pih 补充场景共 **13** 个场景中 **6 通过，7 失败**。合计 **167** 个场景中 **38 通过，129 失败**。该次运行将冻结失败的 76 项初列为生产缺陷，其余 46 项交由 G5 核对。
 
 通过的冻结场景为 `CMD-CLOSE`、`CMD-CONTROL-FORMS`、`CTL-QA-RESTART`、`DASH-FLOW`、`DUP`、`IDLE`、`IMPORT-AGAIN`、`IMPORT-CRASH`、`KILL-SWITCH`、`NEW-CRASH`、`NOTIFY-BURST`、`NOTIFY-NOWH`、`NOTIFY-WH`、`NOTIFY-WH500`、`NOTIFY-WHDOWN`、`PARK-CTL`、`PARK-POLICY`、`R-1-2-3`、`R-11`、`R-12`、`R-36`、`R-43`、`R-5`、`R-5a-crash`、`R-6`、`RESTART`、`TAKEOVER-KILLED`、`TAKEOVER-SAME-HOST`、`TAKEOVER-SIMULTANEOUS`、`THROTTLE-CRASH`、`WAKE-SYNTAX`、`WORKFLOW-LIVE`。
 
@@ -26,6 +26,8 @@ strict 清点为 **154/154** 个适用冻结场景和 **74/74** 个 UX 条目。
 ### 生产缺陷
 
 下表记录合并树的行为和定位。涉及事件次序的条目保留了复现疑问。
+G5 新增行也记录夹具和比较器残差，现象栏注明可定位的来源。
+新增行的定位以 cxp 冻结文件为准。仅新增的输出以最接近的冻结行作锚点。
 
 | 场景 | 定位 | 现象 |
 |---|---|---|
@@ -111,56 +113,42 @@ strict 清点为 **154/154** 个适用冻结场景和 **74/74** 个 UX 条目。
 | `VOICE` | internal/core/engine/annotations.go `labelVoice`、internal/core/engine/runner.go `voiceFailure` | 语音消息未进入预期模型调用，部分场景有原始回执但缺少转录文本和语音问答。 |
 | `WEBHOOK-CTL` | internal/core/engine/webhook.go `cmdWebhook` | 命令被拒为 Workflow webhooks are not available，未返回 setup 与 test 指令。 |
 | `WORK-RECREATE` | internal/cli/teams.go `newTeamsCmd` | 子命令保留为 M24 占位；确认、目标或历史参数无法进入冻结的 CLI 流程。 |
+| `BREAKER` | `lifecycle/testdata/BREAKER.golden` 第 1, 34, 36–41, 43, 63, 70, 73–76, 87, 91, 106, 112, 119, 146, 166, 173, 176, 184, 187, 195, 198, 205, 208, 212, 218 行。 | 回显、暂停期间输入、排队文案与完成通知的呈现和排序仍有差分。见 breaker_test.go 的 TestSelfEchoBreaker 及 ../harness/golden.go 的 renderChat。 |
+| `BREAKER-BACKLOG` | `entry/testdata/BREAKER-BACKLOG.golden` 第 1, 4–5, 8, 10–38, 40, 48, 50–75, 77, 81, 84–85, 87, 92, 95–96, 98, 103, 106–107, 109, 114, 117–118, 120, 124, 127, 130–131, 133, 135, 139, 141, 145, 147, 151, 153, 157, 159, 163, 165, 169, 172, 174, 178, 181, 183–196, 198, 202, 205–206, 208, 213, 216–217, 219, 224, 227–228, 230, 235, 238–239, 241, 245, 248, 251–252, 254, 256, 260, 262, 266, 268, 272, 274, 278, 281–282, 284 行。 | 迁移夹具换成原生工作聊天，历史预置消息、收据、队列请求和完成通知的内容、目标与顺序不同。见 breaker_test.go 的 TestBreakerIgnoresBacklogAfterGap 及 ../harness/golden.go 的 renderChat。 |
+| `CANCEL-CMDS` | `turns/testdata/CANCEL-CMDS.golden` 第 179–180, 182, 188, 197, 203, 207 行。 | goal 专属确认消失后，后续消息标题和收据链接的归一化编号相对冻结记录偏移。见 ../harness/golden.go 的 renderMessage，核对收据是否仍链接原请求。 |
+| `CAP-RETRY` | `turns/testdata/CAP-RETRY.golden` 第 60 行。 | 容量提示被替换为断线重连提示并附原始 529 响应。H3/H4 保留用户可见提示格式。见 ../../internal/core/engine/runner.go 的 progressRecord。 |
+| `CATCHUP-LIVE` | `entry/testdata/CATCHUP-LIVE.golden` 第 1, 4–5, 7–8, 10–11, 13–14, 16–17, 19–20, 22–23, 25–26, 28, 31, 34, 37, 40, 43, 46, 49, 52, 55, 58, 61, 64, 67, 70, 73, 76, 79, 82, 85, 88, 91, 94, 97, 100, 103, 106, 109, 112, 115, 118, 121, 124, 127, 130, 133, 136, 139, 142, 145, 148, 151, 154, 157, 160, 163, 166, 169, 172, 175, 178, 181, 184, 187, 190, 193, 196, 199, 202, 205, 208, 211, 214, 217, 220, 223, 226, 229, 232, 235, 238, 241, 244, 247, 250, 253, 256, 259, 262, 265, 268, 271, 274, 277, 280, 283, 286, 289, 292, 295, 298, 301, 304, 307, 310, 313, 316, 319, 322, 325, 328, 331, 334, 337, 340, 343, 346, 349, 352, 355, 358, 361, 364, 367, 370, 373, 376, 379, 382, 385, 388, 391, 394, 397, 400, 403, 406, 409, 412, 415, 418, 421, 424, 427, 430, 433, 436, 439, 442, 445, 448, 451, 454, 457, 460, 463, 466, 469, 472, 475, 478, 481, 484, 487, 490, 493, 496, 499, 502, 505, 508, 511, 514, 517, 520, 523, 526, 529, 532, 535, 538, 541, 544, 547, 550, 553, 556, 559, 562, 565, 568, 571, 574, 577, 580, 583, 586, 589, 592, 595, 598, 601, 604, 607, 610, 613, 616, 619, 622, 625, 628, 631, 634, 637, 640, 643, 646, 649, 652, 655, 658, 661, 664, 667, 670, 673, 676, 679, 682, 685, 688, 691, 694, 697, 700, 703, 706, 709, 712, 715, 718, 721, 724, 727, 730, 733, 736, 739, 742, 745, 748, 751, 754, 757, 760, 763, 766, 769, 772, 775, 778, 781, 784, 787, 790, 793, 796, 799, 802, 805, 808, 811, 814, 817, 820, 823, 826, 829, 832, 835, 838, 841, 844, 847, 850, 853, 856, 859, 862, 865, 868, 871, 874, 877, 880, 883, 886, 889, 892, 895, 898, 901, 904, 906–912, 914, 917, 920, 923, 926, 928–935, 937, 939, 950–995, 998–1015, 1017, 1019–1483, 1485–1499, 1501–1515, 1517–1531, 1533 行。 | 旧启动夹具的空聊天、原生追平条目、聊天链接、已处理提示、在线请求与汇总相对顺序仍有差分。见 catchup_recovery_test.go 的 TestCatchUpOwnerStaysLive、../../internal/core/engine/announce.go 的 announcePass 及 ../harness/golden.go 的 renderChats。 |
+| `CMD-EFFORT` | `commands/testdata/CMD-EFFORT.golden` 第 311 行。 | Pi 的额外切换及 thinking 拒绝用例是追加夹具，包含完整的新交互，冻结侧没有对应消息。见 effort_cmd_test.go 的 TestEffortCommands。 |
+| `CMD-GOAL` | `commands/testdata/CMD-GOAL.golden` 第 32–63, 65, 94–98, 101, 103–107, 110, 113, 120, 123, 130–135, 140–147, 150–157, 162–175, 177–192, 194–205, 210–220, 223–236, 238–247, 250–257, 262–272, 277–284, 287–288, 293, 299–316, 324–334, 339–359, 362–375, 377–378 行。 | 现有 R9 已登记直接 goal 回复。移植夹具另省略了普通提示、答复、取消与模型切换，也减少了 goal 命令调用次数。见 goal_cmds_test.go 的 TestGoalCommands。 |
+| `CMD-HELP` | `commands/testdata/CMD-HELP.golden` 第 139, 162 行。 | 两条 stats 帮助缩为通用 token 用量，连仍支持的按模型分组和缓存/上下文描述也一起移除。见 ../../internal/core/catalog/messages/documents.jsonl 的 help.work、help.work-advanced。 |
+| `CMD-MODEL-CTL` | `commands/testdata/CMD-MODEL-CTL.golden` 第 1 行。 | 场景标题被改写。见 model_cmds_test.go 的 TestControlModelCommands。 |
+| `CMD-WORK-FORMS` | `commands/testdata/CMD-WORK-FORMS.golden` 第 56, 65, 74, 83, 92, 101, 136, 243, 271, 292 行。 | 状态行同时移除 Goal status 和 Native turn。stats 帮助省略按模型分组，拒绝上传文案的出站根目录也改变。见 ../../internal/core/engine/commands.go 的 workStatus、../../internal/core/catalog/messages/documents.jsonl 的 help.work、../../internal/core/engine/outbound.go。 |
+| `CODEX-LOST` | `turns/testdata/CODEX-LOST.golden` 第 1, 11, 14, 23, 26, 34, 36–37, 41, 44–45, 47, 49, 52–53, 55, 58, 63, 70–71, 78, 85, 92, 99, 102, 107, 112, 119–120, 127, 134, 143, 150, 153 行。 | 已经完成的请求多出 Delivery unconfirmed。聊天、请求和通知链接还有原生检查点夹具差分。见 ../../internal/core/engine/sender.go 的 reportUnknown 和 native_turns_test.go 的 TestPiLostCompletionAndCrash。 |
+| `CODEX-MANAGED` | `lifecycle/testdata/CODEX-MANAGED.golden` 第 68, 84 行。 | 两处 Answered by the managed Pi 来自 fake model 的回答正文。见 managed_pi_test.go 的 TestTeamsRunsManagedPi。 |
+| `CTL-QA` | `commands/testdata/CTL-QA.golden` 第 11, 20, 23, 30, 39, 42, 58, 67, 78 行。 | 预置提问先后改变，三个请求及引用的 token 序号随之变化。见 control_qa_test.go 的 TestControlQuestion。 |
+| `DELETED-CLI` | `commands/testdata/DELETED-CLI.golden` 第 1 行。 | 场景标题里的 CLI 名称来自测试说明。见 removed_commands_test.go 的 TestRemovedCLICommands。 |
+| `DELETED-CMDS` | `commands/testdata/DELETED-CMDS.golden` 第 113, 141 行。 | 两处 stats 帮助同时省略仍支持的按模型分组。见 ../../internal/core/catalog/messages/documents.jsonl 的 help.work。 |
+| `DUP-EDGE` | `chats/testdata/DUP-EDGE.golden` 第 1, 11, 14, 23, 26, 36–37, 44–45, 52, 59–60, 67–68, 75–76, 81, 86, 93–94, 101, 108, 111, 117, 124, 127, 134, 137, 143, 150, 153, 157, 164, 167, 173, 182, 186, 192, 198, 201, 205, 210, 215, 222–223, 230, 237, 240 行。 | 目录、重复输入、图片字节和模型应答夹具变化。错误状态从裸诊断变为带 provider 400 包装的诊断。见 duplicate_edges_test.go 的 TestDuplicateGuardEdges 与 ../../internal/core/engine/runner.go 的 failureRetry。 |
+| `EDIT-FREEZE` | `edits/testdata/EDIT-FREEZE.golden` 第 91, 126 行。 | 暂停链接的 #pih-freeze 保留了原始时间戳，既有归一化只识别 #cxp-freeze。见 ../harness/normalize.go 的 genericRules 及 ../../internal/core/engine/annotations.go 的 freeze。 |
+| `EDIT-LABEL` | `edits/testdata/EDIT-LABEL.golden` 第 111 行。 | 状态行同时移除 Goal status 和 Native turn。见 ../../internal/core/engine/commands.go 的 workStatus。 |
+| `EDIT-TITLE` | `edits/testdata/EDIT-TITLE.golden` 第 1 行。 | 场景标题被改写。见 edit_title_test.go 的 TestWorkChatTitle。 |
+| `ENTRY-FRESH` | `entry/testdata/ENTRY-FRESH.golden` 第 1 行。 | 场景标题改写为生产 daemon 描述。见 entry_fresh_test.go 的 TestEntryFreshInstall。 |
+| `ENTRY-RESUMECHECK` | `entry/testdata/ENTRY-RESUMECHECK.golden` 第 1, 4, 10, 12, 17–18, 20–22, 27–29, 31–33, 36, 38, 40, 43, 47–64, 75–77 行。 | 历史种子正文、完成附行和分片内容改变，重启中断提示缺失，并引入了额外的原生建聊天交互。见 entry_recovery_test.go 的 TestEntryResumeCheckedAgainstHistory、seedResumePosts。 |
+| `F-RND-9` | `chats/testdata/F-RND-9.golden` 第 111, 266, 287 行。 | 三条 fake model 答案的 token 指向了不同请求。见 quoted_messages_test.go 的 TestQuotedMessages，复核请求与回答绑定。 |
+| `FORMULA` | `turns/testdata/FORMULA.golden` 第 1, 25, 32–33, 40–41, 46, 66, 73, 76, 84, 91, 94, 96, 101, 104, 111, 114 行。 | 冷启动多一轮，导致通知、请求 token 和图片所在回合移动。见 formula_test.go 的 TestFormulaRenderedAsCodeAndImage。 |
+| `GOAL-ARTIFACTS` | `commands/testdata/GOAL-ARTIFACTS.golden` 第 19, 21–28, 36–56, 58, 62–69, 78–115, 132–136, 139, 141–145, 167, 169, 172–173, 175–181, 186–187 行。 | 现有 R9 已登记 goal 专属产物。移植夹具还省略普通首答、fork、独立的排程回合及该回合上传。见 goal_cmds_test.go 的 TestGoalArtifactsUnavailable。 |
+| `GROUP-CMDS` | `chats/testdata/GROUP-CMDS.golden` 第 84, 89 行。 | 两条状态行同时移除 Goal status 和 Native turn。见 ../../internal/core/engine/commands.go 的 workStatus。 |
+| `INT-NOTICE` | `crash/testdata/INT-NOTICE.golden` 第 45–49, 51, 71, 78, 100, 120, 127, 149, 169, 176, 179 行。 | 完成通知由排序摘要变为完整消息，空闲任务与两个中断任务的 token 顺序改变。见 interrupt_notice_test.go 的 TestInterruptionNoticeText 及 ../harness/golden.go 的 renderChat。 |
+| `MODEL-SHOWN` | `commands/testdata/MODEL-SHOWN.golden` 第 106 行。 | 状态显示 high，但该轮实测以 low 发送。见 model_shown_test.go 的 TestModelShownIsTheModelRun 与 ../../internal/core/engine/modelcmds.go 的 modelStatusText。 |
+| `PARK` | `lifecycle/testdata/PARK.golden` 第 1, 21, 27, 33, 39, 45, 51, 56–64, 66, 86, 93, 96, 102–111, 115, 118–119, 122, 124, 129, 149, 156, 159, 165–174, 178, 181–182, 184–185, 187, 191, 193, 197, 199, 203, 206–207, 209, 214, 234, 241, 244, 250, 253 行。 | 控制聊天 park 与冻结侧工作聊天 park 使用不同入口，夹具标题和请求有改写，park 回复与完成通知呈现也改变。见 breaker_test.go 的 TestParkedChat_NoPollingAndWake 和 ../../internal/core/engine/commands.go 的 cmdPark、cmdParkLabel。 |
+| `R-20-33` | `turns/testdata/R-20-33.golden` 第 74–75, 77, 83, 87 行。 | goal 专属确认消失后，后续消息标题和收据链接的归一化编号相对冻结记录偏移。见 ../harness/golden.go 的 renderMessage，核对收据是否仍链接原请求。 |
+| `R-5b` | `faults/testdata/R-5b.golden` 第 124 行。 | 同一行保留 Delivery 状态，但同时移除 Goal status 和 Native turn。见 ../../internal/core/engine/commands.go 的 workStatus。 |
+| `SEND-FILE` | `chats/testdata/SEND-FILE.golden` 第 49, 60, 69, 72, 75, 78, 87, 90 行。 | 出站根目录增加账户键，附件与 Drive 路径格式改变，上传目录随机后缀未归一化。见 ../../internal/channel/teams/files.go 的 uploadTarget、../harness/normalize.go 的 genericRules 和 send_file_test.go 的 TestSendFileCommand。 |
+| `SILENCE` | `turns/testdata/SILENCE.golden` 第 93–94, 96, 102, 106 行。 | goal 专属确认消失后，后续消息标题和收据链接的归一化编号相对冻结记录偏移。见 ../harness/golden.go 的 renderMessage，核对收据是否仍链接原请求。 |
+| `TAKEOVER-BATCH` | `sharedhome/testdata/TAKEOVER-BATCH.golden` 第 1, 36, 77, 84 行。 | 场景标题和故障后请求文案被改写。见 lease_recovery_test.go 的 TestBatchHostDefersToInteractive。 |
+| `TAKEOVER-CRASH-MID` | `sharedhome/testdata/TAKEOVER-CRASH-MID.golden` 第 1, 11, 14, 24, 36, 46, 53–54, 77, 84 行。 | 场景标题、工作目录及接管后请求文案被改写。见 lease_recovery_test.go 的 TestCrashMidTakeover。 |
+| `TAKEOVER-THAW-EARLY` | `sharedhome/testdata/TAKEOVER-THAW-EARLY.golden` 第 1, 33, 74, 81 行。 | 场景标题与挂起期间请求文案被改写。见 lease_recovery_test.go 的 TestOwnerThawedBeforeStaleKeepsTheState。 |
 
-### 未登记的已批准差异
+### G5 核对结果
 
-这些场景的可见差分涉及既有 UX-DIFF 条目。其余 fixture 差分也仍交由 golden 检查。
-
-| 场景 | UX-DIFF | 现象 |
-|---|---|---|
-| `BREAKER` | A2、H5 | 原生 Pi 提示和回答附行尚有可见差分。原生回显夹具使用其实际聊天和通知，见移植变化。 |
-| `BREAKER-BACKLOG` | A2、H5 | 原生 Pi 提示和回答附行尚有可见差分。原生回显夹具使用其实际聊天和通知，见移植变化。 |
-| `CANCEL-CMDS` | A2、H1、H5、R9 | 取消及状态中的 goal 检查和状态行被移除，Pi 停顿提示和回答使用原生词汇及模型行。 |
-| `CAP-RETRY` | H3、H4、H5 | Pi 529 触发自动重连提示和续上，通知与冻结 Codex 重试记录不同。 |
-| `CATCHUP-LIVE` | A2、H5 | 16 个本地会话追平时，4 个在线请求按实时路径答复。Pi 的汇总和完成文案仍有行级差分；汇总与在线回复的相对顺序也与冻结记录不同。 |
-| `CMD-EFFORT` | C1、C2、R2、H5 | 模型列表、选择器和回答模型行采用 Pi 的 provider/model 及可用 thinking level。 |
-| `CMD-GOAL` | H1、H5、R9 | goal 命令回复未开放。没有 goal 模型调用及产物；冻结记录仍包含 Codex goal 的回答和通知。 |
-| `CMD-HELP` | A2、H2、J2 | 命令帮助及 stats 描述换为 Pi，部分描述未登记。已删除命令的断言保留。 |
-| `CMD-MODEL-CTL` | C1、C2、R2、H5 | 模型列表、选择器和回答模型行采用 Pi 的 provider/model 及可用 thinking level。 |
-| `CMD-WORK-FORMS` | A2、H1、H5、R9 | 取消及状态中的 goal 检查和状态行被移除，Pi 停顿提示和回答使用原生词汇及模型行。 |
-| `CODEX-LOST` | A2、H5 | 已完成和中断的 Pi 回合按 SQLite 与 transcript 事件区分。完成与中断通知仍有可见差分；app-server 丢回调夹具已换为原生检查点。 |
-| `CODEX-MANAGED` | A2、B2、I2、H5 | 托管 agent 已接入并完成问答。原生 Pi 的可见回答、模型行和升级文案尚有冻结差分。 |
-| `CTL-ATTACH` | A2、H5 | 拒绝、请求收据或恢复提示仍有 Codex → Pi 的未登记行级差分。 |
-| `CTL-QA` | A2、G3、H5 | 原生 Pi 问答的标签和模型行有差分，夹具 token 与顺序变化单列。 |
-| `DELETED-CLI` | A1、J2 | 删除的入口全部被拒，保留入口可用。冻结场景标题仍写 cxp 命令。 |
-| `DELETED-CMDS` | A2、H2、J2 | 命令帮助及 stats 描述换为 Pi，部分描述未登记。已删除命令的断言保留。 |
-| `DUP-EDGE` | H5 | 各重复过滤边界断言通过，回答附行使用 fake/probe。目录和请求文本差分来自夹具。 |
-| `EDIT-FREEZE` | A2 | 冻结通知仍有 Codex → Pi 文案差分；同一通知锚点的内部标记和时间占位也产生了差分。 |
-| `EDIT-LABEL` | A2、H5 | 同一条请求上的收据与状态更新断言通过。进度和答案模型附行使用原生 Pi。 |
-| `EDIT-RENAME` | A3 | 控制聊天能手工改名。冻结记录使用 Codex Control 标题。 |
-| `EDIT-TITLE` | H5 | Teams 改名的行为断言通过；回答尾部仍比较 Codex 模型、effort 和 tier。 |
-| `ENTRY-FRESH` | A2、A3、H5 | 新建及续跑均使用同一 SQLite 文件，Pi 可见标签和模型行保留差分。 |
-| `ENTRY-RESUMECHECK` | A2、A3、K2 | 原生 SQLite 历史判断确认检查点，旧前缀不重发，后缀各一次。原 cxp 迁移聊天夹具和迁移报告缺席。 |
-| `F-RND-8` | A2、H5 | 拒绝、请求收据或恢复提示仍有 Codex → Pi 的未登记行级差分。 |
-| `F-RND-9` | A2、H5 | 引用或转发回答的 Pi 模型行有差分。冻结 transcript 中答案文本和顺序的夹具差异见输出。 |
-| `FORMULA` | H5 | 三项公式行为通过，包括安装期间代码、成功渲染的图及 413 回退。冻结记录还有冷启动夹具额外请求。 |
-| `GOAL-ARTIFACTS` | H1、H5、R9 | goal 命令回复未开放。没有 goal 模型调用及产物；冻结记录仍包含 Codex goal 的回答和通知。 |
-| `GROUP-CMDS` | A2、H1、H5、R9 | 取消及状态中的 goal 检查和状态行被移除，Pi 停顿提示和回答使用原生词汇及模型行。 |
-| `INT-NOTICE` | A2、H5 | 拒绝、请求收据或恢复提示仍有 Codex → Pi 的未登记行级差分。 |
-| `MIR-PROGRESS-CATCHUP` | A2、H5 | Pi 追平和回复断言通过，压缩提示及模型附行仍有冻结差分。 |
-| `MODEL-SHOWN` | C1、C2、R2、H5 | 模型列表、选择器和回答模型行采用 Pi 的 provider/model 及可用 thinking level。 |
-| `NEW-MKDIR` | C1、C2、R2、H5 | 模型列表、选择器和回答模型行采用 Pi 的 provider/model 及可用 thinking level。 |
-| `PARK` | A2、H5 | 原生本地会话唤醒时的完成文案及回答附行未登记。 |
-| `R-20-33` | A2、H1、H5、R9 | 取消及状态中的 goal 检查和状态行被移除，Pi 停顿提示和回答使用原生词汇及模型行。 |
-| `R-26` | A2、H5 | 拒绝、请求收据或恢复提示仍有 Codex → Pi 的未登记行级差分。 |
-| `R-37` | A2、H5 | 拒绝、请求收据或恢复提示仍有 Codex → Pi 的未登记行级差分。 |
-| `R-4-29` | A2、H5 | 拒绝、请求收据或恢复提示仍有 Codex → Pi 的未登记行级差分。 |
-| `R-5b` | H1、R9 | 未确认发件状态和文本仍在；Native turn 和 Goal status 行与冻结记录不同。 |
-| `R-7` | A2、H5 | 工作提示、中断通知和后续回答使用 Pi 文案；行为断言通过。 |
-| `R-9-10` | A2、H5 | Pi 追平和回复断言通过，压缩提示及模型附行仍有冻结差分。 |
-| `RESTART-DRAIN` | A2、H5 | 工作提示、中断通知和后续回答使用 Pi 文案；行为断言通过。 |
-| `SEND-FILE` | A1、A2、K1、H5 | 可见出站根目录搬到原生 pih 账户域，答案模型附行变化。 |
-| `SILENCE` | A2、H1、H5、R9 | 取消及状态中的 goal 检查和状态行被移除，Pi 停顿提示和回答使用原生词汇及模型行。 |
-| `TAKEOVER-BATCH` | A2、H5 | 接管或回暖行为中的 Pi 回答模型行缺行级登记。不同故障和请求夹具另见日志。 |
-| `TAKEOVER-CRASH-MID` | A2、H5 | 接管或回暖行为中的 Pi 回答模型行缺行级登记。不同故障和请求夹具另见日志。 |
-| `TAKEOVER-THAW-EARLY` | A2、H5 | 接管或回暖行为中的 Pi 回答模型行缺行级登记。不同故障和请求夹具另见日志。 |
+核对 46 个场景后，登记 232 个冻结行，依据与完整行内容见 [APPROVED-DIFFS.md](../baseline/APPROVED-DIFFS.md)。其中 35 个场景仍有未获批准的差分，已在上表列出定位。这里沿用 M25c 的运行统计。
