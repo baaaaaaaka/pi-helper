@@ -1,0 +1,9 @@
+{
+    "name": "pih-bridge",
+    "version": "0.0.0",
+    "type": "module",
+    "private": true,
+    "pi": {
+        "extensions": ["./src/index.ts"]
+    }
+}
