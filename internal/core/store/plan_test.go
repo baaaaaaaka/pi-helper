@@ -1,164 +1,214 @@
 package store
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 	"testing"
 )
 
-const historyRows = 100_000
-const dimensionsRows = 10_000
-const seriesSQL = `WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<?1) `
+// hotFiles hold the runtime API. Every SQL statement in them is checked.
+// vacuum.go (maintenance) and import.go (one-shot converter) are not hot
+// paths.
+var hotFiles = []string{"store.go", "owner.go", "conversations.go", "receive.go", "turns.go", "outbox.go", "engine_api.go", "batch.go", "held_progress.go", "transcripts.go", "notifications.go", "engine_rows.go", "engine_collections.go", "delegated_threads.go", "attachments.go", "model_switch.go", "goal_controls.go"}
 
-func seedOutboxHistory(t testing.TB, s *Store, binding int64) {
-	t.Helper()
-	mustT(t, s.Update(func(tx *Tx) error {
-		if _, err := tx.exec(seriesSQL+`INSERT INTO outbox(binding_id,delivery_key,seq,kind,state,created_at,
- mention,reply_to,append_to,attempt,attempt_token,transport_hash)
- SELECT ?2,'archive:'||x,x,'mirror',CASE x%2 WHEN 0 THEN 'sent' ELSE 'unknown' END,1,0,'','',1,'token:'||x,X'0102' FROM n`, historyRows, binding); err != nil {
-			return err
-		}
-		_, err := tx.exec(`INSERT INTO outbox_parts(outbox_id,binding_id,part,parts,body,body_hash)
- SELECT id,binding_id,1,1,'archive',transport_hash FROM outbox WHERE binding_id=?`, binding)
-		return err
-	}))
+// fragmentCompletions are representative full statements for SQL that the
+// code assembles from fragments (convUpdate, turnMove, outMove).
+var fragmentCompletions = map[string]string{
+	"UPDATE conversations SET ": `UPDATE conversations SET state = 'parked', parked_at = ?, updated_at = ? WHERE id = ? AND state IN (?)`,
+	"UPDATE turns SET ":         `UPDATE turns SET state = 'starting', thread_id = ? WHERE id = ? AND state IN (?,?,?)`,
+	"UPDATE outbox SET ":        `UPDATE outbox SET state = 'sent', ext_msg_id = ? WHERE (id = ? OR batch_head = ?) AND state IN (?,?)`,
 }
 
-func seedHistoricalRows(t *testing.T, s *Store, binding int64) {
+// fullLoads are startup ownership indexes and explicitly requested history
+// queries. Periodic runtime paths must not use them.
+var fullLoads = map[string]bool{
+	`SELECT ` + sourceCols + ` FROM transcript_sources ORDER BY id`:                                                                                                                true,
+	`SELECT codex_turn_id FROM turns WHERE codex_turn_id IS NOT NULL AND steering=0`:                                                                                               true,
+	`SELECT codex_turn_id,shared FROM turns WHERE codex_turn_id IS NOT NULL AND steering=0`:                                                                                        true,
+	`SELECT id,COALESCE(codex_turn_id,''),CASE WHEN state='starting' OR codex_turn_id IS NOT NULL THEN turn_key ELSE '' END FROM turns WHERE transcript_progress=1 AND steering=0`: true,
+	// Explicit historical statistics; the periodic status uses OpenTurnCounts.
+	`SELECT state, COUNT(*) FROM turns GROUP BY state`:                              true,
+	`SELECT ` + turnCols + ` FROM turns WHERE conv_id = ? ORDER BY id DESC LIMIT ?`: true,
+}
+
+// sqlStatements extracts the SQL string expressions from the hot files,
+// resolving the package's string constants.
+func sqlStatements(t *testing.T) []string {
 	t.Helper()
-	mustT(t, s.Update(func(tx *Tx) error {
-		for _, q := range dimensionHistory() {
-			if _, err := tx.exec(seriesSQL+q, dimensionsRows); err != nil {
-				return err
+	fset := token.NewFileSet()
+	consts := map[string]string{}
+	var files []*ast.File
+	names, _ := filepath.Glob("*.go")
+	for _, n := range names {
+		if strings.HasSuffix(n, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, n, nil, 0)
+		mustT(t, err)
+		files = append(files, f)
+		for _, d := range f.Decls {
+			g, ok := d.(*ast.GenDecl)
+			if !ok || g.Tok != token.CONST {
+				continue
+			}
+			for _, sp := range g.Specs {
+				vs := sp.(*ast.ValueSpec)
+				for i, id := range vs.Names {
+					if i < len(vs.Values) {
+						if s, ok := evalStr(vs.Values[i], consts); ok {
+							consts[id.Name] = s
+						}
+					}
+				}
 			}
 		}
-		if _, err := tx.exec(seriesSQL+`INSERT INTO inbound(binding_id,external_id,message_at,sender,kind,body,state,created_at)
- SELECT ?2,'in:'||x,1,'owner','prompt','','done',1 FROM n`, dimensionsRows, binding); err != nil {
-			return err
-		}
-		if _, err := tx.exec(seriesSQL+`INSERT INTO mirror_cursors(binding_id,session_id,byte_offset,line,entry_id,file_size,mtime,file_device,file_id,state)
- SELECT ?2,x,0,0,'',0,0,'','','ignored' FROM n`, dimensionsRows, binding); err != nil {
-			return err
-		}
-		_, err := tx.exec(seriesSQL+`INSERT INTO notifications(notification_key,binding_id,dependency_prefix,kind,body,state,next_attempt_at,created_at)
- SELECT 'notice:'||x,?2,'','final','','sent',0,1 FROM n`, dimensionsRows, binding)
-		return err
-	}))
-}
-
-func dimensionHistory() []string {
-	return []string{
-		`INSERT INTO threads(label,kind,state,created_at) SELECT 'old:'||x,'work','closed',1 FROM n`,
-		`INSERT INTO sessions(path,header_id) SELECT '/old/'||x,'old' FROM n`,
-		`INSERT INTO bindings(account_id,thread_id,session_id,chat_id,state) SELECT 1,x,x,'old:'||x,'closed' FROM n`,
-		`INSERT INTO inputs(input_key,session_id,source,state,created_at,updated_at) SELECT 'input:'||x,x,'teams','handled',1,1 FROM n`,
-		`INSERT INTO runs(run_key,session_id,state,model,thinking_level,started_at,updated_at) SELECT 'run:'||x,x,'completed','','',1,1 FROM n`,
-		`INSERT INTO gates(key,until,reason) SELECT 'gate:'||x,0,'old' FROM n`,
-		`INSERT INTO questions(question_key,session_id,prompt,sensitive,state,next_attempt_at,created_at) SELECT 'question:'||x,x,'',0,'expired',0,1 FROM n`,
-		`INSERT INTO tasks(task_key,kind,subject,state,next_attempt_at,created_at) SELECT 'task:'||x,'old','','done',0,1 FROM n`,
 	}
+	hot := map[string]bool{}
+	for _, n := range hotFiles {
+		hot[n] = true
+	}
+	kw := regexp.MustCompile(`^\s*(SELECT|INSERT|UPDATE|DELETE)\b`)
+	seen := map[string]bool{}
+	var out []string
+	for _, f := range files {
+		if !hot[filepath.Base(fset.File(f.Pos()).Name())] {
+			continue
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			e, ok := n.(ast.Expr)
+			if !ok {
+				return true
+			}
+			if _, isBin := e.(*ast.BinaryExpr); !isBin {
+				if _, isLit := e.(*ast.BasicLit); !isLit {
+					return true
+				}
+			}
+			s, ok := evalStr(e, consts)
+			if !ok || !kw.MatchString(s) {
+				return true
+			}
+			if !seen[s] {
+				seen[s] = true
+				out = append(out, s)
+			}
+			return false
+		})
+	}
+	sort.Strings(out)
+	return out
 }
 
-type planCase struct {
-	name, query string
-	waitFor     []string
-	args        []any
+func evalStr(e ast.Expr, consts map[string]string) (string, bool) {
+	switch v := e.(type) {
+	case *ast.BasicLit:
+		if v.Kind != token.STRING {
+			return "", false
+		}
+		s, err := strconv.Unquote(v.Value)
+		return s, err == nil
+	case *ast.Ident:
+		s, ok := consts[v.Name]
+		return s, ok
+	case *ast.BinaryExpr:
+		if v.Op != token.ADD {
+			return "", false
+		}
+		a, ok1 := evalStr(v.X, consts)
+		b, ok2 := evalStr(v.Y, consts)
+		return a + b, ok1 && ok2
+	case *ast.ParenExpr:
+		return evalStr(v.X, consts)
+	}
+	return "", false
 }
 
+// hotTables must never be fully scanned by a hot statement. A scan of one of
+// the partial open-work indexes is allowed: its size is bounded by open work,
+// not by history. outbox_legacy_hash holds only imported rows not yet
+// re-hashed, and is empty after the first start.
+var (
+	hotTables    = regexp.MustCompile(`^SCAN (inbound|outbox|turns|transcript_sources|goal_controls)\b`)
+	partialIndex = regexp.MustCompile(`USING (COVERING )?INDEX (outbox_active|outbox_pending|turns_open|inbound_open|outbox_legacy_hash|goal_controls_pending)\b`)
+)
+
+// TestHotQueriesUseIndexes runs EXPLAIN QUERY PLAN on every SQL statement of
+// the runtime API and fails on a full scan of a history-sized table.
 func TestHotQueriesUseIndexes(t *testing.T) {
 	s, _ := openTest(t)
-	binding := newWork(t, s, "history")
-	seedOutboxHistory(t, s, binding)
-	seedHistoricalRows(t, s, binding)
-	mustT(t, s.Update(func(tx *Tx) error {
-		if _, err := tx.Enqueue(binding, []OutMsg{out("next", OutFinal)}); err != nil {
-			return err
-		}
-		_, err := tx.exec("ANALYZE")
-		return err
-	}))
-	for _, p := range hotPlans(binding) {
-		t.Run(p.name, func(t *testing.T) { assertPlan(t, s, p) })
-	}
+	checkHotPlans(t, s)
 }
 
-func hotPlans(b int64) []planCase {
-	due := []any{100, 0, 0, maxPage}
-	return []planCase{
-		{"threads", liveThreadsSQL, []string{"threads_live"}, []any{0, maxPage}},
-		{"binding by chat", chatBindingSQL, []string{"bindings_chat"}, []any{1, "history"}},
-		{"binding by session", sessionBindingsSQL, []string{"bindings_session"}, []any{1, 0, maxPage}},
-		{"inbound", inboundOpenSQL, []string{"inbound_open"}, []any{b, 0, maxPage}},
-		{"inputs", inputsReconcileSQL, []string{"inputs_reconcile"}, []any{1, 0, maxPage}},
-		{"runs", dueRunsSQL, []string{"runs_open"}, due},
-		{"mirrors", mirrorTrackingSQL, []string{"mirror_tracking"}, []any{b, 0, maxPage}},
-		{"outbox sender", dueOutboxSQL, []string{"outbox_active", "outbox_send_order"}, []any{0, 100, foreground, recoveryFairWaitMS, maxPage}},
-		{"outbox begin", readyOutboxSQL, []string{"outbox_send_order"}, []any{b, 100, foreground, recoveryFairWaitMS}},
-		{"outbox pending", pendingOutboxSQL, []string{"outbox_pending"}, []any{b, 0, maxPage}},
-		{"outbox held", heldOutboxSQL, []string{"outbox_held"}, []any{b, 1, maxPage}},
-		{"outbox unknown", reconcileOutboxSQL, []string{"outbox_unknown"}, []any{0, maxPage}},
-		{"outbox sending", sendingOutboxSQL, []string{"outbox_one_send"}, []any{0, maxPage}},
-		{"outbox count", pendingAtLeastSQL, []string{"outbox_active"}, []any{b, maxPage}},
-		{"outbox progress", pendingProgressSQL, []string{"outbox_active"}, []any{b}},
-		{"outbox token", outboxTokenSQL, []string{"outbox_token"}, []any{b, "token:1"}},
-		{"outbox external id", byExtSQL, []string{"outbox_ext"}, []any{b, "external"}},
-		{"outbox hash", outByHashSQL, []string{"outbox_transport_hash"}, []any{b, []byte{1, 2}, 99, maxPage}},
-		{"questions", dueQuestionsSQL, []string{"questions_pending"}, due},
-		{"gates", activeGatesSQL, []string{"gates_active"}, []any{100, 0, "", maxPage}},
-		{"notifications", dueNotificationsSQL, []string{"notifications_due"}, due},
-		{"notification reconciliation", reconcileNotificationsSQL, []string{"notifications_reconcile"}, []any{0, maxPage}},
-		{"tasks", dueTasksSQL, []string{"tasks_due"}, due},
-		{"task recovery", runningTasksSQL, []string{"tasks_recovery"}, []any{0, maxPage}},
-	}
-}
-
-func assertPlan(t *testing.T, s *Store, p planCase) {
+// checkHotPlans EXPLAINs every hot statement against s and fails on a SCAN
+// of inbound, outbox, turns or transcript_sources that is not a partial
+// open-work index.
+func checkHotPlans(t *testing.T, s *Store) {
 	t.Helper()
-	rows, err := s.r.Query("EXPLAIN QUERY PLAN "+p.query, p.args...)
-	mustT(t, err)
-	details, err := list(func(sc scanner) (string, error) {
-		var id, parent, unused int
-		var detail string
-		err := sc.Scan(&id, &parent, &unused, &detail)
-		return detail, err
-	}, rows, nil)
-	mustT(t, err)
-	for _, want := range p.waitFor {
-		found := false
-		for _, d := range details {
-			found = found || strings.Contains(d, want)
+	if _, err := os.Stat("schema.go"); err != nil {
+		t.Skip("source not available")
+	}
+	stmts := sqlStatements(t)
+	if len(stmts) < 40 {
+		t.Fatalf("only %d statements extracted", len(stmts))
+	}
+	checked := 0
+	for _, q := range stmts {
+		if c, ok := fragmentCompletions[q]; ok {
+			q = c
 		}
-		if !found {
-			t.Errorf("missing index %s in %v", want, details)
+		if fullLoads[q] {
+			continue
+		}
+		rows, err := s.w.Query(`EXPLAIN QUERY PLAN `+q, make([]any, numParams(q))...)
+		if err != nil {
+			t.Errorf("explain %q: %v", firstLine(q), err)
+			continue
+		}
+		var plan []string
+		for rows.Next() {
+			var id, parent, unused int
+			var detail string
+			mustT(t, rows.Scan(&id, &parent, &unused, &detail))
+			plan = append(plan, detail)
+			if hotTables.MatchString(detail) && !partialIndex.MatchString(detail) {
+				t.Errorf("full scan in hot query:\n  %s\n  plan: %s", q, detail)
+			}
+		}
+		rows.Close()
+		checked++
+		if testing.Verbose() {
+			t.Logf("%s\n    %s", firstLine(q), strings.Join(plan, " | "))
 		}
 	}
-	for _, d := range details {
-		if strings.HasPrefix(d, "SCAN ") && len(strings.Fields(d)) == 2 && d != "SCAN active" && d != "SCAN (subquery-1)" {
-			t.Errorf("full scan: %s in %v", d, details)
-		}
-	}
+	t.Logf("checked %d statements", checked)
 }
 
-func BenchmarkHotSenderQueue(b *testing.B) {
-	s, _ := openTest(b)
-	binding := newWork(b, s, "hot")
-	seedOutboxHistory(b, s, binding)
-	mustT(b, s.Update(func(tx *Tx) error { _, err := tx.Enqueue(binding, []OutMsg{out("due", OutFinal)}); return err }))
-	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
-		mustT(b, s.Read(func(tx *Tx) error { _, err := tx.NextSendable(tx.Now()); return err }))
+func firstLine(q string) string {
+	if i := strings.IndexByte(q, '\n'); i >= 0 {
+		return q[:i]
 	}
+	return q
 }
 
-func BenchmarkUnchangedPoll(b *testing.B) {
-	s, _ := openTest(b)
-	binding := newWork(b, s, "unchanged")
-	msgs := []InboundMsg{{ExtMsgID: "m", Sender: "owner", Kind: "prompt"}}
-	poll := func(tx *Tx) error { _, err := tx.AdmitWindow(binding, msgs, "cursor"); return err }
-	mustT(b, s.Update(poll))
-	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
-		mustT(b, s.Update(poll))
+var numbered = regexp.MustCompile(`\?(\d+)`)
+
+// numParams counts the bind parameters of q (all NULL for EXPLAIN).
+func numParams(q string) int {
+	if m := numbered.FindAllStringSubmatch(q, -1); len(m) > 0 {
+		n := 0
+		for _, x := range m {
+			if v, _ := strconv.Atoi(x[1]); v > n {
+				n = v
+			}
+		}
+		return n
 	}
+	return strings.Count(q, "?")
 }
