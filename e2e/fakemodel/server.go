@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -58,6 +59,55 @@ type Server struct {
 	recordedBytes int
 	active        int
 	changed       chan struct{}
+	title         *titleScript
+}
+
+type titleScript struct {
+	reply   Reply
+	request Request
+	count   int
+}
+
+// SetTitleReply gives isolated title requests their own script.
+func (s *Server) SetTitleReply(reply Reply) error {
+	if err := validateReply(reply); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.title != nil {
+		return errors.New("fake model title reply already set")
+	}
+	reply.Steps = append([]Step(nil), reply.Steps...)
+	s.title = &titleScript{reply: reply}
+	return nil
+}
+
+func (s *Server) TitleRequest() (Request, int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.title == nil {
+		return Request{}, 0
+	}
+	return s.title.request, s.title.count
+}
+
+func (s *Server) takeTitle(r Request) (Reply, int, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.title == nil {
+		s.active++
+		return Reply{Steps: []Step{Text("{}")}}, 1, true
+	}
+	if s.title.count < maxRequests {
+		s.title.count++
+	}
+	if s.title.count != 1 {
+		return Reply{}, s.title.count, false
+	}
+	s.title.request = r
+	s.active++
+	return s.title.reply, 1, true
 }
 
 // New starts the listener and installs the initial script. Invalid fixtures panic.
@@ -212,6 +262,24 @@ func (s *Server) take(r Request) (Reply, int, bool) {
 
 type fields = map[string]any
 
+type modelInput struct {
+	Model    string
+	Stream   bool
+	Messages []struct {
+		Role    string
+		Content json.RawMessage
+	}
+}
+
+func (in modelInput) isTitle() bool {
+	if len(in.Messages) != 1 || in.Messages[0].Role != "user" {
+		return false
+	}
+	var prompt string
+	return json.Unmarshal(in.Messages[0].Content, &prompt) == nil &&
+		strings.HasPrefix(prompt, "Generate a short chat title in the user's language")
+}
+
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	kind, ok := routes(r.URL.Path)
 	if !ok {
@@ -228,15 +296,16 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	var input struct {
-		Model  string
-		Stream bool
-	}
+	var input modelInput
 	if err := json.Unmarshal(body, &input); err != nil || !input.Stream || input.Model == "" {
 		writeError(w, http.StatusBadRequest, "expected a streaming request with a model")
 		return
 	}
-	reply, seq, ok := s.take(Request{At: time.Now(), Path: r.URL.Path, Body: string(body)})
+	take := s.take
+	if input.isTitle() {
+		take = s.takeTitle
+	}
+	reply, seq, ok := take(Request{At: time.Now(), Path: r.URL.Path, Body: string(body)})
 	if !ok {
 		writeError(w, http.StatusInternalServerError, "no scripted reply or request log limit reached")
 		return

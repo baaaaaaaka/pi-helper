@@ -9,6 +9,7 @@ import { HostActivity, sessionActivity } from "./activity.ts";
 import { restoreCheckpoint, saveCheckpoint } from "./checkpoint.ts";
 import { latestForkPoint } from "./fork-point.ts";
 import { controlInteractiveMode, initialTuiMode, interactiveInput } from "./pi-tui.ts";
+import { generateTitle } from "./title.ts";
 import { VirtualTerminal } from "./virtual-terminal.ts";
 import type { TerminalClient } from "./virtual-terminal.ts";
 
@@ -279,7 +280,7 @@ class HostedSession {
         return { status: "stopping" };
     }
 
-    async command(request: Command, client: TerminalClient): Promise<unknown> {
+    async command(request: Command, client: TerminalClient, signal?: AbortSignal): Promise<unknown> {
         if (this.closePromise) throw new Error("Host is closing");
         const { runtime, submissions, activity, redraw } = this.parts;
         if (request.type === "idle_check") return this.idleCheck();
@@ -293,6 +294,13 @@ class HostedSession {
             case "fork_point":
                 this.checkTarget(request.target);
                 return { entryId: latestForkPoint(runtime.session.sessionManager), target: this.target };
+            case "generate_title":
+                this.checkTarget(request.target);
+                return activity.track(() => generateTitle(runtime, request.text, this.parts.options.now(), signal));
+            case "name_if_empty":
+                this.checkTarget(request.target);
+                if (!runtime.session.sessionName) runtime.session.setSessionName(request.text);
+                return { name: runtime.session.sessionName };
             case "attach":
                 this.terminal.attach(client, request.columns, request.rows);
                 if (redraw) redraw();

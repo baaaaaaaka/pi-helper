@@ -57,9 +57,11 @@ type event struct {
 	EntryID string          `json:"entryId"`
 	Text    string          `json:"text"`
 	Event   struct {
-		Type       string `json:"type"`
-		Error      string `json:"errorMessage"`
-		FinalError string `json:"finalError"`
+		Type        string `json:"type"`
+		Error       string `json:"errorMessage"`
+		FinalError  string `json:"finalError"`
+		Attempt     int    `json:"attempt"`
+		MaxAttempts int    `json:"maxAttempts"`
 	} `json:"event"`
 }
 

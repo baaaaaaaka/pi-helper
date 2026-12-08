@@ -19,6 +19,7 @@ export interface Delivery {
 }
 
 type Thinking = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+const MAX_TITLE_BYTES = 8192;
 
 export type Request = { id: string } & (
     | { type: "hello"; token: string }
@@ -27,6 +28,7 @@ export type Request = { id: string } & (
     | { type: "set_model"; target: SessionTarget; provider: string; model: string }
     | { type: "set_thinking"; target: SessionTarget; level: Thinking }
     | { type: "fork_point"; target: SessionTarget }
+    | { type: "generate_title" | "name_if_empty"; target: SessionTarget; text: string }
     | { type: "idle_check" }
     | { type: "save_and_stop"; token: string }
     | { type: "attach"; columns: number; rows: number }
@@ -144,6 +146,9 @@ function valid(q: Record<string, unknown>) {
         case "idle_check": return true;
         case "deliver": return deliver(q);
         case "fork_point": return target(q.target);
+        case "generate_title":
+        case "name_if_empty":
+            return target(q.target) && typeof q.text === "string" && q.text.length > 0 && q.text.length <= MAX_TITLE_BYTES;
         case "cancel": return target(q.target) && typeof q.selector === "string";
         case "set_model": return target(q.target) && typeof q.provider === "string" && typeof q.model === "string";
         case "set_thinking": return target(q.target) && typeof q.level === "string" &&
