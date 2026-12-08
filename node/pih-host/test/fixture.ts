@@ -2,28 +2,47 @@ import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { piCli, piEntry } from "./paths.ts";
 
 const exec = promisify(execFile);
 const MAX_NATIVE_OUTPUT = 1024 * 1024;
+const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 export const DEADLINE = 20_000;
-export const pi = await import(process.env.PIH_PI_ENTRY!);
+process.env.PI_OFFLINE = "1";
+export const pi = await import(piEntry);
+
+async function fakeModel(root: string) {
+    if (process.env.PIH_FAKE_MODEL !== undefined) return process.env.PIH_FAKE_MODEL;
+    const binary = join(root, "pih-fakemodel");
+    await exec("go", ["build", "-o", binary, "./node/pih-host/test/fakemodel"], { cwd: REPO_ROOT });
+    return binary;
+}
 
 export async function fixture(t) {
-    if (!process.env.TMPDIR) throw new Error("Run the probe in an isolated container with TMPDIR set");
-    const root = await mkdtemp(join(process.env.TMPDIR, "m09-"));
+    const root = await mkdtemp(join(tmpdir(), "m09-"));
+    const clean = () => rm(root, { recursive: true, force: true });
+    const binary = await fakeModel(root).catch(async (error) => {
+        await clean();
+        throw error;
+    });
     const disposers: (() => Promise<unknown>)[] = [];
-    const child = spawn(process.env.PIH_FAKE_MODEL!, [], { stdio: ["pipe", "pipe", "inherit"] });
+    const child = spawn(binary, [], { stdio: ["pipe", "pipe", "inherit"] });
     const done = once(child, "exit");
     t.after(async () => {
         try {
             for (const dispose of disposers.reverse()) await dispose();
         } finally {
             child.stdin.end();
-            await done;
-            await rm(root, { recursive: true, force: true });
+            try {
+                await done;
+            } finally {
+                await clean();
+            }
         }
     });
     const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
@@ -75,7 +94,7 @@ export async function runtime(f, wrap = (manager) => manager, extensionFactories
 }
 
 export function native(f, ...argv) {
-    const result = exec(process.execPath, [process.env.PIH_PI_CLI!, "--offline", "--agent-dir", f.agentDir, ...argv],
+    const result = exec(process.execPath, [piCli, "--offline", "--agent-dir", f.agentDir, ...argv],
         { cwd: f.cwd, timeout: DEADLINE, maxBuffer: MAX_NATIVE_OUTPUT });
     result.child.stdin.end();
     return result;
