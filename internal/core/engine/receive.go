@@ -98,7 +98,10 @@ func (e *Engine) dispatchReads(ctx context.Context, jobs chan<- int64) (time.Dur
 		// chat, gets the first read (scanLoop wakes the receiver after it).
 		return 0, true
 	}
-	due, live := e.orderReads(now)
+	if now.Before(e.nextChatRead) {
+		return e.nextChatRead.Sub(now), true
+	}
+	due, live := e.readDispatchBatch(now)
 	yielded := false
 	for i, id := range due {
 		if !live[i] && e.readWaiters.Load() > 0 {
@@ -116,6 +119,9 @@ func (e *Engine) dispatchReads(ctx context.Context, jobs chan<- int64) (time.Dur
 		}
 		select {
 		case jobs <- id:
+			if e.readSchedule != nil {
+				e.nextChatRead = e.now().Add(e.chatReadSpacing())
+			}
 		case <-ctx.Done():
 			return 0, false
 		}
@@ -128,8 +134,9 @@ func (e *Engine) dispatchReads(ctx context.Context, jobs chan<- int64) (time.Dur
 	if yielded {
 		return 0, true // waitRead wakes the receiver when it is done
 	}
-	if wait := e.untilNextRead(e.now()); wait > 0 {
-		return e.readSleep(wait), true
+	now = e.now()
+	if wait := e.untilNextRead(now); wait > 0 {
+		return max(wait, e.nextChatRead.Sub(now), e.chatReadSpacing()), true
 	}
 	return 0, true
 }
@@ -236,7 +243,7 @@ func (e *Engine) orderReads(now time.Time) ([]int64, []bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.readSchedule != nil {
-		return e.scheduledReadsLocked(now)
+		return e.scheduledReadsLocked(now, e.cfg.Readers)
 	}
 	var live, bg []int64
 	for id, cs := range e.convs {

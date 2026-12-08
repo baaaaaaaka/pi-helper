@@ -340,10 +340,11 @@ func (r teamsRuntime) publishTeamsStatus(ctx context.Context, st *store.Store, g
 	}}
 	ticker := time.NewTicker(snapshotInterval)
 	defer ticker.Stop()
+	var cached Status
 	for ctx.Err() == nil {
 		started := r.log.tickStart("teams-status")
 		now := r.now()
-		status, err := r.teamsStatus(st, gen, now)
+		status, err := r.cachedTeamsStatus(st, &cached, gen, now)
 		status.LastRead = observedAt(progress.lastRead.Load())
 		status.LastWrite = observedAt(progress.lastWrite.Load())
 		if err != nil {
@@ -372,6 +373,29 @@ func (r teamsRuntime) checkSnapshotOwner(gen int64) error {
 		return store.ErrFenced
 	}
 	return nil
+}
+
+func (r teamsRuntime) cachedTeamsStatus(st *store.Store, cached *Status, gen int64, now time.Time) (Status, error) {
+	select {
+	case <-st.Changes():
+		*cached = Status{}
+	default:
+	}
+	if cached.Mode == "" {
+		status, err := r.teamsStatus(st, gen, now)
+		if err != nil {
+			return Status{}, err
+		}
+		*cached = status
+	}
+	status := *cached
+	if !now.Before(status.ReadGateUntil) {
+		status.ReadGateUntil = time.Time{}
+	}
+	if !now.Before(status.WriteGateUntil) {
+		status.WriteGateUntil = time.Time{}
+	}
+	return status, nil
 }
 
 func (r teamsRuntime) teamsStatus(st *store.Store, gen int64, now time.Time) (Status, error) {

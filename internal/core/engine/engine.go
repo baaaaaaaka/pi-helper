@@ -249,6 +249,7 @@ type Engine struct {
 
 	runnerWake  chan struct{}
 	runnerDirty map[int64]bool
+	capWaiting  map[*convState]struct{} // guarded by mu
 	runnerAll   bool
 	senderWake  chan struct{}
 	// readWake: a conversation's next read moved earlier (receive.go).
@@ -319,11 +320,13 @@ type Engine struct {
 	// only.
 	liveRun      int
 	readSchedule *readSchedule // guarded by mu
+	nextChatRead time.Time     // receiver goroutine only
 	// sendLast is, per send class (sendClass), the last work conversation
 	// the sender served; the next pass starts after it (round robin).
 	// Sender goroutine only.
 	sendLast       [sendClasses]int64
 	sendForeground int
+	writeResumesAt time.Time // sender goroutine only
 	// announceSeen is when a discovered session's unannounced chat was
 	// first seen by announcePass (announce.go), under mu; announceRun
 	// serialises the passes.

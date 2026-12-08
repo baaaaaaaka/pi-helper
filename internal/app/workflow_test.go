@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/baaaaaaaka/pi-helper/internal/core/exchange"
 	"github.com/baaaaaaaka/pi-helper/internal/core/store"
@@ -85,5 +86,34 @@ func TestWorkflowChatOverridesEarlierMailboxSetting(t *testing.T) {
 	}
 	if err := notifier.DisableWebhook(); err != nil || notifier.Available() {
 		t.Fatalf("disable webhook: %v", err)
+	}
+}
+
+func TestTeamsStatusCacheRefreshesAndExpires(t *testing.T) {
+	notifier, workflow := workflowFixture(t)
+	st := notifier.st
+	r := teamsRuntime{cfg: &TeamsConfig{Domain: "test"}}
+	var cached Status
+	now := time.Unix(1000, 0).UTC()
+	expiry := now.Add(time.Minute)
+	if err := st.Update(func(tx *store.Tx) error {
+		return tx.SetGate(store.AccountReadGate("teams"), expiry.UnixMilli(), "429")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	status, err := r.cachedTeamsStatus(st, &cached, 1, now)
+	if err != nil || status.ReadGateUntil != expiry || status.Workflow.Enabled {
+		t.Fatalf("first Teams status: %+v, %v", status, err)
+	}
+	status, err = r.cachedTeamsStatus(st, &cached, 1, expiry)
+	if err != nil || !status.ReadGateUntil.IsZero() || cached.ReadGateUntil != expiry {
+		t.Fatalf("expired gate: %+v, %v", status, err)
+	}
+	if err := writeWorkflow(st, workflow); err != nil {
+		t.Fatal(err)
+	}
+	status, err = r.cachedTeamsStatus(st, &cached, 1, expiry)
+	if err != nil || status.Workflow != workflow || !cached.ReadGateUntil.IsZero() {
+		t.Fatalf("Teams status after commit: %+v, %v", status, err)
 	}
 }

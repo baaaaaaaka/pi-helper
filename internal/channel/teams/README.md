@@ -42,3 +42,12 @@ Tests use a loopback Graph fixture. `PIH_TEST_NODE` selects the Node executable
 and defaults to `~/.local/share/pih-dev/node/bin/node`. Set
 `PIH_TEST_MATH_MODULES` to a local directory with the pinned `node_modules`
 to exercise MathJax and resvg without a package download.
+
+Receive and ReadBack reuse converted records within a single adapter when
+the chat, owner and complete Graph message JSON match. The cache holds up
+to 1,024 records and 4 MiB of input keys. Records above 32 KiB bypass the
+cache. A cached record returns independent attachment and link slices.
+
+```sh
+go test -run '^$' -bench 'Benchmark(ReceiveOverlapConversion|PlainTextFromTeamsHTML)$' -benchmem ./internal/channel/teams/...
+```

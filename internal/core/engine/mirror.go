@@ -43,7 +43,7 @@ type mirrorState struct {
 	// checked: the file state of each baseline rollout the last discovery
 	// pass looked at and left as baseline; an unchanged file is skipped
 	// without a store transaction (review L11).
-	checked map[string]transcript.FileInfo
+	checked map[string]baselineMetadata
 	// unreadable: rollouts whose first record could not be read (being
 	// written, or not a session); re-read only after they change.
 	unreadable map[string]transcript.FileInfo
@@ -250,7 +250,7 @@ func (e *Engine) mirrorSkip(clientID, turnID string) bool {
 }
 
 func (e *Engine) mirrorInit() error {
-	m := &mirrorState{skipTurns: map[string]bool{}, files: map[string]*mirrorFile{}, known: map[string]string{}, checked: map[string]transcript.FileInfo{}, unreadable: map[string]transcript.FileInfo{}, startedAt: e.now()}
+	m := &mirrorState{unreadable: map[string]transcript.FileInfo{}, startedAt: e.now()}
 	ids, err := e.st.CodexTurnModes()
 	if err != nil {
 		return err
@@ -317,10 +317,22 @@ func (e *Engine) loadMirrorMeta() (mirrorMeta, error) {
 
 func (e *Engine) restoreMirrorFiles(srcs []store.TranscriptSource, proofs map[int64]store.MirrorCheckpoint, meta mirrorMeta) {
 	m := e.mirror
+	var baselines, tracking int
+	for _, src := range srcs {
+		switch src.State {
+		case store.SrcBaseline:
+			baselines++
+		case store.SrcTracking:
+			tracking++
+		}
+	}
+	m.known = make(map[string]string, len(srcs)-tracking)
+	m.checked = make(map[string]baselineMetadata, baselines)
+	m.files = make(map[string]*mirrorFile, tracking)
 	for _, s := range srcs {
 		if s.State == store.SrcBaseline {
-			m.known[s.Path] = s.State
-			m.checked[s.Path] = transcript.FileInfo{Size: s.Size, MTime: fromMS(s.MTime), Inode: s.Inode, Device: proofs[s.ID].Device}
+			m.known[s.Path] = store.SrcBaseline
+			m.checked[s.Path] = baselineMetadata{size: s.Size, mtime: s.MTime, inode: s.Inode, device: proofs[s.ID].Device}
 			continue
 		}
 		if _, ok := transcript.ParsePiThreadID(s.ThreadID); !ok && e.fixtureDiscovery == nil {
@@ -370,15 +382,15 @@ func (e *Engine) mirrorLoop(ctx context.Context) {
 	verify.Go(func() { e.mirrorVerifyLoop(verifyCtx, e.mirror.rebindJobs) })
 	verify.Go(func() { e.mirrorVerifyLoop(verifyCtx, e.mirror.rebindActive) })
 	defer func() { cancelVerify(); verify.Wait() }()
+	m := e.mirror
+	m.watch = openMirrorWatch()
+	defer m.watch.close()
 	if e.fixtureDiscovery != nil {
 		e.fixtureDiscovery.start()
 	} else {
 		e.discoverPi(ctx)
 		defer e.closePiDiscovery()
 	}
-	m := e.mirror
-	m.watch = openMirrorWatch()
-	defer m.watch.close()
 	e.initMirrorSchedule()
 	e.runMirrorPoll(ctx)
 }
@@ -418,9 +430,11 @@ func (e *Engine) runMirrorPoll(ctx context.Context) {
 		}
 		e.handleMirrorEvent(ctx, event, discovery, now, &nextWakeDiscovery)
 		e.reconsiderBoundSources(ctx)
-		sliceAt = time.Time{}
-		if e.mirrorPoll(ctx) {
-			sliceAt = e.now().Add(mirrorSliceDelay)
+		if !now.Before(sliceAt) {
+			sliceAt = time.Time{}
+			if e.mirrorPoll(ctx) {
+				sliceAt = e.now().Add(min(mirrorSliceDelay, e.t.Tick))
+			}
 		}
 		e.catchUpReading.Store(e.catchUpPending())
 		e.tickEnd("mirror", &started)
@@ -450,8 +464,11 @@ func mirrorPollDelay(now, statAt, discoverAt, sliceAt time.Time) time.Duration {
 func (e *Engine) pollMirrorStartup(ctx context.Context, discovery bool) {
 	if e.fixtureDiscovery != nil {
 		e.fixtureDiscovery.first(ctx)
-	} else if e.mirror.firstPending && !discovery {
-		e.discoverPi(ctx)
+	} else if !discovery {
+		d := e.mirror.piDiscovery
+		if e.mirror.firstPending || (d != nil && (len(d.deferred) > 0 || len(d.changed) > 0)) {
+			e.discoverPi(ctx)
+		}
 	}
 }
 

@@ -17,16 +17,27 @@ var (
 
 func PlainTextFromTeamsHTML(content string) string {
 	content = strings.ReplaceAll(content, "\r\n", "\n")
-	content = horizontalRulePattern.ReplaceAllString(content, "\n———\n")
-	content = lineBreakPattern.ReplaceAllString(content, "\n")
-	content = tableCellPattern.ReplaceAllString(content, "\t")
-	content = tableRowPattern.ReplaceAllString(content, "\n")
+	content = replaceMatched(horizontalRulePattern, content, "\n———\n")
+	content = replaceMatched(lineBreakPattern, content, "\n")
+	content = replaceMatched(tableCellPattern, content, "\t")
+	content = replaceMatched(tableRowPattern, content, "\n")
 	content = blockClosePattern.ReplaceAllString(content, "\n")
 	content = tagPattern.ReplaceAllString(content, "")
-	content = html.UnescapeString(content)
+	content = strings.TrimSpace(html.UnescapeString(content))
+	if !strings.Contains(content, "\n") {
+		return content
+	}
 	lines := strings.Split(content, "\n")
 	for i, line := range lines {
 		lines[i] = strings.TrimSpace(line)
 	}
-	return strings.TrimSpace(strings.Join(lines, "\n"))
+	return strings.Join(lines, "\n")
+}
+
+func replaceMatched(pattern *regexp.Regexp, content, replacement string) string {
+	// ReplaceAllString allocates even when the pattern does not match.
+	if !pattern.MatchString(content) {
+		return content
+	}
+	return pattern.ReplaceAllString(content, replacement)
 }

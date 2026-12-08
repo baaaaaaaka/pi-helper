@@ -65,19 +65,10 @@ func (e *Engine) runnerLoop(ctx context.Context) {
 				<-sem
 			}
 		}
+		next := e.nextCapWake()
 		e.tickEnd("runner", &started)
-		if next := e.nextCapWake(); !next.IsZero() {
-			d := time.Until(next)
-			if d < e.t.Tick {
-				d = e.t.Tick
-			}
-			if !timer.Stop() {
-				select {
-				case <-timer.C:
-				default:
-				}
-			}
-			timer.Reset(d)
+		if !next.IsZero() {
+			timer.Reset(max(e.t.Tick, next.Sub(e.now())))
 		}
 	}
 }
@@ -138,12 +129,26 @@ func (e *Engine) nextCapWake() time.Time {
 	defer e.mu.Unlock()
 	var next time.Time
 	now := e.now()
-	for _, cs := range e.convs {
-		if cs.capWake.After(now) && (next.IsZero() || cs.capWake.Before(next)) {
+	for cs := range e.capWaiting {
+		if !cs.capWake.After(now) {
+			e.setCapWakeLocked(cs, time.Time{})
+		} else if next.IsZero() || cs.capWake.Before(next) {
 			next = cs.capWake
 		}
 	}
 	return next
+}
+
+func (e *Engine) setCapWakeLocked(cs *convState, at time.Time) {
+	if at.IsZero() {
+		delete(e.capWaiting, cs)
+	} else {
+		if e.capWaiting == nil {
+			e.capWaiting = make(map[*convState]struct{})
+		}
+		e.capWaiting[cs] = struct{}{}
+	}
+	cs.capWake = at
 }
 
 // tryStart claims the next runnable turn of a conversation and starts it.
@@ -218,7 +223,7 @@ func (e *Engine) tryStart(ctx context.Context, id int64, sem chan struct{}) bool
 		}
 		if exists && recovery.Decision == "retry" && recovery.Attempt == tr.Attempt && recovery.NextAttemptAt > ms(e.now()) {
 			e.mu.Lock()
-			cs.capWake = fromMS(recovery.NextAttemptAt)
+			e.setCapWakeLocked(cs, fromMS(recovery.NextAttemptAt))
 			e.mu.Unlock()
 			got = false
 			return nil
@@ -905,7 +910,7 @@ func (e *Engine) finish(ctx context.Context, cs *convState, tr store.Turn, out T
 		e.count(func(s *engineStats) { s.completed++ })
 	}
 	e.mu.Lock()
-	cs.capWake = time.Time{}
+	e.setCapWakeLocked(cs, time.Time{})
 	cs.lastTurnEnd = e.now()
 	e.mu.Unlock()
 }
@@ -1062,7 +1067,7 @@ func (e *Engine) failureRetry(cs *convState, tr store.Turn, out TurnOutcome) boo
 		return false
 	}
 	e.mu.Lock()
-	cs.capWake = now.Add(back)
+	e.setCapWakeLocked(cs, now.Add(back))
 	e.mu.Unlock()
 	kind := "capacity"
 	if out.ReconnectExhausted {

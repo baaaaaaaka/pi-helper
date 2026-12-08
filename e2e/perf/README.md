@@ -1,4 +1,4 @@
-# M26 / M26b / F5 性能验收
+# F6 性能验收
 
 本包用 M21 fixture 和 Linux 进程树采样器验证性能预算。结果见 [REPORT.md](REPORT.md)。
 
@@ -11,7 +11,8 @@ export GOPROXY=off GOTOOLCHAIN=local
 go test -race -short -count=1 ./e2e/perf/...
 go test -race -count=1 ./e2e/perf/...
 go test -run '^$' -bench '^BenchmarkTeamsLongLine$' -benchmem ./e2e/perf
-go test -run '^$' -bench '^BenchmarkReadDispatchAtScale$' -benchmem ./internal/core/engine
+go test -run '^$' -bench '^BenchmarkQuietBindingsDispatch$' -benchmem ./internal/core/engine
+go test -run '^$' -bench '^BenchmarkReceiveOverlapConversion$' -benchmem ./internal/channel/teams
 go test -run '^$' -bench '^(BenchmarkHotSenderQueue|BenchmarkSendableLargeHeads)$' -benchmem ./internal/core/store
 ```
 
@@ -22,6 +23,7 @@ go test -run '^$' -bench '^(BenchmarkHotSenderQueue|BenchmarkSendableLargeHeads)
 - CPU 测量器需要读取 daemon 进程树的 `/proc/<pid>/io`。
   `io` 需要 strace 和容器内附加到测试 daemon 的 ptrace 权限，单独运行。
 - `PIH_PERF_PROFILE_DIR` 用已有可写目录开始 60 秒诊断。daemon 在测试接缝开启时写 CPU profile。
+  用 `go tool pprof -top -alloc_space <profile>.alloc` 查看累计分配。
   正式采样不设该变量。L-INDEX 需约 1 GiB，L-BIG 另需 10 GB。
 - `PIH_PERF_GRAPH_DRAIN=full` 使用原始配额运行完整发送验收，设置 `-timeout=3h`。
   `smoke` 运行前 5 项。`scaled` 配合

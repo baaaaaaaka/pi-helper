@@ -122,12 +122,26 @@ func (e *Engine) readyActiveReadsLocked(now time.Time) (live, flagged []*convSta
 	return live, flagged
 }
 
-func (e *Engine) scheduledReadsLocked(now time.Time) ([]int64, []bool) {
+func (e *Engine) chatReadSpacing() time.Duration {
+	if e.readSchedule == nil {
+		return e.t.Tick
+	}
+	// Keep the account token rate available while separating page decodes.
+	return min(e.t.Tick, time.Duration(float64(time.Second)/e.cfg.ReadRate))
+}
+
+func (e *Engine) readDispatchBatch(now time.Time) ([]int64, []bool) {
+	if e.readSchedule == nil {
+		return e.orderReads(now)
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.scheduledReadsLocked(now, 1)
+}
+
+func (e *Engine) scheduledReadsLocked(now time.Time, limit int) ([]int64, []bool) {
 	q := e.readSchedule
 	live, flagged := e.readyActiveReadsLocked(now)
-	// At most one job per worker. A refill or worker completion reopens
-	// the selection so a chat newly flagged by the scan can go first.
-	limit := e.cfg.Readers
 	var ids []int64
 	var classes []bool
 	run := e.liveRun
