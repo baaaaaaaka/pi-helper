@@ -5,6 +5,8 @@
 命令名、帮助和 Teams 检查清单取自 cxp 91d1f011，按 UX-DIFF 更新。
 
 - `pih setup` 先选代理，再准备托管 Pi，随后借助 Pi SDK 配置凭据和默认模型。
+  首次配置时可显式沿用现有 cxp SSH profile。配置源只读。
+- `pih history list` 用原生 Pi 会话目录更新历史缓存，并输出 JSON。
 - `pih run --` 默认启动 Pi。代理配置保存在 config.sqlite。显式命令继承代理环境。
 - `pih provider add <source>` 接受 HTTP(S) 清单或 HTTPS Git 仓库的
   `manifest.json`。Git 地址用 `git+https://` 或 `.git` 后缀。
@@ -22,8 +24,12 @@ SSH 模式和 provider 出站验证使用 `PIH_EGRESS_DIR` 中的 M16 脚本。
 仓库内默认使用 `node/pih-control/src`。子进程继承 `PIH_CONFIG`，
 使 Pi 调用 `pih secret get` 时使用相同的状态域。
 
-## F2 Teams CLI
+## Teams CLI
 
+- `teams control --recreate`、`teams chat` 和 `teams send-file` 经 SQLite
+  mailbox 提交。CLI 负责确认、选择器和附件输入，owner 执行 Teams 写入。
+- `teams doctor --live` 验证账户和本机可读的控制聊天。`teams status`
+  读取 lease、运行版本和轮询快照。owner 停止后读取本机 SQLite 计数。
 - `teams service park <session> <on|off|status>` 通过 SQLite mailbox 交给
   owner。CLI 在收到结果后确认，owner 可以在另一个主机上运行。
 - `teams workflow enable|disable|status|test` 管理通知设置。启用引用私有
@@ -31,13 +37,12 @@ SSH 模式和 provider 出站验证使用 `PIH_EGRESS_DIR` 中的 M16 脚本。
 - `teams path mode|explicit|shell|status` 管理与当前配置相邻的 PATH 策略库。
   策略在启动 Teams 会话宿主时解析，状态默认只显示条目数和指纹。
 - `teams stop` 与控制聊天的 `shutdown` 共享停用记录。`teams start`
-  清除记录。重复执行时保留第一条停用记录并报告现状。
+  清除记录。重复执行时保留第一条停用记录并报告现状。前台 Teams 入口拒绝在停用时启动。
 - 读取、搜索、下载、设备码登录和实时诊断使用与 daemon 相同的
   `PIH_TEST_ONLY_SEAM`。常规请求继续使用已配置的代理。
 
 ```sh
-go test -race -count=1 ./internal/cli/... ./internal/app/... ./internal/service/...
-go test -race -count=1 ./internal/core/{commands,engine,piagent}/... ./internal/agent/pitranscript/...
+go test -race -count=1 ./internal/cli/... ./internal/service/...
 ./scripts/check.sh
 ```
 

@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os/exec"
 	"strings"
 
 	"github.com/baaaaaaaka/pi-helper/internal/core/engine"
+	"github.com/baaaaaaaka/pi-helper/internal/core/sessionlease"
 )
 
 func (a *Adapter) Run(ctx context.Context, req engine.TurnRequest, hooks engine.TurnHooks) (engine.TurnOutcome, error) {
@@ -20,7 +22,7 @@ func (a *Adapter) Run(ctx context.Context, req engine.TurnRequest, hooks engine.
 	}
 	lease, err := a.cfg.Hosts.Acquire(ctx, req.ConvID, id, req.Cwd)
 	if err != nil {
-		return notStarted(ctx, err)
+		return hostStartFailure(ctx, err)
 	}
 	defer lease.Release()
 	w, t, err := dial(ctx, lease.Endpoint())
@@ -43,6 +45,22 @@ func (a *Adapter) Run(ctx context.Context, req engine.TurnRequest, hooks engine.
 		}
 	}
 	return a.submit(ctx, w, req, hooks, run, q)
+}
+
+func hostStartFailure(ctx context.Context, err error) (engine.TurnOutcome, error) {
+	const hostWriterBusyExit, hostMissingNodeExit = 73, 74
+	var exit *exec.ExitError
+	code := 0
+	if errors.As(err, &exit) {
+		code = exit.ExitCode()
+	}
+	if ctx.Err() == nil && (code == hostWriterBusyExit || errors.Is(err, sessionlease.ErrBusy) || errors.Is(err, engine.ErrActiveWriter)) {
+		return engine.TurnOutcome{Status: engine.StatusFailed, NotStarted: true, ActiveWriter: true, Error: engine.ErrActiveWriter.Error()}, nil
+	}
+	if code == hostMissingNodeExit {
+		err = errors.New("/usr/bin/env: 'node': No such file or directory")
+	}
+	return notStarted(ctx, err)
 }
 
 func (a *Adapter) submit(ctx context.Context, w *wire, req engine.TurnRequest, hooks engine.TurnHooks, r *attempt, q request) (engine.TurnOutcome, error) {
@@ -121,7 +139,7 @@ func (a *Adapter) awaitRun(ctx context.Context, w *wire, r *attempt, hooks engin
 				return out, err
 			}
 		case "run_end":
-			if ev.RunID == r.runID() || r.delivered() {
+			if native := r.runID(); ev.RunID == native || (native == "" && r.delivered()) {
 				return a.settled(ctx, r, ev, hooks)
 			}
 		}

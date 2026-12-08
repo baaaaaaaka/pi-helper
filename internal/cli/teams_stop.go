@@ -56,6 +56,9 @@ func teamsStopDescription(anchor string) (string, error) {
 }
 
 func teamsStop(cmd *cobra.Command, _ []string) error {
+	if err := rejectTeamsChildManagement("stop the Teams helper", "shutdown"); err != nil {
+		return err
+	}
 	cfg, err := configuredTeams()
 	if err != nil {
 		return err

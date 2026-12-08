@@ -4,6 +4,8 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -50,7 +52,7 @@ func submitTeamsCLIRequest(cmd *cobra.Command, req engine.CLIRequest) (err error
 	defer func() { err = errors.Join(err, mail.Close()) }()
 	now := time.Now()
 	req.ID = newTeamsCLIRequestID(now)
-	if err := mail.Submit(exchange.CLIRequest(req)); err != nil {
+	if err := submitMailboxRequest(mail, cfg.Anchor, req); err != nil {
 		return err
 	}
 	if !info.Live(now, lease.ProductionStale) || info.Disabled {
@@ -59,10 +61,41 @@ func submitTeamsCLIRequest(cmd *cobra.Command, req engine.CLIRequest) (err error
 	if err := writeLine(cmd, "Waiting for the running Teams helper..."); err != nil {
 		return err
 	}
-	return waitTeamsCLIResult(cmd, mail, req.ID)
+	staged := ""
+	if req.File != "" {
+		staged = teamsStageDir(cfg.Anchor, req.ID)
+	}
+	return waitTeamsCLIResult(cmd, mail, req.ID, staged)
 }
 
-func waitTeamsCLIResult(cmd *cobra.Command, mail *exchange.Store, id string) error {
+func teamsStageDir(anchor, id string) string {
+	return filepath.Join(filepath.Dir(anchor), "cli-requests", id+".d")
+}
+
+func submitMailboxRequest(mail *exchange.Store, anchor string, req engine.CLIRequest) (err error) {
+	if req.File != "" {
+		stage := teamsStageDir(anchor, req.ID)
+		if err := os.MkdirAll(filepath.Dir(stage), 0700); err != nil {
+			return err
+		}
+		if err := os.Mkdir(stage, 0700); err != nil {
+			return err
+		}
+		defer func() {
+			if err != nil {
+				err = errors.Join(err, os.RemoveAll(stage))
+			}
+		}()
+		dst := filepath.Join(stage, filepath.Base(req.File))
+		if err := copyTeamsSendFile(req.File, dst); err != nil {
+			return err
+		}
+		req.File = dst
+	}
+	return mail.Submit(exchange.CLIRequest(req))
+}
+
+func waitTeamsCLIResult(cmd *cobra.Command, mail *exchange.Store, id, staged string) error {
 	timer := time.NewTimer(teamsCLIRequestWait)
 	defer timer.Stop()
 	tick := time.NewTicker(teamsCLIResultPoll)
@@ -73,7 +106,7 @@ func waitTeamsCLIResult(cmd *cobra.Command, mail *exchange.Store, id string) err
 			return fmt.Errorf("read the helper's result: %w", err)
 		}
 		if ok {
-			return printTeamsCLIResult(cmd, mail, id, result)
+			return printTeamsCLIResult(cmd, mail, id, staged, result)
 		}
 		select {
 		case <-cmd.Context().Done():
@@ -85,7 +118,12 @@ func waitTeamsCLIResult(cmd *cobra.Command, mail *exchange.Store, id string) err
 	}
 }
 
-func printTeamsCLIResult(cmd *cobra.Command, mail *exchange.Store, id string, result exchange.CLIResult) error {
+func printTeamsCLIResult(cmd *cobra.Command, mail *exchange.Store, id, staged string, result exchange.CLIResult) error {
+	if staged != "" {
+		if err := os.RemoveAll(staged); err != nil {
+			return err
+		}
+	}
 	if err := mail.Ack(id); err != nil {
 		return err
 	}

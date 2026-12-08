@@ -135,7 +135,7 @@ test("P1-6 final uses the actual assistant entry after settle-time extension ent
           export default pi => pi.on("agent_settled", () => pi.appendEntry("probe.settled", { data: "visible only in history" }));
         `);
     });
-    await x.f.command({ op: "reply", tool: "read", arguments: '{"path":"AGENTS.md"}' });
+    await x.f.command({ op: "reply", text: "Checking the project files", tool: "read", arguments: '{"path":"AGENTS.md"}' });
     await x.f.command({ op: "reply", text: "final one" });
     await x.f.command({ op: "reply", text: "final two" });
     await x.deliver("turn-1", "first");
@@ -144,6 +144,8 @@ test("P1-6 final uses the actual assistant entry after settle-time extension ent
     await x.ended("turn-2");
     const entries = await x.includeFile();
     const runs = entries.filter((e) => e.customType === "pih.run").map((e) => e.data);
+    assert.deepEqual(x.out.events.filter((event) => event.type === "run_progress").map(({ runId, text }) => [runId, text]),
+        [["turn-1", "Checking the project files"]]);
     assert.deepEqual(runs.map((e) => [e.runId, e.outcome, entries.find((entry) =>
         entry.id === e.entryId).message.content[0].text]),
     [["turn-1", "completed", "final one"], ["turn-2", "completed", "final two"]]);

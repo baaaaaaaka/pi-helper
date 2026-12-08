@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/baaaaaaaka/pi-helper/internal/proxy/config"
 	"github.com/baaaaaaaka/pi-helper/internal/setup"
 	"github.com/spf13/cobra"
 )
@@ -41,7 +42,7 @@ func (o *rootOptions) firstRun(cmd *cobra.Command, profile string) (err error) {
 	flow := r.setupFlow(cmd)
 	flow.SelectProxy = func(ctx context.Context) error {
 		var err error
-		closeRoute, err = r.chooseProxy(cmd, cfg, profile)
+		closeRoute, err = r.chooseSetupProxy(cmd, cfg, profile)
 		if err != nil {
 			return err
 		}
@@ -49,6 +50,35 @@ func (o *rootOptions) firstRun(cmd *cobra.Command, profile string) (err error) {
 		return err
 	}
 	return flow.Run(cmd.Context(), terminal(cmd))
+}
+
+func (r *cliRuntime) chooseSetupProxy(cmd *cobra.Command, cfg config.Config, ref string) (func() error, error) {
+	if ref != "" || cfg.ProxyEnabled != nil || len(cfg.Profiles) != 0 {
+		return r.chooseProxy(cmd, cfg, ref)
+	}
+	profile, err := offerCxpProxy(cmd)
+	if err != nil {
+		return nil, err
+	}
+	if profile.ID == "" {
+		return r.chooseProxy(cmd, cfg, ref)
+	}
+	stop, err := r.routeProfile(cmd.Context(), profile, cfg.Instances)
+	if err != nil {
+		return nil, err
+	}
+	err = r.writeProxy(func(s *config.Store) error {
+		return s.Update(func(current *config.Config) error {
+			enabled := true
+			current.UpsertProfile(profile)
+			current.ProxyEnabled = &enabled
+			return nil
+		})
+	})
+	if err != nil {
+		return nil, errors.Join(err, stop())
+	}
+	return stop, nil
 }
 
 func (r *cliRuntime) setupFlow(cmd *cobra.Command) setup.Flow {
