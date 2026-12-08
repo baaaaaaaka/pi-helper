@@ -92,3 +92,4 @@
 - 05:33 ASR r2：macos-x64（macos-15-intel，CPU_ALL_VARIANTS）构建超过 30 分钟被超时取消，macOS 构建超时改为 75 分钟后重新触发
 - 06:01 ASR r2：7 平台构建成功；真实转写验证 linux-x64/arm64、macos-x64 通过，win-x64/arm64 在 check llama-server 处 0xc0000106 → P7（本机 WSL 可直接运行 Windows 程序复现）
 - 06:10 P7 合并：Windows 长路径下加载器找不到同目录 DLL（0xc0000106），改为用 \\?\ 扩展映像路径启动；本机 Windows 原生真实转写 5 种格式通过。重新触发 r2 发布
+- 06:31 ASR r2 run 48173535852：7 平台构建成功，verify 运行中（含 macos-arm64 排队）。下一步：publish 完成后把 r2 pins 写回 internal/asr/pins.go（AssetRelease 改 r2），推送并确认 CI
