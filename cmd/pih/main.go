@@ -2,11 +2,21 @@
 package main
 
 import (
-	"fmt"
+	"context"
 	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/baaaaaaaka/pi-helper/internal/cli"
 )
 
 func main() {
-	fmt.Fprintln(os.Stderr, "pih: not implemented yet")
-	os.Exit(2)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	args := os.Args[1:]
+	handled, code := cli.StartInstalled(ctx, args)
+	if !handled {
+		code = cli.Execute(ctx, args, os.Stdin, os.Stdout, os.Stderr)
+	}
+	stop()
+	os.Exit(code)
 }
