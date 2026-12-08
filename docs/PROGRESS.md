@@ -53,3 +53,4 @@
 - [x] G1–G5 合并（只有 PORT-STATUS.md 冲突，取 master 版本，稍后由全量运行重新生成）。新增 scripts/e2e-container.sh；master 全量 E2E 运行中（/tmp/pih-research/e2e-run1.jsonl）；F5 已重新派发
 - master 全量 E2E（run1）：59 通过、115 失败（按场景文件分成 6 组）→ 派发 H1–H6
 - [x] H2 H4 H5 合并；H1 H3 有代码冲突，已派执行者在各自分支上合并 master
+- [x] H1 H3 H6 合并（执行者先在分支上合并 master）。F5：空闲平均 0.33%→0.222%、空闲峰值 9%（达标）、tick CPU 达标；追加时 1 s 峰值 16%（未达标）。F5 合并中
