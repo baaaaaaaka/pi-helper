@@ -1,0 +1,71 @@
+package cli
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+func TestPiLaunchPreservesNativeArgumentsAndExitCode(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fixture Node is a POSIX script")
+	}
+	root := t.TempDir()
+	control := filepath.Join(root, "node", "pih-control", "src")
+	launcher := filepath.Join(root, "node", "pi-launcher", "src", "main.ts")
+	entry := preparePiLaunchFixture(t, root)
+	config := filepath.Join(root, "config.sqlite")
+	agent := filepath.Join(root, "pi agent")
+	bin := filepath.Join(root, "bin")
+	writePiLaunchFixture(t, launcher, "", 0o600)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("PIH_PI_ENTRY", filepath.Join(root, "external", "index.js"))
+	t.Setenv("PIH_EGRESS_DIR", control)
+	t.Setenv("PIH_CONFIG", config)
+	t.Setenv("PI_CODING_AGENT_DIR", agent)
+	args := []string{"--agent-dir", "other agent", "auth", "--help", "--", "with spaces", ""}
+	var out, stderr bytes.Buffer
+	code := Execute(t.Context(), append([]string{"pi-launch"}, args...), strings.NewReader(""), &out, &stderr)
+	want := strings.Join(append([]string{entry, config, agent, launcher}, args...), "\n") + "\n"
+	if code != 37 || out.String() != want {
+		t.Fatalf("exit %d, stdout %q, stderr %q; want exit 37 and stdout %q", code, &out, &stderr, want)
+	}
+}
+
+func preparePiLaunchFixture(t *testing.T, root string) string {
+	t.Helper()
+	const version = "1.8.1"
+	dist := filepath.Join(root, "pi", "versions", version, "node_modules", filepath.FromSlash(piModule), "dist")
+	writePiLaunchFixture(t, filepath.Join(root, "pi", "current"), version+"\n", 0o600)
+	writePiLaunchFixture(t, filepath.Join(dist, "bundle", "cli.js"), "", 0o600)
+	node := "#!/bin/sh\nif [ \"$1\" = --version ]; then echo v22.21.1; exit 0; fi\n" +
+		"printf '%s\\n' \"$PIH_PI_ENTRY\" \"$PIH_CONFIG\" \"$PI_CODING_AGENT_DIR\" \"$@\"\nexit 37\n"
+	writePiLaunchFixture(t, filepath.Join(root, "bin", "node"), node, 0o700)
+	writePiLaunchFixture(t, filepath.Join(root, "bin", "npm"), "#!/bin/sh\nexit 1\n", 0o700)
+	return filepath.Join(dist, "index.js")
+}
+
+func writePiLaunchFixture(t *testing.T, path, data string, mode os.FileMode) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(data), mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDaemonFindsHostInInstalledRuntime(t *testing.T) {
+	root := t.TempDir()
+	control := filepath.Join(root, "node", "pih-control", "src")
+	host := filepath.Join(root, "node", "pih-host", "src", "main.ts")
+	writePiLaunchFixture(t, host, "", 0o600)
+	t.Setenv("PIH_HOST_ENTRY", "")
+	t.Setenv("PIH_EGRESS_DIR", control)
+	if got, err := daemonHostEntry(); err != nil || got != host {
+		t.Fatalf("daemon host = %q, %v; want %q", got, err, host)
+	}
+}

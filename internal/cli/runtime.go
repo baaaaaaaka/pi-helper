@@ -86,6 +86,10 @@ func (r *cliRuntime) openPi(ctx context.Context) (func() error, error) {
 		r.cli = filepath.Join(filepath.Dir(entry), "bundle", "cli.js")
 		return func() error { return nil }, nil
 	}
+	return r.openManagedPi(ctx)
+}
+
+func (r *cliRuntime) openManagedPi(ctx context.Context) (func() error, error) {
 	manager := r.piManager()
 	launch, err := manager.AcquireCurrent(ctx)
 	if errors.Is(err, os.ErrNotExist) {
@@ -156,7 +160,13 @@ func writeLine(out *cobra.Command, format string, args ...any) error {
 	return err
 }
 
-func (o *rootOptions) withRoutedHTTP(ctx context.Context, work func(*http.Client) error) (err error) {
+func (o *rootOptions) withRoutedHTTP(ctx context.Context, work func(*http.Client) error) error {
+	return o.withRoute(ctx, func(r *cliRuntime) error {
+		return work(&http.Client{Transport: r.transport, Timeout: requestLimit})
+	})
+}
+
+func (o *rootOptions) withRoute(ctx context.Context, work func(*cliRuntime) error) (err error) {
 	r, err := o.runtime()
 	if err != nil {
 		return err
@@ -171,5 +181,5 @@ func (o *rootOptions) withRoutedHTTP(ctx context.Context, work func(*http.Client
 		return err
 	}
 	defer func() { err = errors.Join(err, stop()) }()
-	return work(&http.Client{Transport: r.transport, Timeout: requestLimit})
+	return work(r)
 }

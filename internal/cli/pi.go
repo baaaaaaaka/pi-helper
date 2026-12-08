@@ -99,14 +99,40 @@ func (r *cliRuntime) piJSON(ctx context.Context, dest any, args ...string) (err 
 	return json.Unmarshal(out.Bytes(), dest)
 }
 
-func (r *cliRuntime) runPi(cmd *cobra.Command, args []string) (err error) {
+func newPiLaunchCmd(o *rootOptions) *cobra.Command {
+	return &cobra.Command{Use: "pi-launch", Hidden: true, DisableFlagParsing: true, RunE: o.launchPi}
+}
+
+func (o *rootOptions) launchPi(cmd *cobra.Command, args []string) error {
+	script, err := piRuntimeScript("pi-launcher")
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(script); err != nil {
+		return fmt.Errorf("Pi launcher: %w", err)
+	}
+	return o.withRoute(cmd.Context(), func(r *cliRuntime) (err error) {
+		closePi, err := r.openManagedPi(cmd.Context())
+		if err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, closePi()) }()
+		return r.runPiScript(cmd, script, args, "PIH_PI_ENTRY="+r.entry)
+	})
+}
+
+func (r *cliRuntime) runPi(cmd *cobra.Command, args []string) error {
+	return r.runPiScript(cmd, r.cli, args)
+}
+
+func (r *cliRuntime) runPiScript(cmd *cobra.Command, script string, args []string, extraEnv ...string) (err error) {
 	flags, env, stop, err := r.piEgress(cmd.Context())
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, stop()) }()
-	child := exec.CommandContext(cmd.Context(), r.node, append(append(flags, r.cli), args...)...)
-	child.Env = append(child.Environ(), env...)
+	child := exec.CommandContext(cmd.Context(), r.node, append(append(flags, script), args...)...)
+	child.Env = append(append(child.Environ(), env...), extraEnv...)
 	child.Stdin, child.Stdout, child.Stderr = cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr()
 	return child.Run()
 }
@@ -155,6 +181,14 @@ func (r *cliRuntime) checkProxyRequirements(ctx context.Context, manager *provid
 		}
 	}
 	return nil
+}
+
+func piRuntimeScript(module string) (string, error) {
+	root := "node"
+	if control := os.Getenv("PIH_EGRESS_DIR"); control != "" {
+		root = filepath.Join(control, "..", "..")
+	}
+	return filepath.Abs(filepath.Join(root, module, "src", "main.ts"))
 }
 
 func egressScript(name string) (string, error) {

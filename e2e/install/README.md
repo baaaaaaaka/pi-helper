@@ -27,8 +27,8 @@ Pi 的版本检查结果，通过 `NPM_CONFIG_REGISTRY` 提供 npm 包。
 - `pih setup` 先选择代理，再准备 Node、托管 Pi 和模型配置。
 - `pih-bridge` 的本地全局包路径保持稳定。安装器在 setup 完成后
   用 Pi 的包命令登记该路径。
-- `pi` 通过 `pih run -- pi` 使用托管版本。原生更新命令读取
-  `selfUpdateCommand` 并切换同一个托管版本指针。
+- `pi` 通过 `pih pi-launch` 使用托管 Node 和 M10 启动器。原生更新命令
+  读取 `selfUpdateCommand` 并切换托管版本指针，下一次运行使用新版本。
 
 ## 测试
 
@@ -43,6 +43,5 @@ e2e/install/container.sh <已存在的可写暂存目录>
 `PIH_DEV_ASSETS` 可覆盖资产目录。测试容器只挂载安装归档，
 启动时的 PATH 无 Node、Pi 或 pih。PTY 测试按提示和响应同步。
 
-当前分支的 `pih history tui` 是 M17 占位命令。容器验收在该步骤
-失败，之前验证对话记录、升级及重复安装。M10 启动器仍需要 CLI
-接线。M13 的私有 Node 固定资产当前覆盖 Linux x64。
+旅程检查实际运行的 Node 命令行、对话记录、升级、重复安装及历史 TUI。
+M13 的私有 Node 固定资产当前覆盖 Linux x64。

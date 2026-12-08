@@ -98,7 +98,7 @@ PATH="$dir:$PATH"
 IFS= read -r release < "$dir/.pih-runtime/current" || exit 1
 export PATH
 export PIH_EGRESS_DIR="$dir/.pih-runtime/$release/node/pih-control/src"
-exec "$dir/pih" run -- pi "$@"
+exec "$dir/pih" pi-launch "$@"
 LAUNCHER
   chmod 755 "$tmpdir/pi"
   if [ -e "$install_dir/pi" ] || [ -L "$install_dir/pi" ]; then

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -37,7 +38,7 @@ func TestCleanInstall(t *testing.T) {
 	j.install(t, services)
 	t.Log("Verified private Node, managed Pi, proxy selection, provider key and defaults")
 	j.checkConversation(t, services)
-	t.Log("Verified a Pi conversation and its discovery by pih history list")
+	t.Log("Verified the managed Node, M10 launcher and conversation discovery by pih history list")
 	j.checkUpgradeAndReinstall(t, services)
 	t.Log("Verified native pi update and idempotent reinstallation")
 	j.checkHistory(t)
@@ -128,7 +129,10 @@ func (j journey) activated(t *testing.T, args ...string) string {
 
 func (j journey) checkConversation(t *testing.T, s fixtures) {
 	t.Helper()
-	contains(t, j.activated(t, "pi", "-p", "--offline", prompt), answer)
+	probe := filepath.Join(j.home, "process-probe.mjs")
+	write(t, probe, processProbe)
+	contains(t, j.activated(t, "pi", "-p", "--offline", "--extension", probe, prompt), answer)
+	j.checkLauncher(t)
 	history := j.activated(t, "pih", "history", "list")
 	contains(t, history, prompt)
 	sessions, err := filepath.Glob(j.agent("sessions/*/*.jsonl"))
@@ -138,6 +142,29 @@ func (j journey) checkConversation(t *testing.T, s fixtures) {
 	}
 	contains(t, read(t, sessions[0]), "pih.bridge", prompt, answer)
 	s.requests.check(t, map[string]int{"/v1/chat/completions": 2})
+}
+
+const processProbe = `
+import { readFileSync, writeFileSync } from "node:fs";
+export default function (pi) {
+    pi.on("session_start", async () => {
+        writeFileSync("pi-process", readFileSync("/proc/self/cmdline"));
+    });
+}
+`
+
+func (j journey) checkLauncher(t *testing.T) {
+	t.Helper()
+	argv := strings.Split(read(t, filepath.Join(j.home, "pi-process")), "\x00")
+	runtime := filepath.Join(j.bin, ".pih-runtime")
+	release := strings.TrimSpace(read(t, filepath.Join(runtime, "current")))
+	want := filepath.Join(runtime, release, "node", "pi-launcher", "src", "main.ts")
+	if len(argv) < 2 || !strings.HasPrefix(argv[0], filepath.Join(j.root, "assets")+string(os.PathSeparator)) {
+		t.Fatalf("Pi did not run with managed Node: %q", argv)
+	}
+	if !slices.Contains(argv[1:], want) {
+		t.Fatalf("Pi did not run through %q: %q", want, argv)
+	}
 }
 
 func (j journey) checkHistory(t *testing.T) {
@@ -151,6 +178,7 @@ func (j journey) checkUpgradeAndReinstall(t *testing.T, s fixtures) {
 	t.Helper()
 	contains(t, j.activated(t, "pi", "update"), "Pi upgraded: 1.8.1")
 	j.assertCurrent(t, "1.8.1")
+	contains(t, j.activated(t, "pi", "--version"), "1.8.1")
 	settings := read(t, j.agent("settings.json"))
 	contains(t, settings, "pih-bridge", "selfUpdateCommand")
 	profile := read(t, filepath.Join(j.home, ".profile"))
