@@ -1,6 +1,7 @@
 package fakegraph
 
 import (
+	"context"
 	"sync"
 	"time"
 )
@@ -38,11 +39,12 @@ type Fault struct {
 	ChatID     string // "" matches any
 	Host       string // "" matches any; "login.microsoftonline.com" for token faults
 	Match      func(Request) bool
-	Status     int           // for FaultStatus
-	RetryAfter time.Duration // Retry-After header for FaultStatus (rounded up to seconds)
-	Latency    time.Duration // applied before the fault (or alone for FaultLatency)
-	Skip       int           // let the first Skip matching requests through
-	Times      int           // fire at most Times times; 0 = unlimited
+	Pause      func(context.Context) // optional barrier after matching, before dispatch
+	Status     int                   // for FaultStatus
+	RetryAfter time.Duration         // Retry-After header for FaultStatus (rounded up to seconds)
+	Latency    time.Duration         // applied before the fault (or alone for FaultLatency)
+	Skip       int                   // let the first Skip matching requests through
+	Times      int                   // fire at most Times times; 0 = unlimited
 }
 
 // FaultHandle controls an installed fault.

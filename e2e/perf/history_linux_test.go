@@ -22,7 +22,11 @@ func TestHistoryAtScale(t *testing.T) {
 	longTest(t)
 	if raceEnabled {
 		// Race instrumentation changes the latency of the full SQLite rebuild.
-		cmd := exec.CommandContext(t.Context(), "go", "test", "-race=false", "-v", "-count=1", "-run", "^TestHistoryAtScale$", "./e2e/perf")
+		args := []string{"test", "-race=false", "-v", "-count=1", "-run", "^TestHistoryAtScale$", "./e2e/perf"}
+		if *historyBudgets {
+			args = append(args, "-args", "-"+historyBudgetsFlag)
+		}
+		cmd := exec.CommandContext(t.Context(), "go", args...)
 		cmd.Dir = sourceRoot
 		cmd.Env = append(os.Environ(), "GOPROXY=off", "GOTOOLCHAIN=local")
 		run(t, cmd)
@@ -35,12 +39,14 @@ func TestHistoryAtScale(t *testing.T) {
 	t.Run("missing", func(t *testing.T) {
 		rebuildIndex(t, cfg)
 	})
-	t.Run("cached-first-frame", func(t *testing.T) {
-		binary := filepath.Join(t.TempDir(), "tui.test")
-		compile(t, binary, "test", "-c", "-o", binary, "./internal/tui")
-		cmd := exec.CommandContext(t.Context(), "python3", filepath.Join(sourceRoot, "internal/tui/measure-first-frame.py"), binary, root)
-		run(t, cmd)
-	})
+	if *historyBudgets {
+		t.Run("cached-first-frame", func(t *testing.T) {
+			binary := filepath.Join(t.TempDir(), "tui.test")
+			compile(t, binary, "test", "-c", "-o", binary, "./internal/tui")
+			cmd := exec.CommandContext(t.Context(), "python3", filepath.Join(sourceRoot, "internal/tui/measure-first-frame.py"), binary, root)
+			run(t, cmd)
+		})
+	}
 	t.Run("corrupt", func(t *testing.T) {
 		corrupt := cfg
 		corrupt.CachePath = filepath.Join(t.TempDir(), "corrupt.sqlite")
@@ -63,8 +69,10 @@ func rebuildIndex(t *testing.T, config history.Config) {
 	check(t, err)
 	start := time.Now()
 	var first time.Duration
+	published := false
 	projects, err := catalog.Initial(t.Context(), func(page []history.Project) {
 		if len(page) > 0 {
+			published = true
 			first = time.Since(start)
 		}
 	})
@@ -74,8 +82,11 @@ func rebuildIndex(t *testing.T, config history.Config) {
 	for _, p := range projects {
 		count += len(p.Sessions)
 	}
-	if first <= 0 || first > firstPageLimit || len(projects) != 100 || count != fixtureSessions {
-		t.Errorf("B-REC-1 recent page %s, %d/100 projects, %d/%d sessions, limit %s", first, len(projects), count, fixtureSessions, firstPageLimit)
+	if !published || len(projects) != 100 || count != fixtureSessions {
+		t.Errorf("recent page published=%t, %d/100 projects, %d/%d sessions", published, len(projects), count, fixtureSessions)
+	}
+	if *historyBudgets && first > firstPageLimit {
+		t.Errorf("B-REC-1 recent page %s exceeds %s", first, firstPageLimit)
 	}
 }
 
@@ -88,8 +99,11 @@ func checkTightBudget(t *testing.T, cfg history.Config) {
 		page, err := catalog.Recent(t.Context(), "")
 		check(t, err)
 		first := time.Since(now)
-		if len(page) == 0 || first > firstPageLimit {
-			t.Errorf("B-REC-1 start %d page took %s (%d projects)", start, first, len(page))
+		if len(page) == 0 {
+			t.Errorf("start %d did not return a recent page", start)
+		}
+		if *historyBudgets && first > firstPageLimit {
+			t.Errorf("B-REC-1 start %d page %s exceeds %s", start, first, firstPageLimit)
 		}
 		rescanned := false
 		projects, err := catalog.Initial(t.Context(), func([]history.Project) { rescanned = true })

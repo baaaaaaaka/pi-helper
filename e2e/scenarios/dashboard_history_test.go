@@ -75,7 +75,6 @@ func importFromCommand(s *scenario, control, command, label string) fakegraph.Ch
 	work := waitNewWorkChat(s, before, "work chat imported as "+label)
 	awaitMessage(s, work.ID, "Import complete. This chat is ready; reply here to continue the Pi session.")
 	awaitMessage(s, control, "Published local Pi session as "+label)
-	pollAfter(s, work.ID)
 	return work
 }
 

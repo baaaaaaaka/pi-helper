@@ -64,15 +64,12 @@ jobs:
       - name: Go race tests
         env:
           CGO_ENABLED: '1'
-        run: |
-          if [[ "$RUNNER_OS" == Linux ]]; then
-            # Full-size latency tests need the runner to themselves.
-            go test -race -count=1 -p 1 ./...
-          else
-            # go list applies the native build tags and omits Linux-only packages.
-            packages=$(go list ./...)
-            go test -race -count=1 $packages
-          fi
+        run: go test -race -count=1 ./...
+      - name: History TUI latency budgets
+        if: runner.os == 'Linux'
+        run: >-
+          go test -count=1 -p=1 -parallel=1 -v ./e2e/perf
+          -run '^(TestHistoryAtScale|TestTUIReplay)$' -args -history-budgets
       - name: Release index tests
         if: runner.os == 'Linux'
         run: python3 -B .github/workflows/test_release_update_index.py

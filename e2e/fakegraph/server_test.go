@@ -2,6 +2,7 @@ package fakegraph
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -190,6 +191,53 @@ func TestAcceptedLostStoresMessageButDropsResponse(t *testing.T) {
 	}
 	if h.Fired() != 1 || len(c.s.Messages(chat)) != 1 {
 		t.Fatalf("fired=%d messages=%d, want 1/1", h.Fired(), len(c.s.Messages(chat)))
+	}
+}
+
+func TestWaitRequestObservesCompletionAfterBarrier(t *testing.T) {
+	c := newClient(t)
+	const route = "GET /me"
+	reached, resume := make(chan struct{}), make(chan struct{})
+	c.s.AddFault(Fault{Kind: FaultLatency, Route: route, Times: 1, Pause: func(ctx context.Context) {
+		close(reached)
+		select {
+		case <-resume:
+		case <-ctx.Done():
+		}
+	}})
+	req, err := http.NewRequestWithContext(t.Context(), "GET", c.s.URL()+"/v1.0/me", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	done := make(chan error, 1)
+	go func() {
+		resp, err := http.DefaultClient.Do(req)
+		if err == nil {
+			err = resp.Body.Close()
+		}
+		done <- err
+	}()
+	select {
+	case <-reached:
+	case err := <-done:
+		t.Fatalf("request completed before reaching the barrier: %v", err)
+	}
+	match := func(r Request) bool { return r.Route == route && r.Status == http.StatusOK }
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, premature := c.s.WaitRequest(canceled, 1, match)
+	go func() { close(resume) }()
+	got, ok := c.s.WaitRequest(t.Context(), 1, match)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if premature || !ok || got.Seq != 1 {
+		t.Fatalf("request matched while paused=%t, recorded after release=%t, seq=%d", premature, ok, got.Seq)
+	}
+	// A waiter that starts after the event must see the same completion.
+	if again, ok := c.s.WaitRequest(canceled, 1, match); !ok || again.Seq != got.Seq {
+		t.Fatalf("previous completion unavailable: %+v", again)
 	}
 }
 
