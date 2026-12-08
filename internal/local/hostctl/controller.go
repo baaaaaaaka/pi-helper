@@ -1,0 +1,298 @@
+// Package hostctl owns the local pih-host lifecycle and slot reservations.
+package hostctl
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/baaaaaaaka/pi-helper/internal/local/attach"
+)
+
+const (
+	IdleTimeout           = 5 * time.Minute
+	maxContendingSessions = 1024
+)
+
+var (
+	ErrCapacity   = errors.New("all host slots are in use")
+	ErrInUse      = errors.New("host is no longer recoverable")
+	ErrHostExited = errors.New("host exited unexpectedly")
+)
+
+type Activity struct {
+	LastUsed                               time.Time
+	Running, PendingInput, Question, Shell bool
+}
+
+func (a Activity) busy() bool {
+	return a.Running || a.PendingInput || a.Question || a.Shell
+}
+
+type Delivery struct {
+	InputID string
+	Text    string
+	Images  []Image
+	Mode    DeliveryMode
+}
+
+type DeliveryMode string
+
+const (
+	Steer    DeliveryMode = "steer"
+	FollowUp DeliveryMode = "follow_up"
+)
+
+type Image struct {
+	MIMEType string
+	Data     string
+}
+
+type Terminal = attach.Link
+
+// A Host owns its session write lease and replaces the previous terminal on
+// successful Attach. Activity is a cached observation, safe for concurrent reads.
+type Host interface {
+	Attach(context.Context, attach.Size) (Terminal, error)
+	Deliver(context.Context, Delivery) error
+	Activity() Activity
+	// StopIfIdle must recheck the observation and all blockers at the host,
+	// save its draft and leaf, and confirm exit before returning nil. A veto
+	// returns ErrInUse. LastUsed advances when activity starts or settles.
+	StopIfIdle(context.Context, Activity) error
+	Done() <-chan struct{}
+	Err() error // valid after Done closes
+}
+
+type Crash struct {
+	Key string
+	Err error
+}
+
+type Config struct {
+	MaxHosts              int
+	MemoryBudget, PeakRSS int64
+	Now                   func() time.Time
+	// Start returns a ready host. A failed start leaves no process running.
+	Start       func(context.Context, string) (Host, error)
+	ReportCrash func(Crash)
+}
+
+type Controller struct {
+	cfg      Config
+	limit    int
+	mu       sync.Mutex
+	used     int
+	sessions map[string]*session
+}
+
+type session struct {
+	mu       sync.Mutex
+	key      string
+	refs     int  // guarded by Controller.mu
+	reserved bool // guarded by Controller.mu
+	state    state
+	host     *instance
+	window   *window
+	last     time.Time
+}
+
+type instance struct {
+	Host
+	planned bool // guarded by the session lock
+}
+
+func New(cfg Config) (*Controller, error) {
+	if cfg.MaxHosts < 0 || cfg.MemoryBudget < 0 || cfg.PeakRSS <= 0 {
+		return nil, errors.New("invalid host slot budget")
+	}
+	if cfg.Now == nil || cfg.Start == nil || cfg.ReportCrash == nil {
+		return nil, errors.New("host clock, starter, and crash reporter are required")
+	}
+	limit := int(min(int64(cfg.MaxHosts), cfg.MemoryBudget/cfg.PeakRSS))
+	return &Controller{cfg: cfg, limit: limit, sessions: make(map[string]*session)}, nil
+}
+
+func (c *Controller) Used() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.used
+}
+
+func (c *Controller) retain(key string) (*session, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s := c.sessions[key]
+	if s == nil {
+		if len(c.sessions)-c.used >= maxContendingSessions {
+			return nil, ErrCapacity
+		}
+		s = &session{key: key}
+		c.sessions[key] = s
+	}
+	s.refs++
+	return s, nil
+}
+
+func (c *Controller) release(s *session) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s.refs--
+	c.prune(s)
+}
+
+func (c *Controller) prune(s *session) {
+	if s.refs == 0 && !s.reserved {
+		delete(c.sessions, s.key)
+	}
+}
+
+func (c *Controller) reserve(s *session) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.used >= c.limit {
+		return false
+	}
+	c.used++
+	s.reserved = true
+	return true
+}
+
+func (c *Controller) free(s *session) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.used--
+	s.reserved = false
+	c.prune(s)
+}
+
+func (c *Controller) ensure(ctx context.Context, s *session) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if s.host != nil {
+		select {
+		case <-s.host.Done():
+			return ErrHostExited
+		default:
+			return nil
+		}
+	}
+	if !c.reserve(s) {
+		if err := c.reserveAfterReap(ctx, s); err != nil {
+			return err
+		}
+	}
+	s.move(starting)
+	h, err := c.cfg.Start(ctx, s.key)
+	if err != nil {
+		s.move(stopped)
+		c.free(s)
+		return err
+	}
+	s.host = &instance{Host: h}
+	s.last = c.cfg.Now()
+	s.move(idle)
+	s.observe()
+	go c.watch(s, s.host)
+	return nil
+}
+
+func (c *Controller) watch(s *session, h *instance) {
+	<-h.Done()
+	s.mu.Lock()
+	planned := h.planned
+	if s.host == h {
+		s.host, s.window = nil, nil
+		s.move(stopped)
+		c.free(s)
+	}
+	s.mu.Unlock()
+	if !planned {
+		c.cfg.ReportCrash(Crash{Key: s.key, Err: errors.Join(ErrHostExited, h.Err())})
+	}
+}
+
+func (c *Controller) Deliver(ctx context.Context, key string, input Delivery) error {
+	s, err := c.retain(key)
+	if err != nil {
+		return err
+	}
+	defer c.release(s)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := c.ensure(ctx, s); err != nil {
+		return err
+	}
+	s.last = c.cfg.Now()
+	err = s.host.Deliver(ctx, input)
+	s.observe()
+	return err
+}
+
+func (c *Controller) Attach(ctx context.Context, key string, size attach.Size) (Terminal, error) {
+	if !size.Valid() {
+		return nil, fmt.Errorf("invalid terminal size: %+v", size)
+	}
+	s, err := c.retain(key)
+	if err != nil {
+		return nil, err
+	}
+	defer c.release(s)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := c.ensure(ctx, s); err != nil {
+		return nil, err
+	}
+	endpoint, err := s.host.Attach(ctx, size)
+	if err != nil {
+		return nil, err
+	}
+	w := &window{Terminal: endpoint, session: s, now: c.cfg.Now}
+	s.window = w
+	s.last = c.cfg.Now()
+	return w, nil
+}
+
+type window struct {
+	Terminal
+	session *session
+	now     func() time.Time
+}
+
+func (w *window) Relay(ctx context.Context, console attach.Console, resized <-chan struct{}) (attach.Reason, error) {
+	reason, err := w.Terminal.Relay(ctx, console, resized)
+	w.releaseWhenClosed()
+	return reason, err
+}
+
+func (w *window) Close() error {
+	w.session.mu.Lock()
+	defer w.session.mu.Unlock()
+	err := w.Terminal.Close()
+	w.releaseWhenClosedLocked()
+	return err
+}
+
+func (w *window) releaseWhenClosed() {
+	w.session.mu.Lock()
+	defer w.session.mu.Unlock()
+	w.releaseWhenClosedLocked()
+}
+
+func (w *window) releaseWhenClosedLocked() {
+	select {
+	case <-w.Done():
+		w.release()
+	default:
+	}
+}
+
+func (w *window) release() {
+	if w.session.window == w {
+		w.session.window = nil
+		w.session.last = w.now()
+	}
+}
