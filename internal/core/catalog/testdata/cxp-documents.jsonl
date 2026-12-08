@@ -1,0 +1,271 @@
+{"id":"chat.control-title","sources":["internal/core/engine/rename.go:45:18"],"text":"🏠 Codex Control","role":"label"}
+{"id":"chat.local-detected","sources":["internal/core/engine/control.go:333:9"],"text":"Local Codex chat detected: %s.","role":"helper","args":"s","printf":true}
+{"id":"chat.ready-commands","sources":["internal/core/engine/control.go:359:3"],"text":"Commands: `helper status` or `!status`, `helper stats`, `helper help`, `helper close` to close this Codex session in Teams."}
+{"id":"chat.ready-default-effort-line","sources":["internal/core/engine/control.go:267:194"],"text":"Reasoning effort: model default"}
+{"id":"chat.ready-default-model-line","sources":["internal/core/engine/control.go:267:121"],"text":"Model: Codex account default"}
+{"id":"chat.ready-details","sources":["internal/core/engine/control.go:360:3"],"text":"Need more details? Send `helper status`."}
+{"id":"chat.ready-directory","sources":["internal/core/engine/control.go:356:25","internal/core/engine/dashboard.go:812:26","internal/core/engine/dashboard.go:857:25"],"text":"Working directory: %s","args":"s","printf":true}
+{"id":"chat.ready-heading","sources":["internal/core/engine/control.go:349:3"],"text":"💬 Work chat is ready."}
+{"id":"chat.ready-instructions","sources":["internal/core/engine/control.go:350:3"],"text":"Send a task in this chat. Codex will start automatically and continue this session."}
+{"id":"chat.ready-project","sources":["internal/core/engine/control.go:353:3"],"text":"Project: %s","args":"s","printf":true}
+{"id":"chat.ready-session","sources":["internal/core/engine/control.go:352:3","internal/core/engine/clireq.go:403:25","internal/core/engine/dashboard.go:855:20","internal/core/engine/stats.go:156:36"],"text":"Session: %s","args":"s","printf":true}
+{"id":"chat.ready-settings","sources":["internal/core/engine/control.go:267:55"],"text":"%s\nModel: %s\nReasoning effort: %s","role":"helper","args":"sss","printf":true}
+{"id":"chat.ready-status","sources":["internal/core/engine/control.go:351:3"],"text":"Status: waiting for your first task."}
+{"id":"chat.work-created","sources":["internal/core/engine/control.go:339:10"],"text":"Work chat created: %s.","role":"helper","args":"s","printf":true}
+{"id":"chat.work-created-directory","sources":["internal/core/engine/control.go:341:11"],"text":"\nWorking directory: %s","role":"helper","args":"s","printf":true}
+{"id":"cmdtable.text-bare-mention","sources":["internal/core/engine/cmdtable.go:298:28"],"text":"Mention received, but there is no Codex request text. Add the task after `@codex`."}
+{"id":"cmdtable.text-coworker-accepted","sources":["internal/core/engine/cmdtable.go:300:28"],"text":"⏳ Codex received your question. Request accepted."}
+{"id":"cmdtable.text-coworker-command","sources":["internal/core/engine/cmdtable.go:299:28"],"text":"Only the helper owner can run helper commands in this Work chat. Send a normal question or task here and I will pass it to Codex."}
+{"id":"cmdtable.text-session-closed","sources":["internal/core/engine/cmdtable.go:292:22"],"text":"Session closed. The helper will no longer read or respond in this Teams chat.\n\nThis chat remains visible in Teams. Use the 🏠 control chat to open or create another work chat."}
+{"id":"cmdtable.text-shutdown-control-only","sources":["internal/core/engine/cmdtable.go:297:28"],"text":"`shutdown` stops the helper on all machines and can only be used in the 🏠 control chat."}
+{"id":"cmdtable.text-work-default","sources":["internal/core/engine/cmdtable.go:296:28"],"text":"`default` changes global settings and can only be used in the Control chat. Use `model` or `effort` to change only this Work chat."}
+{"id":"cmdtable.text-wrong-chat","sources":["internal/core/engine/cmdtable.go:294:18"],"text":"⚠️ Wrong chat\n\nThis is the 🏠 control chat. `helper ...` commands like `helper file`, `helper retry`, and `helper close` work inside a 💬 Work chat.\n\nTo start project work, send `new <directory>` here, then open the new Work chat and send the task there."}
+{"id":"cmdtable.usage-ask-question","sources":["internal/core/engine/cmdtable.go:167:14"],"text":"usage: `ask <question>`","role":"helper"}
+{"id":"cmdtable.usage-fork-session-for-example-fork","sources":["internal/core/engine/cmdtable.go:125:15"],"text":"Usage: `fork <session>` (for example `fork s003`). Send `list` to see sessions.","role":"helper"}
+{"id":"cmdtable.usage-helper-queue-prompt-attachments-are","sources":["internal/core/engine/cmdtable.go:23:14"],"text":"Usage: `helper queue <prompt>` (attachments are also supported).","role":"helper"}
+{"id":"cmdtable.usage-r-session-number","sources":["internal/core/engine/cmdtable.go:109:15"],"text":"usage: `r <session-number>`","role":"helper"}
+{"id":"control.create-chat.codex-control-chat-is-ready-on","sources":["internal/core/engine/control.go:238:55"],"text":"Codex control chat is ready on %s. Send `new <directory>` to start a session, or `help`.","role":"helper","args":"s","printf":true}
+{"id":"control.enqueue-control-created.work-chat-created-open-this-teams","sources":["internal/core/engine/control.go:400:3"],"text":"✅ Work chat created: %s\n\nOpen this Teams link and send your task there:\n%s\n\nIf Teams does not show it right away, search for: %s","role":"helper","args":"sss","printf":true}
+{"id":"control.inbox-title.cxp-machine-inbox","sources":["internal/core/engine/control.go:93:10"],"text":"CXP Machine Inbox"}
+{"id":"control.inbox-title.cxp-machine-inbox-2","sources":["internal/core/engine/control.go:95:9"],"text":"CXP Machine Inbox %s","args":"s","printf":true}
+{"id":"control.machine.this-machine","sources":["internal/core/engine/control.go:310:9"],"text":"this machine"}
+{"id":"control.project-label.helper-default-directory","sources":["internal/core/engine/control.go:388:10"],"text":"helper default directory"}
+{"id":"control.project-label.root","sources":["internal/core/engine/control.go:372:7"],"text":"root"}
+{"id":"footer.finished","sources":["internal/core/engine/render.go:110:17"],"text":"✅ Codex finished responding.","role":"footer"}
+{"id":"help.control","sources":["internal/core/engine/cmdtable.go:309:23"],"text":"## 🏠 Control chat\nUse this chat to choose a workspace and create or continue 💬 Work chats.\n\nStart here:\n- `p` / `projects` - choose a workspace\n- `n <directory>` / `new <directory>` - create a new Work chat for a directory\n- `new <directory> --model <model>` - create a Work chat pinned to a model\n- `model status|list|switch|reset` - inspect or change only this Control chat's model\n- `effort status|list|set|reset` - inspect or change this Control chat's reasoning effort\n- `default status` / `default model ...` / `default effort ...` - manage global defaults for future launches and chats\n- `s` / `sessions` - show sessions in the selected workspace\n- `c <number>` / `continue <number>` - continue an old local Codex session in Teams\n- `st` / `status` - show active Work chats\n- `helper rename <title>` - rename this Control chat\n- `helper rename hostname <name>` - rename this machine in all related chat titles\n- `skills` - list installed skill subscriptions\n- `shutdown` - stop the helper on all machines until `cxp teams start` is run on a machine\n\nAfter `p`, reply with a number such as `1` to open that workspace. On a workspace page, send `new` to create a Work chat in that workspace.\n\nFor quick helper questions, type the question here. For project work, use a 💬 Work chat.\n\nSend `help advanced` for all commands.","role":"helper"}
+{"id":"help.control-advanced","sources":["internal/core/engine/cmdtable.go:335:31"],"text":"## 🏠 Control chat advanced help\n\nWorkspace flow:\n- `p` / `projects` - list directories with local Codex history\n- `p 1` / `project 1` / `1` - open workspace 1 from the `projects` list\n- `new` / `n` - create a Work chat in the currently opened workspace\n- `n <directory>` / `new <directory>` - create the directory if missing, then create a Work chat there\n\nHistory flow:\n- `s` / `sessions` / `history` - list local sessions in the selected workspace\n- `c 1` / `continue 1` / `1` on a sessions page - create/open a Work chat and import that session history\n\nOther control commands:\n- `st` / `status` - list active Teams work chats\n- `d <number>` / `details <number>` - show technical IDs and details\n- `park <session-number-or-id> on|off|status` - configure automatic idle parking (default on; off keeps the cold polling tier)\n- `park <session-number-or-id>` / `resume <session-number-or-id>` / `unpark <session-number-or-id>` - manually pause or resume polling for a Work chat\n- `fork <session>` - copy a session into a new Work chat\n- `m <directory>` / `mkdir <directory>` - create a directory only\n- `ask <question>` - ask a quick helper question in this control chat\n- `helper cancel last` / `helper cancel queued` / `helper cancel running` / `helper cancel all` - stop queued/running Codex question(s) in this Control chat\n- `model status|list|switch|reset` and `effort status|list|set|reset` - inspect or change only this Control chat (`model use` aliases switch)\n- Control-only `default model ...` / `default effort ...` manage future global defaults\n- `helper rename <title>` - rename this Control chat\n- `helper rename hostname <name>` - rename this machine in the Control chat and all linked Work chats\n- `h` / `help` / `menu` - show short help\n- `helper restart` - show the safe restart confirmation\n- `helper restart now` - restart the local Teams helper after sending a confirmation\n- `shutdown` - stop the helper on all machines until `cxp teams start` is run on a machine\n- `helper update now` - update to the latest stable helper release\n- `helper update prerelease` - update to the newest helper release or pre-release\n- `codex update now` - wait for active work, then update the local Codex CLI\n- `helper webhook setup` - show a guided Workflow webhook setup flow\n- `helper webhook <url>` - enable Workflow notification cards with a Teams Workflow webhook URL\n- `helper webhook off` - disable Workflow notification cards\n- `helper skills list|add|sync|push` - manage skill subscriptions\n\nLocal CLI:\n- `cxp teams stop` / `cxp teams start` - stop the helper on all machines / start it again\n- `cxp skills install-builtin` - install or repair bundled local skills in `$HOME/.agents/skills`\n- `cxp skills migrate` - migrate managed legacy skills from `~/.codex/skills` to `$HOME/.agents/skills`\n\nwork chat commands:\nInside a 💬 Work chat, send your task as a regular Teams message. Use `helper help`, `helper status`, `helper stats`, `helper retry last`, `helper file <relative-path>`, or `helper close` for helper actions.\nStatus words: `queued`/`running` means wait, `completed` means done, `failed` or `interrupted` means check recent messages and changed files before `helper retry last`.\nIf this chat stops replying for about a minute, send `helper status`. From the control chat, `helper restart now` restarts the installed helper.\n\ncopy-ready examples:\n`p`\n`n /home/baka/project/codex-helper`\n`m ~/tmp/mobile-fix`","omit":[40],"role":"helper"}
+{"id":"help.unavailable","sources":["internal/core/engine/cmdtable.go:183:9"],"text":"`%s` is not available in this helper version yet.","role":"helper","args":"s","printf":true}
+{"id":"help.unknown-control","sources":["internal/core/engine/cmdtable.go:242:9"],"text":"unknown control command: `%s`\n\n%s","role":"helper","args":"ss","printf":true}
+{"id":"help.unknown-work","sources":["internal/core/engine/cmdtable.go:250:9"],"text":"unknown work chat command: `%s`\n\n%s","role":"helper","args":"ss","printf":true}
+{"id":"help.work","sources":["internal/core/engine/cmdtable.go:389:23"],"text":"💬 Work chat\nSend your task as a regular Teams message. Messages starting with `helper` or `!` are helper commands.\n\nCommon commands:\nRegular messages add input to the current task while it runs; otherwise they start a new task.\n`helper queue <prompt>` - wait for a separate task (attachments supported)\n`helper status` or `!status` - check progress\n`helper stats` or `!stats` - show Codex token usage from the linked local history, grouped by model and service tier\n`helper file <relative-path>` or `!file <relative-path>` - upload a file prepared in the helper's Teams upload folder\n`helper close` or `!close` - close this Codex session in Teams\n`helper details` or `!details` - show debug IDs and links\n`helper park on|off|status` - configure automatic idle parking (default on)\n`model status`, `model use <model> [effort]`, `model reset`, or `model fork <model>` - inspect or change this Work chat model\n`effort status`, `effort list`, `effort set <value>`, or `effort reset` - inspect or change this Work chat's reasoning effort\n`helper goal` - show this chat's Codex goal; `helper goal <objective>` sets it and makes it active; `helper goal active` / `helper goal pause` resume or pause it\n`default ...` - global defaults are Control-chat-only\n`helper publish-history` - import a paused local Codex history backlog\n`helper publish-history full` - publish the complete local Codex history once to this chat\n`helper skills list` / `helper skills add <url>` / `helper skills push` / `helper skills push confirm` - inspect and push skill subscriptions\n\nSend `helper help advanced` for retry, cancel, and rename commands.","omit":[14],"trim":", grouped by model and service tier","role":"helper"}
+{"id":"help.work-advanced","sources":["internal/core/engine/cmdtable.go:413:31"],"text":"💬 Work chat advanced help\n`helper status` or `!status` - check progress\n`helper stats` or `!stats` - show Codex token usage by model/service-tier combination, cache/context analysis, and rate-limit metadata when Codex recorded it\n`helper details` or `!details` - show IDs and debug details\n`helper rename <title>` or `!rename <title>` - rename this Teams chat\n`helper rename hostname <name>` - rename this machine in all related chat titles\n`helper file <relative-path>` or `!file <relative-path>` - upload a file prepared in the helper's Teams upload folder\n`helper close` or `!close` - close this Codex session in Teams\n`helper park on|off|status` - configure automatic idle parking (default on; off survives restarts)\n`helper park <session-number-or-id>` / `helper resume <session-number-or-id>` / `helper unpark <session-number-or-id>` - manually pause or resume polling for a Work chat\n`helper unpause` - resume auto-start after a pause (requests sent while paused are not run)\n`helper fork` - copy this session into a new Work chat\n`helper goal` / `helper goal <objective>` / `helper goal active` / `helper goal pause` - show, set, resume or pause this chat's Codex goal (Codex keeps working on an active goal by itself; `helper cancel` pauses it)\n`helper publish-history` or `!ph` - import a paused local Codex history backlog\n`helper publish-history full` - publish the complete local Codex history once to this chat\n`helper queue <prompt>` - enqueue a separate task; the prompt is kept as text, including helper commands\nadvanced commands: `helper retry last`, `helper retry <turn-id>` / `!retry <turn-id>`, or `helper cancel last`, `helper cancel queued`, `helper cancel running`, `helper cancel all`, `helper cancel <turn-id>` / `!cancel <turn-id>`\nStatus words: `queued`/`running` means wait, `completed` means done, `failed` or `interrupted` means check recent messages and changed files before `helper retry last`.\nOther text, including unknown slash-prefixed text, is sent to Codex.","omit":[12],"trim":" by model/service-tier combination, cache/context analysis, and rate-limit metadata when Codex recorded it","role":"helper"}
+{"id":"label.answer","sources":["internal/core/engine/state.go:38:16"],"text":"🤖 ✅ Codex answer","role":"label"}
+{"id":"label.helper","sources":["internal/core/engine/state.go:36:16"],"text":"🔧 Helper","role":"label"}
+{"id":"label.new-session","sources":["internal/tui/tui.go:1308:18"],"text":"(New Agent)","role":"label"}
+{"id":"label.status","sources":["internal/core/engine/state.go:39:16"],"text":"🤖 ⏳ Codex status","role":"label"}
+{"id":"label.user","sources":["internal/core/engine/state.go:37:16"],"text":"🧑‍💻 User","role":"label"}
+{"id":"note.model","sources":["internal/core/engine/render.go:153:17"],"text":"model - %s, effort - %s, tier - %s","role":"note"}
+{"id":"notify.send-card.codex-chat-ready","sources":["internal/core/engine/notify.go:320:21","internal/core/engine/notify.go:370:67"],"text":"💬 Codex chat ready","role":"label"}
+{"id":"notify.send-card.codex-finished","sources":["internal/core/engine/notify.go:308:20"],"text":"✅ Codex finished","role":"label"}
+{"id":"notify.send-card.codex-needs-attention","sources":["internal/core/engine/notify.go:314:49","internal/core/engine/notify.go:368:67"],"text":"⚠️ Codex needs attention","role":"label"}
+{"id":"notify.send-card.new-local-codex-chat-detected","sources":["internal/core/engine/notify.go:316:21"],"text":"💬 New local Codex chat detected","role":"label"}
+{"id":"notify.send-card.open-answer","sources":["internal/core/engine/notify.go:309:131"],"text":"Open answer","role":"label"}
+{"id":"notify.send-card.open-control","sources":["internal/core/engine/notify.go:312:88"],"text":"Open Control","role":"label"}
+{"id":"notify.send-card.open-this-chat-to-start-or","sources":["internal/core/engine/notify.go:321:18"],"text":"Open this chat to start or continue the task."}
+{"id":"notify.send-card.open-this-chat-to-watch-the","sources":["internal/core/engine/notify.go:317:18"],"text":"Open this chat to watch the answer and continue from the full local context."}
+{"id":"notify.send-card.the-answer-is-ready-in-the","sources":["internal/core/engine/notify.go:308:42","internal/core/engine/runner.go:1092:41"],"text":"The answer is ready in the work chat."}
+{"id":"question_marker.pending-question-items.q","sources":["internal/core/engine/question_marker.go:282:53"],"text":"Q%d","args":"d","printf":true}
+{"id":"question_marker.question-marker-prefix","sources":["internal/core/engine/question_marker.go:17:31"],"text":"❓Pending agent question"}
+{"id":"question_marker.queue-question-marker.questions-are-being-delivered","sources":["internal/core/engine/question_marker.go:125:138"],"text":"Questions are being delivered"}
+{"id":"question_marker.queue-question-marker.questions-page","sources":["internal/core/engine/question_marker.go:92:55"],"text":"Questions · page %d/%d","args":"dd","printf":true}
+{"id":"questions.cmd-answer.invalid-question-number","sources":["internal/core/engine/questions.go:417:14"],"text":"Invalid question number.","role":"helper"}
+{"id":"questions.cmd-answer.question-not-found-in-this-chat","sources":["internal/core/engine/questions.go:437:14"],"text":"Question not found in this chat."}
+{"id":"questions.cmd-answer.secret-input-is-not-supported-in","sources":["internal/core/engine/questions.go:470:16"],"text":"Secret input is not supported in Teams. Do not post secrets here."}
+{"id":"questions.cmd-answer.this-chat-is-not-active-the","sources":["internal/core/engine/questions.go:449:14"],"text":"This chat is not active. The answer was not sent."}
+{"id":"questions.cmd-answer.this-question-belongs-to-a-different","sources":["internal/core/engine/questions.go:457:14"],"text":"This question belongs to a different Codex session."}
+{"id":"questions.cmd-answer.this-question-has-already-been-answered","sources":["internal/core/engine/questions.go:466:16"],"text":"This question has already been answered or skipped."}
+{"id":"questions.cmd-answer.this-question-is-already-resolved-expired","sources":["internal/core/engine/questions.go:441:14"],"text":"This question is already resolved, expired, or being submitted."}
+{"id":"questions.cmd-answer.usage-helper-answer-q-number-answer","sources":["internal/core/engine/questions.go:412:14"],"text":"Usage: `helper answer Q<number> <answer>` or `helper answer Q<number> --skip`.","role":"helper"}
+{"id":"questions.question-doc.answer","sources":["internal/core/engine/questions.go:52:15"],"text":"Answer"}
+{"id":"questions.question-doc.answer-quote-this-message-and-reply","sources":["internal/core/engine/questions.go:80:20"],"text":"\n\n↩️ **Answer:** Quote this message and reply with "}
+{"id":"questions.question-doc.answer-recorded","sources":["internal/core/engine/questions.go:47:10","internal/core/engine/questions.go:58:14"],"text":"Answer recorded"}
+{"id":"questions.question-doc.answer-recorded-question-s-remaining-answer","sources":["internal/core/engine/questions.go:65:11"],"text":"%s\n\nAnswer recorded · %d question(s) remaining\n\n**Answer:** %s","args":"sds","printf":true}
+{"id":"questions.question-doc.answer-submitted","sources":["internal/core/engine/questions.go:43:10"],"text":"Answer submitted"}
+{"id":"questions.question-doc.checking-delivery","sources":["internal/core/engine/questions.go:41:10"],"text":"Checking delivery"}
+{"id":"questions.question-doc.codex-is-waiting-for-your-answer","sources":["internal/core/engine/questions.go:23:12"],"text":"⏸️ Codex is waiting for your answer."}
+{"id":"questions.question-doc.delivery-unconfirmed","sources":["internal/core/engine/questions.go:37:10"],"text":"Delivery unconfirmed"}
+{"id":"questions.question-doc.expired","sources":["internal/core/engine/questions.go:35:10"],"text":"Expired"}
+{"id":"questions.question-doc.layout","sources":["internal/core/engine/questions.go:72:3"],"text":"\n\n**%s. %s**","args":"ss","printf":true}
+{"id":"questions.question-doc.layout-2","sources":["internal/core/engine/questions.go:84:29"],"text":"**%s**","args":"s","printf":true}
+{"id":"questions.question-doc.or-use-helper-answer-q-answer","sources":["internal/core/engine/questions.go:90:3"],"text":"\nOr use `helper answer Q%d <answer>`.","args":"d","printf":true}
+{"id":"questions.question-doc.or-your-own-answer","sources":["internal/core/engine/questions.go:86:21"],"text":"%s, or your own answer.","args":"s","printf":true}
+{"id":"questions.question-doc.q","sources":["internal/core/engine/questions.go:67:33"],"text":"✓ Q%d · %s","role":"label","args":"ds","printf":true}
+{"id":"questions.question-doc.q-question-from-codex","sources":["internal/core/engine/questions.go:22:11"],"text":"❓ Q%d · Question from Codex","role":"label","args":"d","printf":true}
+{"id":"questions.question-doc.recorded-answer","sources":["internal/core/engine/questions.go:54:15"],"text":"Recorded answer"}
+{"id":"questions.question-doc.reply-requested-unanswered-questions-are-skipped","sources":["internal/core/engine/questions.go:27:12"],"text":"⏳ Reply requested. Unanswered questions are skipped after 2 minutes."}
+{"id":"questions.question-doc.reply-requested-your-other-answers-are","sources":["internal/core/engine/questions.go:29:13"],"text":"⏳ Reply requested. Your other answers are recorded."}
+{"id":"questions.question-doc.reply-when-ready-codex-does-not","sources":["internal/core/engine/questions.go:25:12"],"text":"▶️ Reply when ready. Codex does not wait for your answer."}
+{"id":"questions.question-doc.resolved","sources":["internal/core/engine/questions.go:45:10"],"text":"Resolved"}
+{"id":"questions.question-doc.secret-input-is-not-supported-in","sources":["internal/core/engine/questions.go:78:20"],"text":"\n\n🔒 Secret input is not supported in Teams. Use a supported secure input method; do not post secrets here."}
+{"id":"questions.question-doc.skip-question-helper-answer-q-skip","sources":["internal/core/engine/questions.go:92:2"],"text":"\n\n⏭️ **Skip question:** `helper answer Q%d --skip`","args":"d","printf":true}
+{"id":"questions.question-doc.skipped","sources":["internal/core/engine/questions.go:39:10"],"text":"Skipped"}
+{"id":"questions.question-doc.your-answer","sources":["internal/core/engine/questions.go:88:21"],"text":"your answer."}
+{"id":"questions.question-mention.open-chat","sources":["internal/core/engine/questions.go:718:11"],"text":"\n\n[Open chat](%s)","args":"s","printf":true}
+{"id":"questions.question-notice.codex-question-delivery-unconfirmed","sources":["internal/core/engine/questions.go:692:15"],"text":"⚠️ Codex question delivery unconfirmed","role":"label"}
+{"id":"questions.question-notice.open-the-chat-to-check-the","sources":["internal/core/engine/questions.go:693:12"],"text":"%s\n\nOpen the chat to check the question, or answer in Codex TUI.","args":"s","printf":true}
+{"id":"questions.question-notification.codex-has-a-question","sources":["internal/core/engine/questions.go:670:13"],"text":"❓ Codex has a question","role":"label"}
+{"id":"questions.question-notification.codex-has-questions","sources":["internal/core/engine/questions.go:672:13"],"text":"❓ Codex has %d questions","role":"label","args":"d","printf":true}
+{"id":"questions.question-notification.reply-requested","sources":["internal/core/engine/questions.go:678:12"],"text":"Reply requested"}
+{"id":"questions.question-notification.reply-when-ready","sources":["internal/core/engine/questions.go:676:12"],"text":"Reply when ready"}
+{"id":"questions.question-notification.waiting-for-your-answer","sources":["internal/core/engine/questions.go:674:12"],"text":"Waiting for your answer"}
+{"id":"questions.reject-question-reply.this-question-is-no-longer-available","sources":["internal/core/engine/questions.go:652:10"],"text":"This question is no longer available in this Codex session. The answer was not sent."}
+{"id":"rename.cmd-rename-hostname.and-more","sources":["internal/core/engine/rename.go:517:27"],"text":"- and %d more","args":"d","printf":true}
+{"id":"rename.cmd-rename-hostname.control-chat","sources":["internal/core/engine/rename.go:491:12"],"text":"control chat"}
+{"id":"rename.cmd-rename-hostname.control-chat-not-bound","sources":["internal/core/engine/rename.go:506:25"],"text":"Control chat: not bound"}
+{"id":"rename.cmd-rename-hostname.control-chat-updated","sources":["internal/core/engine/rename.go:504:25"],"text":"Control chat: updated"}
+{"id":"rename.cmd-rename-hostname.hostname-renamed-new-hostname","sources":["internal/core/engine/rename.go:501:20"],"text":"Hostname renamed.\n\nNew hostname: %s","args":"s","printf":true}
+{"id":"rename.cmd-rename-hostname.some-chat-titles-were-not-updated","sources":["internal/core/engine/rename.go:514:29"],"text":"Some chat titles were not updated:"}
+{"id":"rename.cmd-rename-hostname.usage-helper-rename-hostname-name","sources":["internal/core/engine/rename.go:418:14"],"text":"usage: `helper rename hostname <name>`","role":"helper"}
+{"id":"rename.cmd-rename-hostname.work-chats-updated","sources":["internal/core/engine/rename.go:512:24"],"text":"Work chats: %d updated","args":"d","printf":true}
+{"id":"rename.cmd-rename.rename-failed","sources":["internal/core/engine/rename.go:363:14","internal/core/engine/rename.go:398:14","internal/core/engine/rename.go:467:14"],"text":"rename failed: %s","role":"helper","args":"s","printf":true}
+{"id":"rename.cmd-rename.usage-helper-rename-title","sources":["internal/core/engine/rename.go:350:14"],"text":"usage: `helper rename <title>`","role":"helper"}
+{"id":"rename.cmd-rename.work-chat-renamed-new-title-use","sources":["internal/core/engine/rename.go:366:13"],"text":"Work chat renamed.\n\nNew title:\n%s\n\nUse `helper details` to see the full Teams title and link.","role":"helper","args":"s","printf":true}
+{"id":"rename.join-title.layout","sources":["internal/core/engine/rename.go:142:28"],"text":" - "}
+{"id":"rename.machine-part.machine","sources":["internal/core/engine/rename.go:105:9"],"text":"machine"}
+{"id":"rename.rename-control.control-chat-renamed-new-title","sources":["internal/core/engine/rename.go:401:13"],"text":"Control chat renamed.\n\nNew title:\n%s","role":"helper","args":"s","printf":true}
+{"id":"rename.rename-control.rename-failed-control-chat-is-not","sources":["internal/core/engine/rename.go:393:14"],"text":"rename failed: control chat is not bound yet","role":"helper"}
+{"id":"rename.rename-control.usage-helper-rename-title-or-rename","sources":["internal/core/engine/rename.go:380:14"],"text":"usage: `helper rename <title>` or `rename <title>`","role":"helper"}
+{"id":"rename.work-marker","sources":["internal/core/engine/rename.go:46:18"],"text":"💬","role":"label"}
+{"id":"render.info-notes.goal-status","sources":["internal/core/engine/render.go:161:41"],"text":"🎯 Goal status","role":"label"}
+{"id":"render.info-notes.unconfirmed","sources":["internal/core/engine/render.go:161:67"],"text":"unconfirmed"}
+{"id":"render.label-goal","sources":["internal/core/engine/render.go:151:17"],"text":"🎯 Active goal","role":"label"}
+{"id":"render.prompt-confirmation.received-at","sources":["internal/core/engine/render.go:74:11"],"text":"\n\nReceived at %s","args":"s","printf":true}
+{"id":"render.text-accepted","sources":["internal/core/engine/render.go:109:17"],"text":"⏳ Codex is working. Request accepted.","role":"helper"}
+{"id":"render.text-active","sources":["internal/core/engine/render.go:121:20"],"text":"Codex did not run this request: the session is open in another Codex window that is writing to it. Close it there (or wait until it is idle) and resend.","role":"status"}
+{"id":"render.text-duplicate","sources":["internal/core/engine/render.go:120:20"],"text":"Duplicate request ignored (same text within 3 minutes). Send `helper retry` to run it again.","role":"helper"}
+{"id":"render.text-held","sources":["internal/core/engine/render.go:119:20"],"text":"Request held: this chat is paused, so new requests do not run. It will not run later by itself; resend it once the chat is resumed.","role":"helper"}
+{"id":"render.text-interrupted","sources":["internal/core/engine/render.go:115:22"],"text":"Codex request interrupted before the helper could confirm a final answer.\n\nCheck recent messages and changed files first. If no final answer appears, resend the message or use `helper retry last`.","role":"status"}
+{"id":"render.text-not-started","sources":["internal/core/engine/render.go:116:22"],"text":"The previous request did not run: the helper stopped before Codex accepted it. Send `helper retry last` to run it, or resend it.","role":"status"}
+{"id":"render.text-restarted","sources":["internal/core/engine/render.go:118:20"],"text":"✅ Helper restart completed\n\nThe Teams helper is back online. Send `st` to check status.","role":"helper"}
+{"id":"render.text-steer-queued","sources":["internal/core/engine/render.go:114:22"],"text":"Input could not be added to the current Codex request. It is queued for a later turn.","role":"helper"}
+{"id":"render.text-trying-to-steer","sources":["internal/core/engine/render.go:113:22"],"text":"Received. Trying to add this input to the current Codex request. Use `helper queue <prompt>` to run it as a separate task.","role":"helper"}
+{"id":"render.text-unconfirmed","sources":["internal/core/engine/render.go:122:20"],"text":"A reply could not be confirmed as delivered, so it was not sent again to avoid a duplicate. Ask again if it is missing.","role":"helper"}
+{"id":"render.text-unconfirmed-retried","sources":["internal/core/engine/render.go:125:27"],"text":"A reply could not be confirmed as delivered, even after sending it a second time. Ask again if it is missing.","role":"helper"}
+{"id":"silence.minutes.min","sources":["internal/core/engine/silence.go:450:9"],"text":"%d min","args":"d","printf":true}
+{"id":"silence.minutes.s","sources":["internal/core/engine/silence.go:448:10"],"text":"%d s","args":"d","printf":true}
+{"id":"silence.queued-ack.behind-1-other-queued-request","sources":["internal/core/engine/silence.go:368:11"],"text":", behind 1 other queued request"}
+{"id":"silence.queued-ack.behind-other-queued-requests","sources":["internal/core/engine/silence.go:370:11"],"text":", behind %d other queued requests","args":"d","printf":true}
+{"id":"silence.queued-ack.queued-your-request-will-run-after","sources":["internal/core/engine/silence.go:362:10"],"text":"⏳ **Queued.** Your request will run after the current one finishes"}
+{"id":"silence.queued-ack.queued-your-request-will-run-when","sources":["internal/core/engine/silence.go:364:10"],"text":"⏳ **Queued.** Your request will run when the current work in this chat finishes"}
+{"id":"silence.queued-ack.running-now","sources":["internal/core/engine/silence.go:375:29"],"text":"**Running now:** %s","args":"s","printf":true}
+{"id":"silence.queued-ack.to-cancel-it-helper-cancel-cancels","sources":["internal/core/engine/silence.go:373:12"],"text":"To cancel it: `helper cancel` (cancels the newest queued request)."}
+{"id":"silence.queued-ack.to-interrupt-the-running-one-helper","sources":["internal/core/engine/silence.go:378:13"],"text":" To interrupt the running one: `helper cancel running`."}
+{"id":"silence.quiet-duration.less-than-1m","sources":["internal/core/engine/silence.go:348:10"],"text":"less than 1m"}
+{"id":"silence.quote-prompt.attachments-only","sources":["internal/core/engine/silence.go:439:10"],"text":"(attachments only)"}
+{"id":"silence.quote-prompt.layout","sources":["internal/core/engine/silence.go:441:9"],"text":"“%s”","args":"s","printf":true}
+{"id":"silence.run-activity-locked.no-codex-activity-for","sources":["internal/core/engine/silence.go:40:10"],"text":"No Codex activity for %s.","args":"s","printf":true}
+{"id":"silence.run-activity-locked.no-codex-activity-for-it-may","sources":["internal/core/engine/silence.go:33:10"],"text":"No Codex activity for %s. It may be stuck.","args":"s","printf":true}
+{"id":"silence.run-activity-locked.waiting-for-a-scheduled-tool","sources":["internal/core/engine/silence.go:25:10"],"text":"Waiting for a scheduled tool."}
+{"id":"silence.run-activity-locked.waiting-for-your-response","sources":["internal/core/engine/silence.go:21:10"],"text":"Waiting for your response."}
+{"id":"silence.starting-batch.and-more","sources":["internal/core/engine/silence.go:409:4"],"text":"\n…and %d more.","args":"d","printf":true}
+{"id":"silence.starting-batch.layout","sources":["internal/core/engine/silence.go:412:3"],"text":"\n%d. %s","args":"ds","printf":true}
+{"id":"silence.starting-batch.next-to-run","sources":["internal/core/engine/silence.go:401:2"],"text":"▶️ **Next to run**\n%s","args":"s","printf":true}
+{"id":"silence.starting-batch.still-queued","sources":["internal/core/engine/silence.go:406:2"],"text":"\n\n---\n\n⏳ **Still queued (%d)**","args":"d","printf":true}
+{"id":"silence.still-queued.an-earlier-request-in-this-chat","sources":["internal/core/engine/silence.go:418:12"],"text":"An earlier request in this chat is still running."}
+{"id":"silence.still-queued.still-waiting-queued-for-it-runs","sources":["internal/core/engine/silence.go:431:9"],"text":"⏳ Still waiting (queued for %s): %s\n\n%s It runs after this clears. If this looks stale, send `helper status` here. To drop the last queued request, send `helper cancel last`.","args":"sss","printf":true}
+{"id":"silence.still-queued.the-helper-is-checking-whether-codex","sources":["internal/core/engine/silence.go:425:12"],"text":"The helper is checking whether Codex received earlier additional input."}
+{"id":"silence.still-queued.the-helper-is-still-delivering-messages","sources":["internal/core/engine/silence.go:427:12"],"text":"The helper is still delivering messages from an earlier request to this chat."}
+{"id":"silence.still-queued.this-chat-is-paused-helper-unpause","sources":["internal/core/engine/silence.go:429:12"],"text":"This chat is paused; `helper unpause` resumes it."}
+{"id":"silence.stuck.codex-has-not-produced-any-update","sources":["internal/core/engine/silence.go:341:9"],"text":"Codex has not produced any update for %s. It may be stuck.\n\nI will not retry automatically. To stop the running request, send `helper cancel running` in this chat.","args":"s","printf":true}
+{"id":"silence.text-silence-cancel","sources":["internal/core/engine/silence.go:328:27"],"text":"This is taking longer than usual. To stop the running request, send `helper cancel running` in this chat."}
+{"id":"silence.text-silent","sources":["internal/core/engine/silence.go:326:20"],"text":"Still working. No new Codex update yet."}
+{"id":"silence.watch-silence.this-run-has-not-reported-a","sources":["internal/core/engine/silence.go:116:116"],"text":"This run has not reported a result. You can keep waiting, or send `helper cancel running` to stop this run.","role":"helper"}
+{"id":"stats.aggregation-analysis.could-not-verify-native-counter-recovery","sources":["internal/core/engine/stats.go:554:25"],"text":"could not verify native-counter recovery for %d advancing update(s) without `last_token_usage`; totals remain reconstructed as reset epochs","args":"d","printf":true}
+{"id":"stats.aggregation-analysis.native-latest-cumulative-total-reconstructed-conversation","sources":["internal/core/engine/stats.go:551:25"],"text":"native latest cumulative total: %s; reconstructed conversation total: %s","args":"ss","printf":true}
+{"id":"stats.aggregation-analysis.usage-reconstruction-overflowed-int64-and-was","sources":["internal/core/engine/stats.go:557:25"],"text":"usage reconstruction overflowed int64 and was saturated; reported totals are incomplete"}
+{"id":"stats.all-chats-scope","sources":["internal/core/engine/stats.go:206:18"],"text":"🧮 ALL WORK CHATS · "}
+{"id":"stats.all-stats.per-chat","sources":["internal/core/engine/stats.go:421:29"],"text":"%sper chat:","args":"s","printf":true}
+{"id":"stats.all-stats.read-local-codex-transcript-failed","sources":["internal/core/engine/stats.go:389:26"],"text":"%s: read local Codex transcript failed: %s","args":"ss","printf":true}
+{"id":"stats.all-stats.scope-all-work-chats","sources":["internal/core/engine/stats.go:368:36"],"text":"Scope: all Work chats"}
+{"id":"stats.all-stats.subagent-usage-could-not-be-established","sources":["internal/core/engine/stats.go:401:27"],"text":"%s: subagent usage could not be established and is not included","args":"s","printf":true}
+{"id":"stats.all-stats.token-usage-unavailable-no-codex-usage","sources":["internal/core/engine/stats.go:414:29"],"text":"Token usage unavailable: no Codex usage event was found in the Work chats' transcripts."}
+{"id":"stats.all-stats.work-chats-with-token-usage-of","sources":["internal/core/engine/stats.go:412:28"],"text":"Work chats with token usage: %d of %d","args":"dd","printf":true}
+{"id":"stats.cache-hit-rate","sources":["internal/core/engine/stats.go:801:71"],"text":"Cache hit rate"}
+{"id":"stats.cache-hit-rate-2","sources":["internal/core/engine/stats.go:801:89"],"text":"cache hit rate"}
+{"id":"stats.diagnostic-lines.diagnostics-skipped-malformed-non-usage-transcript","sources":["internal/core/engine/stats.go:652:18"],"text":"Diagnostics: skipped malformed/non-usage transcript lines (%s).","args":"s","printf":true}
+{"id":"stats.input","sources":["internal/core/engine/stats.go:801:51","internal/core/engine/stats.go:801:60"],"text":"input"}
+{"id":"stats.main-agent-lines.cache-hit-rate-n-a","sources":["internal/core/engine/stats.go:230:4","internal/core/engine/stats.go:320:4","internal/core/engine/stats.go:442:29"],"text":"Cache hit rate: N/A"}
+{"id":"stats.main-agent-lines.conversation-total","sources":["internal/core/engine/stats.go:240:26"],"text":"Conversation total:"}
+{"id":"stats.main-agent-lines.last-recorded-model-usage","sources":["internal/core/engine/stats.go:236:26"],"text":"Last recorded model usage:"}
+{"id":"stats.main-agent-lines.model-effort-breakdown-not-reported","sources":["internal/core/engine/stats.go:231:4"],"text":"Model/effort breakdown: not reported"}
+{"id":"stats.main-agent-lines.rate-limits","sources":["internal/core/engine/stats.go:257:29"],"text":"%srate limits:","args":"s","printf":true}
+{"id":"stats.main-agent-lines.source-diagnostics","sources":["internal/core/engine/stats.go:265:29"],"text":"%ssource diagnostics:","args":"s","printf":true}
+{"id":"stats.main-agent-lines.status-no-codex-usage-event-was","sources":["internal/core/engine/stats.go:228:4"],"text":"Status: no Codex usage event was found"}
+{"id":"stats.main-agent-lines.token-usage-not-reported","sources":["internal/core/engine/stats.go:229:4"],"text":"Token usage: not reported"}
+{"id":"stats.main-agent-lines.unavailable","sources":["internal/core/engine/stats.go:227:29"],"text":"%sUNAVAILABLE:","args":"s","printf":true}
+{"id":"stats.main-scope","sources":["internal/core/engine/stats.go:204:18"],"text":"🧠 MAIN AGENT · "}
+{"id":"stats.metadata-lines.aggregation-ignored-non-advancing-usage-snapshot","sources":["internal/core/engine/stats.go:302:30"],"text":"Aggregation: ignored %d non-advancing usage snapshot(s); observed %d native cumulative counter reset(s) and %d recovery event(s).","args":"ddd","printf":true}
+{"id":"stats.metadata-lines.at-transcript-line","sources":["internal/core/engine/stats.go:281:10"],"text":" at transcript line %s","args":"s","printf":true}
+{"id":"stats.metadata-lines.reliability-codex-token-count-metadata-was","sources":["internal/core/engine/stats.go:305:29"],"text":"Reliability: Codex `token_count` metadata was found, but it did not contain a usage snapshot."}
+{"id":"stats.metadata-lines.reliability-reconstructed-conversation-usage-from-unique","sources":["internal/core/engine/stats.go:300:29"],"text":"Reliability: reconstructed conversation usage from %d unique Codex `token_count` update(s) in local history; malformed trailing JSONL lines are ignored and reported below.","args":"d","printf":true}
+{"id":"stats.metadata-lines.reliability-using-runner-usage-fallback-because","sources":["internal/core/engine/stats.go:298:29"],"text":"Reliability: using runner usage fallback because no `token_count` event was found; conversation totals and context-window analysis may be incomplete."}
+{"id":"stats.metadata-lines.source-aggregation-usage-and-model-effort","sources":["internal/core/engine/stats.go:294:29"],"text":"Source aggregation: usage and model/effort details are combined across the linked parent transcripts; latest context and rate-limit metadata comes from the newest transcript."}
+{"id":"stats.metadata-lines.sources-linked-parent-transcripts","sources":["internal/core/engine/stats.go:288:29"],"text":"Sources: %d linked parent transcripts","args":"d","printf":true}
+{"id":"stats.metadata-lines.token-usage-unavailable-no-codex-usage","sources":["internal/core/engine/stats.go:306:8"],"text":"Token usage unavailable: no Codex usage event was found in the linked transcript."}
+{"id":"stats.model-detail.model-effort-breakdown-unavailable","sources":["internal/core/engine/stats.go:346:18"],"text":"Model/effort breakdown: unavailable"}
+{"id":"stats.model-usage-analysis.model-effort-attribution-model-s-per","sources":["internal/core/engine/stats.go:509:20"],"text":"model/effort attribution: %d model(s), %d per-effort group(s)","args":"dd","printf":true}
+{"id":"stats.model-usage-analysis.model-or-effort-group-s-total","sources":["internal/core/engine/stats.go:511:25"],"text":"%d model or effort group(s), %s total, have missing metadata; they remain `unknown` instead of being guessed or merged","args":"ds","printf":true}
+{"id":"stats.model-usage-lines.effort","sources":["internal/core/engine/stats.go:481:30"],"text":"Effort: %s","args":"s","printf":true}
+{"id":"stats.model-usage-lines.model","sources":["internal/core/engine/stats.go:478:25"],"text":"Model: %s","args":"s","printf":true}
+{"id":"stats.model-usage-lines.overall","sources":["internal/core/engine/stats.go:478:44"],"text":"Overall:"}
+{"id":"stats.output","sources":["internal/core/engine/stats.go:801:109","internal/core/engine/stats.go:801:119"],"text":"output"}
+{"id":"stats.rate-limit-lines.balance","sources":["internal/core/engine/stats.go:579:26"],"text":"balance %s","args":"s","printf":true}
+{"id":"stats.rate-limit-lines.credits","sources":["internal/core/engine/stats.go:581:27"],"text":"- credits: %s","args":"s","printf":true}
+{"id":"stats.rate-limit-lines.limit-id","sources":["internal/core/engine/stats.go:609:25"],"text":"- limit id: %s","args":"s","printf":true}
+{"id":"stats.rate-limit-lines.limit-name","sources":["internal/core/engine/stats.go:612:25"],"text":"- limit name: %s","args":"s","printf":true}
+{"id":"stats.rate-limit-lines.not-available","sources":["internal/core/engine/stats.go:576:26"],"text":"not available"}
+{"id":"stats.rate-limit-lines.plan","sources":["internal/core/engine/stats.go:615:25"],"text":"- plan: %s","args":"s","printf":true}
+{"id":"stats.rate-limit-lines.reached-type","sources":["internal/core/engine/stats.go:618:25"],"text":"- reached type: %s","args":"s","printf":true}
+{"id":"stats.rate-limit-lines.remaining","sources":["internal/core/engine/stats.go:589:26"],"text":"%s remaining","args":"s","printf":true}
+{"id":"stats.rate-limit-lines.reset","sources":["internal/core/engine/stats.go:592:26"],"text":"reset %s","args":"s","printf":true}
+{"id":"stats.rate-limit-lines.used","sources":["internal/core/engine/stats.go:586:26"],"text":"%.1f%% used","args":"f","printf":true}
+{"id":"stats.rate-limit-lines.window","sources":["internal/core/engine/stats.go:595:26","internal/core/engine/stats.go:598:26"],"text":"window %s","args":"s","printf":true}
+{"id":"stats.request-status.completed","sources":["internal/core/engine/stats.go:460:10"],"text":"completed"}
+{"id":"stats.request-status.failed","sources":["internal/core/engine/stats.go:462:10"],"text":"failed"}
+{"id":"stats.request-status.interrupted","sources":["internal/core/engine/stats.go:464:10"],"text":"interrupted"}
+{"id":"stats.request-status.queued","sources":["internal/core/engine/stats.go:456:10"],"text":"queued"}
+{"id":"stats.request-status.running","sources":["internal/core/engine/stats.go:458:10"],"text":"running"}
+{"id":"stats.request-status.unknown","sources":["internal/core/engine/stats.go:466:10"],"text":"unknown"}
+{"id":"stats.rows-table.input-cache-hit-rate-output-total","sources":["internal/core/engine/stats.go:872:18"],"text":"| %s | input | Cache hit rate | output | total |","args":"s","printf":true}
+{"id":"stats.stats-section.chat","sources":["internal/core/engine/stats.go:778:30"],"text":"Chat"}
+{"id":"stats.stats-section.conversation-total","sources":["internal/core/engine/stats.go:762:32"],"text":"Conversation total"}
+{"id":"stats.stats-section.effort","sources":["internal/core/engine/stats.go:766:39"],"text":"Effort"}
+{"id":"stats.stats-section.last-recorded-model-usage","sources":["internal/core/engine/stats.go:759:32"],"text":"Last recorded model usage"}
+{"id":"stats.stats-section.layout","sources":["internal/core/engine/stats.go:786:42"],"text":"| --- | --- |"}
+{"id":"stats.stats-section.layout-2","sources":["internal/core/engine/stats.go:789:24"],"text":"| **%s** | %s |","args":"ss","printf":true}
+{"id":"stats.stats-section.model","sources":["internal/core/engine/stats.go:766:30"],"text":"Model"}
+{"id":"stats.stats-section.overall","sources":["internal/core/engine/stats.go:738:31"],"text":"Overall"}
+{"id":"stats.stats-section.overall-2","sources":["internal/core/engine/stats.go:771:29"],"text":"overall"}
+{"id":"stats.stats-section.status-value","sources":["internal/core/engine/stats.go:786:20"],"text":"| Status | Value |"}
+{"id":"stats.stats-title","sources":["internal/core/engine/stats.go:28:20"],"text":"STATS: Codex tokens"}
+{"id":"stats.subagent-lines.diagnostics","sources":["internal/core/engine/stats.go:334:29"],"text":"%s diagnostics:","args":"s","printf":true}
+{"id":"stats.subagent-lines.model-effort-breakdown-not-applicable","sources":["internal/core/engine/stats.go:321:4"],"text":"Model/effort breakdown: not applicable"}
+{"id":"stats.subagent-lines.model-effort-detail","sources":["internal/core/engine/stats.go:331:28"],"text":"%s model/effort detail:","args":"s","printf":true}
+{"id":"stats.subagent-lines.not-used","sources":["internal/core/engine/stats.go:316:4"],"text":"%s · NOT USED:","args":"s","printf":true}
+{"id":"stats.subagent-lines.overall","sources":["internal/core/engine/stats.go:325:20"],"text":"%s overall:","args":"s","printf":true}
+{"id":"stats.subagent-lines.status-no-user-visible-subagent-transcript","sources":["internal/core/engine/stats.go:317:4"],"text":"Status: no user-visible subagent transcript was found"}
+{"id":"stats.subagent-lines.token-usage-0","sources":["internal/core/engine/stats.go:319:4"],"text":"Token usage: 0"}
+{"id":"stats.subagent-lines.token-usage-unavailable-no-readable-subagent","sources":["internal/core/engine/stats.go:329:25"],"text":"Token usage unavailable: no readable subagent usage event was found."}
+{"id":"stats.subagent-lines.transcript-count-0","sources":["internal/core/engine/stats.go:318:4"],"text":"Transcript count: 0"}
+{"id":"stats.subagent-scope","sources":["internal/core/engine/stats.go:205:18"],"text":"🧩 SUBAGENTS"}
+{"id":"stats.summarize.fork-inherited-usage-could-not-be","sources":["internal/core/engine/stats.go:114:30"],"text":"fork-inherited usage could not be separated (%s); totals include the parent thread's history","args":"s","printf":true}
+{"id":"stats.summarize.linked-codex-thread-s-have-no","sources":["internal/core/engine/stats.go:122:29"],"text":"%d linked Codex thread(s) have no local transcript; their usage is not included","args":"d","printf":true}
+{"id":"stats.summarize.token-usage-could-not-be-attributed","sources":["internal/core/engine/stats.go:133:36"],"text":"%s: token usage could not be attributed to child requests","args":"s","printf":true}
+{"id":"stats.total","sources":["internal/core/engine/stats.go:801:131","internal/core/engine/stats.go:801:140"],"text":"total"}
+{"id":"stats.total-lines.model-effort-detail","sources":["internal/core/engine/stats.go:217:28","internal/core/engine/stats.go:245:29","internal/core/engine/stats.go:419:29"],"text":"%smodel/effort detail:","args":"s","printf":true}
+{"id":"stats.total-lines.token-usage-unavailable-complete-main-and","sources":["internal/core/engine/stats.go:214:24"],"text":"Token usage unavailable: complete main and subagent usage could not be established."}
+{"id":"stats.total-scope","sources":["internal/core/engine/stats.go:203:18"],"text":"🧮 TOTAL (MAIN + SUBAGENTS) · "}
+{"id":"stats.usage-analysis.codex-baseline-adjusted-context-remaining","sources":["internal/core/engine/stats.go:535:27"],"text":"Codex baseline-adjusted context remaining: %d%%","args":"d","printf":true}
+{"id":"stats.usage-analysis.last-reasoning-output-share-of-output","sources":["internal/core/engine/stats.go:542:25"],"text":"last reasoning output share: %.1f%% of output tokens","args":"f","printf":true}
+{"id":"stats.usage-analysis.model-context-window","sources":["internal/core/engine/stats.go:538:26"],"text":"model context window: %s","args":"s","printf":true}
+{"id":"stats.usage-analysis.model-context-window-current-context-uses","sources":["internal/core/engine/stats.go:530:26"],"text":"model context window: %s; current context uses %.1f%%; approx remaining: %s","args":"sfs","printf":true}
+{"id":"stats.usage-lines.cache-hit-rate","sources":["internal/core/engine/stats.go:440:29"],"text":"Cache hit rate: %.1f%%","args":"f","printf":true}
+{"id":"stats.usage-lines.cached-non-cached","sources":["internal/core/engine/stats.go:437:15"],"text":" (cached %s, non-cached %s)","args":"ss","printf":true}
+{"id":"stats.usage-lines.input","sources":["internal/core/engine/stats.go:435:20"],"text":"input: %s","args":"s","printf":true}
+{"id":"stats.usage-lines.output","sources":["internal/core/engine/stats.go:444:9"],"text":"output: %s","args":"s","printf":true}
+{"id":"stats.usage-lines.reasoning","sources":["internal/core/engine/stats.go:446:10"],"text":" (reasoning %s)","args":"s","printf":true}
+{"id":"stats.usage-lines.total","sources":["internal/core/engine/stats.go:448:32"],"text":"total: %s","args":"s","printf":true}
+{"id":"stats.usage-table.layout","sources":["internal/core/engine/stats.go:833:70","internal/core/engine/stats.go:872:102"],"text":"|%s","args":"s","printf":true}
+{"id":"stats.usage-table.layout-2","sources":["internal/core/engine/stats.go:835:15"],"text":"| **%s** |","args":"s","printf":true}
+{"id":"stats.usage-table.layout-3","sources":["internal/core/engine/stats.go:837:11","internal/core/engine/stats.go:877:12","internal/core/engine/stats.go:880:12"],"text":" %s |","args":"s","printf":true}
+{"id":"stats.usage-table.metric","sources":["internal/core/engine/stats.go:833:19"],"text":"| Metric | %s |","args":"s","printf":true}
+{"id":"stats.work-stats.codex-thread-not-linked-yet","sources":["internal/core/engine/stats.go:160:29"],"text":"Codex thread: not linked yet"}
+{"id":"stats.work-stats.latest-request","sources":["internal/core/engine/stats.go:169:29"],"text":"Latest request: %s","args":"s","printf":true}
+{"id":"stats.work-stats.running-request","sources":["internal/core/engine/stats.go:175:29"],"text":"Running request: %s","args":"s","printf":true}
+{"id":"stats.work-stats.token-stats-unavailable-no-local-codex","sources":["internal/core/engine/stats.go:189:41"],"text":"Token stats unavailable: no local Codex transcript is linked to this Work chat."}
+{"id":"stats.work-stats.token-stats-unavailable-read-local-codex","sources":["internal/core/engine/stats.go:182:41","internal/core/engine/stats.go:187:41","internal/core/engine/stats.go:377:41"],"text":"Token stats unavailable: read local Codex transcript failed: %s","args":"s","printf":true}
+{"id":"stats.work-stats.token-stats-unavailable-this-work-chat","sources":["internal/core/engine/stats.go:178:41"],"text":"Token stats unavailable: this Work chat does not have a linked Codex thread yet."}
+{"id":"status.compacted","sources":["internal/core/transcript/tracker.go:24:21"],"text":"Context compacted. Earlier turns were summarized so Codex can continue the thread.","role":"status"}
+{"id":"status.reconnect","sources":["internal/core/engine/render.go:135:20"],"text":"Connection dropped. Codex is reconnecting.","role":"status"}
+{"id":"status.reconnect-default","sources":["internal/core/engine/render.go:133:13"],"text":"Reconnecting...","role":"status"}
+{"id":"status.reconnect-reason","sources":["internal/core/engine/render.go:140:25"],"text":"Reason: %s","args":"s","printf":true}
