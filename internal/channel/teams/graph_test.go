@@ -49,6 +49,7 @@ func TestThrottleScopeHeaders(t *testing.T) {
 	cases := map[string]channel.ThrottleScope{
 		"":                    channel.ScopeUnknown,
 		"chat":                channel.ScopeChat,
+		"call":                channel.ScopeCall,
 		"Thread":              channel.ScopeChat,
 		"account":             channel.ScopeAccount,
 		"global":              channel.ScopeAccount,

@@ -400,6 +400,8 @@ func throttleScope(h http.Header) channel.ThrottleScope {
 		switch {
 		case v == "":
 			continue
+		case v == "call":
+			return channel.ScopeCall
 		case v == "chat" || v == "thread" || strings.HasPrefix(v, "chat/") || strings.HasPrefix(v, "thread/"):
 			return channel.ScopeChat
 		case v == "account" || v == "global" || v == "user" || v == "tenant" ||
