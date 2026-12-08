@@ -61,3 +61,4 @@
 - [x] K2 合并（空闲窗口的标签 PATCH 被热轮询饿死 → receiver 让出调度片）。master 全量离线 E2E（run5）：176/176 通过；go test -race ./... 通过；node 测试 pih-host 37（35 通过、0 失败）、launcher+bridge 24/24
 - 派发 L1（R8 终端矩阵）、L2（双主机 NFS 实验台）、L3（安装与首次运行端到端）
 - 代码质量评审（astra，只读）：11 条意见 → Q1；重大发现：pih/pih tui 入口仍是占位 → Q2。L1 缺 tmux，已构建本地镜像 pih-e2e:tmux 并重派
+- [x] L2（双主机内核 NFSv3/v4.2 实验台：cxp owner lease 多主机测试 120 s×2、27 个 generation；mailbox/收件箱/会话写权/kill -9 接管全部通过）、L3（install.sh/install.ps1；离线容器从零安装→首次运行→对话→pi update 1.8.0→1.8.1→重复安装幂等）合并。L3 发现 PATH 上的 pi 未接 M10 启动器 → Q3
