@@ -71,7 +71,7 @@ var minuteRE = regexp.MustCompile(`^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$`)
 // genericRules are tried left to right on every text (first match wins
 // at a position); each names the placeholder kind.
 var genericRules = []struct{ kind, pattern string }{
-	{"pause", `#cxp-freeze%3A[0-9]+`},
+	{"pause", `#(?:cxp|pih)-freeze%3A[0-9]+`},
 	{"chat", `19:[A-Za-z0-9_\-]+@(?:thread\.v2|thread\.tacv2|unq\.gbl\.spaces)`},
 	{"chaturl", `19%3[Aa][A-Za-z0-9_\-]+%40(?:thread\.v2|thread\.tacv2|unq\.gbl\.spaces)`},
 	{"uuid", `(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`},
@@ -90,7 +90,7 @@ var genericRules = []struct{ kind, pattern string }{
 	{"keep", `sha256:[0-9a-f]{64}`},
 	{"keep", `E2E[A-Z0-9]*-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*`},
 	{"worker", `\bworker_[a-z]+:[0-9a-f]{16,}_\d+\b`},
-	{"upload", `\bcodex-\d{8}-\d{6}-[0-9a-f]{8}\b`},
+	{"upload", `\b(?:codex-|pih-)\d{8}-\d{6}-[0-9a-f]{8}\b`},
 	{"turnid", `\bcxp-[0-9a-f]{8}-\d+\b`},
 	{"turnkey", `\bcxp-[0-9a-f]{8}\b`},
 	{"conversationdir", `core-files/outbound/conversation-[0-9]+\b`},
@@ -202,7 +202,8 @@ func (n *normalizer) norm(text string) string {
 func (n *normalizer) normalizeValue(kind, m string) string {
 	switch kind {
 	case "pause":
-		return "#cxp-freeze%3A" + n.placeholder("pause", "\x00"+m)
+		prefix, _, _ := strings.Cut(m, "%3A")
+		return prefix + "%3A" + n.placeholder("pause", "\x00"+m)
 	case "keep":
 		return m
 	case "pid":
@@ -236,7 +237,8 @@ func (n *normalizer) normalizeValue(kind, m string) string {
 		i, j := strings.IndexByte(m, ':'), strings.LastIndexByte(m, '_')
 		return m[:i+1] + n.placeholder("id", m[i+1:j]) + "_" + n.placeholder("pid", "\x00"+m[j+1:])
 	case "upload":
-		return "codex-" + n.placeholder("upload", "\x00"+m)
+		prefix, _, _ := strings.Cut(m, "-")
+		return prefix + "-" + n.placeholder("upload", "\x00"+m)
 	}
 	return n.normalizeNumbered(kind, m)
 }

@@ -147,11 +147,12 @@ func excludeRetiredHelp(t *testing.T, s snapshot) string {
 	if s.Trim != "" {
 		switch {
 		case s.ID == WorkHelp && s.Trim == ", grouped by model and service tier":
+			return strings.Replace(strings.Join(lines, "\n"), s.Trim, ", grouped by model", 1)
 		case s.ID == WorkAdvancedHelp && s.Trim == " by model/service-tier combination, cache/context analysis, and rate-limit metadata when Codex recorded it":
+			return strings.Replace(strings.Join(lines, "\n"), s.Trim, " by model, cache/context analysis, and cost", 1)
 		default:
 			t.Fatalf("unapproved help deletion %q", s.Trim)
 		}
-		return strings.Replace(strings.Join(lines, "\n"), s.Trim, "", 1)
 	}
 	return strings.Join(lines, "\n")
 }

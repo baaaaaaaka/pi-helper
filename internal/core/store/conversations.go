@@ -179,6 +179,18 @@ func (s *Store) Conversations() ([]Conversation, error) {
 	return collect(scanConv)(s.r.QueryContext(context.Background(), `SELECT `+convCols+` FROM conversations ORDER BY id`))
 }
 
+func (s *Store) WorkConversationCounts() (active, parked int, err error) {
+	err = s.r.QueryRowContext(context.Background(), `SELECT
+COALESCE(SUM(state = 'active'), 0), COALESCE(SUM(state = 'parked'), 0)
+FROM conversations WHERE kind = 'work' AND state IN ('active', 'parked')`).Scan(&active, &parked)
+	return
+}
+
+func (s *Store) BoundControlConversation() (Conversation, bool, error) {
+	return one(s.r.QueryRowContext(context.Background(), `SELECT `+convCols+` FROM conversations
+WHERE kind = 'control' AND state <> 'closed' AND ext_chat_id <> '' ORDER BY id LIMIT 1`), scanConv)
+}
+
 // Threads lists all bindings (read pool).
 func (s *Store) Threads() ([]Thread, error) {
 	return collect(scanThread)(s.r.QueryContext(context.Background(), `SELECT `+threadCols+` FROM threads ORDER BY conv_id`))

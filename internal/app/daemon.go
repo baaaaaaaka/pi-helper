@@ -36,6 +36,7 @@ type Config struct {
 	Host, HostEntry, Version                       string
 	TeamsPathConfig, TeamsASRCommand               string
 	Teams                                          *TeamsConfig
+	PiUpgrader                                     engine.CodexUpgrader
 	TeamsStart                                     TeamsStartMode
 	Seam                                           *testseam.Seam
 	Now                                            func() time.Time
@@ -119,7 +120,7 @@ func runDaemon(parent context.Context, cfg Config, network Network, self lease.I
 		teams := teamsRuntime{cfg: cfg.Teams, self: self, now: cfg.Now, http: network.HTTP, assets: network.Assets,
 			log: log, seam: cfg.Seam, sessions: cfg.SessionsDir(), cache: cfg.CacheDir, version: cfg.Version,
 			configDir: configDir, home: cfg.Home, asrCommand: cfg.TeamsASRCommand, start: cfg.TeamsStart,
-			observe: local.observe, agent: func(ctx context.Context) (engine.Agent, error) {
+			observe: local.observe, piUpgrader: cfg.PiUpgrader, agent: func(ctx context.Context) (engine.Agent, error) {
 				models, err := hosts.models(ctx)
 				if err != nil {
 					return nil, err
@@ -133,7 +134,7 @@ func runDaemon(parent context.Context, cfg Config, network Network, self lease.I
 			if ctx.Err() != nil {
 				return
 			}
-			if errors.Is(err, engine.ErrRestart) || cfg.TeamsStart == TeamsForeground {
+			if errors.Is(err, engine.ErrRestart) || cfg.TeamsStart == TeamsForeground || cfg.Teams.Mode == TeamsOnce {
 				teamsExit <- err
 				return
 			}

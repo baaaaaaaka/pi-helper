@@ -23,6 +23,7 @@ func newTeamsCmd(o *rootOptions) *cobra.Command {
 	run := &cobra.Command{Use: "run", Short: "Poll Teams chats and route session messages to Pi", Args: cobra.NoArgs, RunE: o.runTeams}
 	run.Aliases = []string{"listen"}
 	run.Flags().Duration("interval", 5*time.Second, "Polling interval (the control chat and active chats; idle chats are read less often)")
+	run.Flags().Bool("once", false, "Poll once, finish the work that brings in, and exit")
 	cmd.AddCommand(
 		&cobra.Command{Use: "setup", Short: "Show the safe setup checklist for Teams mode", Args: cobra.NoArgs, RunE: o.teamsSetup},
 		o.teamsAuthCmd(), newTeamsDoctorCmd(o), newTeamsServiceCmd(o),

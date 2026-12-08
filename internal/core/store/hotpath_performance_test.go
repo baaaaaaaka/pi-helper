@@ -32,6 +32,36 @@ func BenchmarkHotSenderQueue(b *testing.B) {
 		})
 	}
 }
+
+func BenchmarkWorkConversationCounts(b *testing.B) {
+	store := benchmarkEngineStore(b)
+	const extraConversations = 100_000
+	if err := store.Update(func(tx *Tx) error {
+		_, err := tx.exec(`WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<?)
+INSERT INTO conversations(label, kind, channel, state, created_at, updated_at)
+SELECT 'work-'||x, 'work', 'teams', CASE x%2 WHEN 0 THEN 'active' ELSE 'parked' END, 1, 1 FROM n`, extraConversations)
+		return err
+	}); err != nil {
+		b.Fatal(err)
+	}
+	b.Run("read-all", func(b *testing.B) {
+		for b.Loop() {
+			list, err := store.Conversations()
+			if err != nil || len(list) != extraConversations+1 {
+				b.Fatalf("conversations=%d, err=%v", len(list), err)
+			}
+		}
+	})
+	b.Run("aggregate", func(b *testing.B) {
+		for b.Loop() {
+			active, parked, err := store.WorkConversationCounts()
+			if err != nil || active != extraConversations/2+1 || parked != extraConversations/2 {
+				b.Fatalf("active=%d parked=%d err=%v", active, parked, err)
+			}
+		}
+	})
+}
+
 func TestHotQueryPlans(t *testing.T) {
 	s, _ := openTest(t)
 	c := newWork(t, s, "audit")

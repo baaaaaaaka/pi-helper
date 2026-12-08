@@ -149,6 +149,8 @@ type TurnOutcome struct {
 	// ActiveWriter: another Pi process holds the thread (e.g. the TUI).
 	ActiveWriter bool
 	Usage        Usage
+	// JoinedNativeRun means the input arrived inside a run opened by the native client.
+	JoinedNativeRun bool
 	// Progressed: Pi streamed output during the turn (set by the
 	// engine). A retryable failure after progress restarts the retry window.
 	Progressed bool

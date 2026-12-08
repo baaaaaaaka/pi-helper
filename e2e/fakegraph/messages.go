@@ -111,6 +111,9 @@ func (s *Server) listMessages(chatID string, q url.Values, rec *Request) respons
 	if err != "" {
 		return violationResponse(rec, "graph-contract", string(err))
 	}
+	if limit := s.opts.MessagePageLimit; limit > 0 && tok.GT != 0 {
+		tok.Top = min(tok.Top, limit)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c, resp := s.memberChatLocked(chatID)

@@ -105,9 +105,7 @@ func (r *attempt) started(hooks engine.TurnHooks, native string) {
 }
 
 func (a *Adapter) Interrupt(ctx context.Context, convID int64) error {
-	a.mu.Lock()
-	r := a.active[convID]
-	a.mu.Unlock()
+	r := a.activeAttempt(convID)
 	if r == nil {
 		return nil
 	}

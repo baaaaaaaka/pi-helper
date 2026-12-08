@@ -17,7 +17,7 @@ func TestSendFileCLI(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "dashboard", "SEND-FILE-CLI", harness.Options{
 		Guarantees: []string{"F-RND-10"},
-		Title:      "teams send-file validates targets and paths, and keeps requests while no helper runs",
+		Title:      "`cxp teams send-file`: a file from the outbound root, or a local path with --allow-local-path, sent to s001; refusals; kept while no helper runs",
 		Budget:     5 * time.Minute,
 	})
 	control := readyControlChat(s)

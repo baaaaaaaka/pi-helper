@@ -56,7 +56,7 @@ func submitTeamsCLIRequest(cmd *cobra.Command, req engine.CLIRequest) (err error
 		return err
 	}
 	if !info.Live(now, lease.ProductionStale) || info.Disabled {
-		return writeLine(cmd, "The Teams helper is not running. The request is kept and runs when the helper starts (`pih teams start`, or `pih teams run`).")
+		return writeLine(cmd, "The Teams helper is not running. The request is kept and runs when the helper starts (`pih teams start`, or `pih teams run --once` to run it once now).")
 	}
 	if err := writeLine(cmd, "Waiting for the running Teams helper..."); err != nil {
 		return err

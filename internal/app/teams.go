@@ -27,9 +27,14 @@ import (
 	"github.com/baaaaaaaka/pi-helper/internal/testseam"
 )
 
-// TeamsConfig is resolved without Graph requests. The selected token slot
-// belongs to one tenant and profile. The engine binds it to a Graph account.
+type TeamsRunMode string
+
+const TeamsOnce TeamsRunMode = "once"
+
+// TeamsConfig is resolved without Graph requests. The engine binds the
+// selected tenant and profile's token to a Graph account.
 type TeamsConfig struct {
+	Mode                    TeamsRunMode
 	Full, Read              chteams.AuthConfig
 	Anchor, Domain, Machine string
 	Interval                time.Duration
@@ -81,6 +86,7 @@ type teamsRuntime struct {
 	log                      *diagnostics
 	seam                     *testseam.Seam
 	agent                    func(context.Context) (engine.Agent, error)
+	piUpgrader               engine.CodexUpgrader
 	observe                  func(Mode, int64)
 }
 
@@ -287,7 +293,8 @@ func (r teamsRuntime) engineConfig(st *store.Store, ch *chteams.Adapter, ag engi
 		ObserveTick: observe,
 		Now:         r.now, Timing: timing, ReadRate: readRate, Machine: r.cfg.Machine, Host: r.self.Host,
 		Version: r.version, TakeoverWhy: plan.Why, SessionsDir: r.sessions,
-		FilesDir: filepath.Join(filepath.Dir(r.cfg.Anchor), "core-files"), ActivityScan: true}
+		FilesDir: filepath.Join(filepath.Dir(r.cfg.Anchor), "core-files"), ActivityScan: true,
+		CodexUpgrader: r.piUpgrader}
 }
 
 func (r teamsRuntime) runEngine(ctx context.Context, e *engine.Engine, notifier *teamsWorkflowNotifier, gen int64, progress *channelProgress) error {
@@ -301,6 +308,9 @@ func (r teamsRuntime) runEngine(ctx context.Context, e *engine.Engine, notifier 
 		cancel()
 		<-workerDone
 	}()
+	if r.cfg.Mode == TeamsOnce {
+		return r.runOnce(ctx, e, notifier.st, notifier.mail, gen, progress)
+	}
 	return r.publishEngine(ctx, e, notifier.st, gen, progress)
 }
 
@@ -349,7 +359,8 @@ func (r teamsRuntime) publishTeamsStatus(ctx context.Context, st *store.Store, g
 
 func (r teamsRuntime) teamsStatus(st *store.Store, gen int64, now time.Time) (Status, error) {
 	status := Status{Mode: Owner, Domain: r.cfg.Domain, Host: r.self.Host, PID: r.self.PID, Generation: gen}
-	counts, err := st.OpenTurnCounts()
+	var err error
+	status.Teams, err = ReadTeamsDetails(st)
 	if err != nil {
 		return status, err
 	}
@@ -357,8 +368,8 @@ func (r teamsRuntime) teamsStatus(st *store.Store, gen int64, now time.Time) (St
 	if err != nil {
 		return status, err
 	}
-	status.Running = counts[store.TurnRunning] + counts[store.TurnStarting]
-	status.Queued = counts[store.TurnQueued]
+	status.Running = status.Teams.Running
+	status.Queued = status.Teams.Queued
 	gates, err := st.Gates(now.UnixMilli())
 	if err != nil {
 		return status, err

@@ -26,6 +26,7 @@ func TestTakeoverAfterOwnerKilled(t *testing.T) {
 	first := s.Token("first")
 	answerPrompt(s, work.ID, "Owner A answers "+first, first)
 	awaitMessage(s, control.ID, first)
+	awaitFirstOwnerTitle(s, work.ID, first)
 	b := s.NewPeer("B", harness.PeerOptions{Seam: harness.Seam{Hostname: "host-b"}})
 	testOK(t, b.Start(t.Context()))
 	s.Require("B is waiting for the owner lease", commandLimit, func() (bool, string) {
@@ -45,5 +46,16 @@ func TestTakeoverAfterOwnerKilled(t *testing.T) {
 	s.Check("the control chat announces the new host once", len(notices) == 1 && strings.Contains(notices[0].PlainText(), "host-b"),
 		"1 notice naming host-b", fmt.Sprint(notices))
 	st := s.RunCLIAs(commandLimit, harness.CLIAs{Hostname: "host-a", Poll: true}, "teams", "status")
-	s.Check("status on the old host names the new owner", st.Code == 0 && strings.HasPrefix(st.Combined, "Teams owner: host-b\n"), "Teams owner: host-b", st.Combined)
+	owner := statusLine(st.Stdout, "Owner: ")
+	s.Check("status on the old host names the new owner", st.Code == 0 && strings.HasPrefix(owner, "Owner: host-b (pid ") &&
+		strings.HasSuffix(owner, ") (live)"), "Owner: host-b (pid …) (live)", st.Combined)
+}
+
+func awaitFirstOwnerTitle(s *scenario, chat, token string) {
+	s.T.Helper()
+	want := "💬 e2ehost - Owner A answers " + token
+	s.Require("A renames the chat before being killed", commandLimit, func() (bool, string) {
+		current, ok := s.Graph.Chat(chat)
+		return ok && current.Topic == want, current.Topic
+	})
 }

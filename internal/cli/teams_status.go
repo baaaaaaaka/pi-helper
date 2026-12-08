@@ -12,7 +12,6 @@ import (
 
 	"github.com/baaaaaaaka/pi-helper/internal/app"
 	"github.com/baaaaaaaka/pi-helper/internal/core/lease"
-	"github.com/baaaaaaaka/pi-helper/internal/core/store"
 	"github.com/baaaaaaaka/pi-helper/internal/update/self"
 	"github.com/spf13/cobra"
 )
@@ -49,11 +48,10 @@ func (o *rootOptions) teamsStatus(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	if live {
-		if snap.Generation != info.HeadGen || snap.Host != info.Head.Host || snap.Domain != cfg.Domain {
+		if !currentTeamsSnapshot(snap, info, cfg.Domain) {
 			return writeLine(cmd, "Store details: waiting for the helper to publish its status")
 		}
-		return writeLine(cmd, "Requests: %d queued, %d running\nWorkflow cards: %s", snap.Queued, snap.Running,
-			workflowEnabledLabel(snap.Workflow.Enabled))
+		return writeTeamsDetails(cmd, snap.Teams, snap.Workflow.Enabled)
 	}
 	return writeInactiveTeamsCounts(cmd, info, snap)
 }
@@ -133,6 +131,10 @@ func teamsStatusOwner(info lease.Info, now time.Time) string {
 	}
 }
 
+func currentTeamsSnapshot(snap app.Snapshot, info lease.Info, domain string) bool {
+	return snap.Generation == info.HeadGen && snap.Host == info.Head.Host && snap.PID == info.Head.PID && snap.Domain == domain
+}
+
 func teamsStatusPoll(snap app.Snapshot, info lease.Info, now time.Time) string {
 	current := info.Live(now, lease.ProductionStale) && snap.Generation == info.HeadGen && snap.PID == info.Head.PID && snap.Host == info.Head.Host
 	if snap.LastRead.IsZero() {
@@ -155,38 +157,26 @@ func writeInactiveTeamsCounts(cmd *cobra.Command, info lease.Info, snap app.Snap
 		return nil
 	}
 	defer func() { err = errors.Join(err, st.Close()) }()
-	lines, err := inactiveTeamsCounts(st, snap)
+	details, err := app.ReadTeamsDetails(st)
 	if err != nil {
 		return err
 	}
-	return writeLine(cmd, "%s", lines)
-}
-
-func inactiveTeamsCounts(st *store.Store, snap app.Snapshot) (string, error) {
-	conversations, err := st.Conversations()
-	if err != nil {
-		return "", err
-	}
-	var active, parked int
-	for _, c := range conversations {
-		if c.Kind == store.KindWork {
-			switch c.State {
-			case store.ConvActive:
-				active++
-			case store.ConvParked:
-				parked++
-			}
+	if details.Version != "" {
+		if err := writeLine(cmd, "Running version: %s", details.Version); err != nil {
+			return err
 		}
 	}
-	turns, err := st.OpenTurnCounts()
-	if err != nil {
-		return "", err
+	return writeTeamsDetails(cmd, details, snap.Workflow.Enabled)
+}
+
+func writeTeamsDetails(cmd *cobra.Command, d app.TeamsDetails, workflow bool) error {
+	update := "none pending"
+	switch {
+	case d.Installed != "":
+		update = d.Installed + " (installed, pending restart)"
+	case d.Scheduled != "":
+		update = d.Scheduled + " (scheduled)"
 	}
-	outbox, err := st.OutboxCounts()
-	if err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("Sessions: %d (%d active, %d parked)\nRequests: %d queued, %d running\nUnsent messages: %d queued, %d sending, %d unconfirmed\nWorkflow cards: %s",
-		active+parked, active, parked, turns[store.TurnQueued], turns[store.TurnStarting]+turns[store.TurnRunning],
-		outbox[store.OutQueued], outbox[store.OutSending], outbox[store.OutUnknown], workflowEnabledLabel(snap.Workflow.Enabled)), nil
+	return writeLine(cmd, "Helper update: %s\nSessions: %d (%d active, %d parked)\nRequests: %d queued, %d running\nUnsent messages: %d queued, %d sending, %d unconfirmed\nWorkflow cards: %s",
+		update, d.Active+d.Parked, d.Active, d.Parked, d.Queued, d.Running, d.Unsent, d.Sending, d.Unconfirmed, workflowEnabledLabel(workflow))
 }
