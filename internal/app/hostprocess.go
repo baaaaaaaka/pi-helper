@@ -34,6 +34,7 @@ type managedHost struct {
 	mu       sync.Mutex
 	status   piagent.HostStatus
 	pins     int
+	teams    bool
 	stopping bool
 }
 
@@ -81,6 +82,14 @@ func (h *hostPool) spawn(ctx context.Context, pi PiRuntime, ep piagent.Endpoint,
 	cmd.Env = append(cmd.Environ(), h.proxyEnv...)
 	cmd.Env = append(cmd.Env, "PIH_HOST_READY=1", "PIH_PI_ENTRY="+pi.Entry, "PI_CODING_AGENT_DIR="+h.cfg.AgentDir,
 		"PIH_STATE_DIR="+h.cfg.StateDir, "PIH_HOST_TOKEN="+ep.Token, "PIH_HOST_ID="+h.self.Host)
+	// A host opened from the terminal can later receive Teams turns.
+	if h.cfg.Teams != nil {
+		env, err := teamsPiChildEnv(h.self.PID, os.Getenv("PIH_CLI_PATH"), os.Executable)
+		if err != nil {
+			h.log.failure("Resolve Teams Pi helper CLI")
+		}
+		cmd.Env = append(cmd.Env, env...)
+	}
 	if res.conv != 0 && h.cfg.TeamsPathConfig != "" {
 		if err := teamsHostPath(ctx, h.cfg.TeamsPathConfig, cmd); err != nil {
 			return nil, errors.Join(err, os.Remove(dir))
@@ -249,6 +258,19 @@ func (h *managedHost) refresh(ctx context.Context) error {
 	return err
 }
 
+func (h *managedHost) stopIdleTeamsHost(ctx context.Context) error {
+	h.mu.Lock()
+	eligible := h.teams && h.pins == 0 && !h.stopping
+	h.mu.Unlock()
+	if !eligible {
+		return nil
+	}
+	if err := h.refresh(ctx); err != nil {
+		return err
+	}
+	return h.StopIfIdle(ctx, h.Activity())
+}
+
 func (h *managedHost) StopIfIdle(ctx context.Context, expected hostctl.Activity) error {
 	h.mu.Lock()
 	if h.pins != 0 || h.stopping || !h.status.Idle || h.activity() != expected {
@@ -291,6 +313,7 @@ func (h *managedHost) acquire(conv int64) (*hostLease, error) {
 	}
 	h.pins++
 	if conv != 0 {
+		h.teams = true
 		h.pool.mu.Lock()
 		h.pool.turns[conv] = h
 		h.pool.mu.Unlock()

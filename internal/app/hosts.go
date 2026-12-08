@@ -134,6 +134,9 @@ func (h *hostPool) terminal(ctx context.Context, selector string) (endpointLease
 	}
 	ref, err := h.acquire(ctx, 0, id, cwd)
 	if err != nil {
+		if errors.Is(err, hostctl.ErrHostExited) {
+			return nil, h.terminalStartError(id, err)
+		}
 		return nil, err
 	}
 	return terminalLease{ref}, nil
@@ -205,7 +208,22 @@ func (h *hostPool) Kill(conv int64) {
 
 func (h *hostPool) Prepare(ctx context.Context) error { return ctx.Err() }
 func (h *hostPool) Maintain()                         {}
-func (h *hostPool) Close()                            {}
+
+// Close runs before the engine relinquishes Teams ownership. An idle Teams
+// host can release its write lease while a local terminal keeps its host.
+func (h *hostPool) Close() {
+	ctx, cancel := context.WithTimeout(context.Background(), hostStopLimit)
+	defer cancel()
+	var workers sync.WaitGroup
+	for _, host := range h.hosts() {
+		workers.Go(func() {
+			if err := host.stopIdleTeamsHost(ctx); err != nil && !errors.Is(err, hostctl.ErrInUse) {
+				h.log.failure("Teams Pi host shutdown")
+			}
+		})
+	}
+	workers.Wait()
+}
 
 func (h *hostPool) hosts() []*managedHost {
 	h.mu.Lock()
