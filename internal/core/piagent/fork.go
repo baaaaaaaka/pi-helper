@@ -29,6 +29,10 @@ func (a *Adapter) Fork(ctx context.Context, _ int64, threadID, lastTurnID, cwd s
 	if parent.Path == "" {
 		return engine.Forked{}, errors.New("Pi fork requires a parent session")
 	}
+	parent, err = a.resolveSession(parent)
+	if err != nil {
+		return engine.Forked{}, err
+	}
 	snapshot, err := a.forkSnapshot(ctx, parent, lastTurnID, cwd)
 	if err != nil {
 		return engine.Forked{}, err

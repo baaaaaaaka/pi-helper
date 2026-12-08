@@ -18,6 +18,13 @@ func (a *Adapter) Lookup(ctx context.Context, _ int64, threadID, turnKey string)
 	if err != nil || threadID == "" {
 		return engine.TurnOutcome{}, false, err
 	}
+	id, err = a.resolveSession(id)
+	if errors.Is(err, os.ErrNotExist) {
+		return engine.TurnOutcome{}, false, nil
+	}
+	if err != nil {
+		return engine.TurnOutcome{}, false, err
+	}
 	tree, err := readTarget(ctx, id)
 	if errors.Is(err, os.ErrNotExist) {
 		return engine.TurnOutcome{}, false, nil

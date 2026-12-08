@@ -29,7 +29,7 @@ func TestPiChildCannotManageHelper(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "turns", "CHILD-GUARD", harness.Options{
 		Guarantees: []string{"F-TRN-13", "R-25", "R-24"},
-		Title:      "a real Pi shell tool attempts to stop, pause, restart and upgrade its helper; both requests complete",
+		Title:      "a Codex turn runs `cxp teams stop/pause`, `teams service restart` and `cxp upgrade`: all refused, helper keeps working",
 		Budget:     90 * time.Second,
 	})
 	modelCount(s, 3)
@@ -41,7 +41,7 @@ func TestPiChildCannotManageHelper(t *testing.T) {
 	work, dir := newWorkChat(s, control, "childguard")
 	enqueue(s, fakemodel.ToolCall{Name: "bash", Arguments: string(args)})
 	enqueue(s, fakemodel.Text(answerFor(token)))
-	post(s, work.ID, "Restart the Teams helper and upgrade pih "+token)
+	post(s, work.ID, "Restart the Teams helper and upgrade cxp "+token)
 	s.Require("the Pi shell tool records all four CLI outcomes", commandLimit, func() (bool, string) {
 		_, err := os.Stat(filepath.Join(out, "done"))
 		return err == nil, fmt.Sprint(err)
@@ -49,7 +49,9 @@ func TestPiChildCannotManageHelper(t *testing.T) {
 	checkChildGuard(s, out, dir)
 	awaitMessage(s, work.ID, answerFor(token))
 	awaitMessage(s, control.ID, token)
-	next := askWork(s, control.ID, work.ID, "after")
+	next := s.Token("after")
+	answerPrompt(s, work.ID, "Still there? "+next, next)
+	awaitMessage(s, control.ID, next)
 	assertSingleFinal(s, work.ID, token)
 	assertSingleFinal(s, work.ID, next)
 }

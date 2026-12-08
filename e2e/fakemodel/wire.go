@@ -31,6 +31,7 @@ type chatWire struct {
 	w         http.ResponseWriter
 	id, model string
 	tools     int
+	usage     ChatUsage
 }
 
 func (c *chatWire) chunk(delta fields, finish any) error {
@@ -63,6 +64,16 @@ func (c *chatWire) end() error {
 	}
 	if err := c.chunk(fields{}, finish); err != nil {
 		return err
+	}
+	if c.usage != (ChatUsage{}) {
+		if err := sse(c.w, "", fields{
+			"id": c.id, "object": "chat.completion.chunk", "created": 0, "model": c.model,
+			"choices": []fields{},
+			"usage": fields{"prompt_tokens": c.usage.Input, "completion_tokens": c.usage.Output,
+				"total_tokens": c.usage.Input + c.usage.Output},
+		}); err != nil {
+			return err
+		}
 	}
 	return sseData(c.w, "[DONE]")
 }

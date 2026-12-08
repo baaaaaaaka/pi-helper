@@ -223,7 +223,7 @@ func TestUploadSmallFileAndAttach(t *testing.T) {
 		t.Fatalf("ref=%+v puts=%d", ref, d.puts)
 	}
 	for path, got := range d.files {
-		if !strings.HasPrefix(path, "Microsoft Teams Chat Files/pih-") || !bytes.Equal(got, data) {
+		if !strings.HasPrefix(path, "Microsoft Teams Chat Files/codex-") || !bytes.Equal(got, data) {
 			t.Fatalf("stored at %q", path)
 		}
 	}

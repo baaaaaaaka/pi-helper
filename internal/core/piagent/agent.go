@@ -33,9 +33,10 @@ type HostControl interface {
 }
 
 type Config struct {
-	Hosts     HostControl
-	Questions engine.QuestionAgent
-	Pi        PiModels
+	Hosts          HostControl
+	Questions      engine.QuestionAgent
+	Pi             PiModels
+	ResolveSession func(session.SessionID) (session.SessionID, error)
 }
 
 type Adapter struct {
@@ -46,6 +47,13 @@ type Adapter struct {
 
 func New(cfg Config) *Adapter {
 	return &Adapter{cfg: cfg, active: make(map[int64]*attempt)}
+}
+
+func (a *Adapter) resolveSession(id session.SessionID) (session.SessionID, error) {
+	if id.Path == "" || a.cfg.ResolveSession == nil {
+		return id, nil
+	}
+	return a.cfg.ResolveSession(id)
 }
 
 func (a *Adapter) Prepare(ctx context.Context) error { return a.cfg.Hosts.Prepare(ctx) }

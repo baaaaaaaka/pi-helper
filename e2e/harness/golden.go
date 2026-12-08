@@ -135,10 +135,10 @@ func (o GoldenOptions) applyFloating(msgs []fakegraph.Message) ([]fakegraph.Mess
 	return append(keep, moved...), notes
 }
 
-// Race is a declared ordering race between two helper messages of one
-// chat: First and Second are substrings of their plain text.
+// Race is a declared ordering race among adjacent helper messages of one
+// chat. SecondTail can name a message that must follow Second.
 type Race struct {
-	First, Second, Reason string
+	First, Second, SecondTail, Reason string
 }
 
 // Mask replaces every match of Pattern in the transcript with Replace.
@@ -633,33 +633,52 @@ func splitFinishedNotices(msgs []fakegraph.Message, who func(string) string) ([]
 	return rest, out
 }
 
-// applyRaces puts the declared racing pairs of msgs into their declared
-// order and returns the reasons of the races present in the chat (in
-// either order, so the golden does not depend on who won).
+// applyRaces puts the messages in declared order and records each race
+// present in the chat, regardless of which message arrived first.
 func (o GoldenOptions) applyRaces(msgs []fakegraph.Message) ([]fakegraph.Message, []string) {
+	if len(o.Races) != 0 {
+		msgs = append([]fakegraph.Message(nil), msgs...)
+	}
 	var reasons []string
 	for _, r := range o.Races {
-		found := false
-		for i := 0; i+1 < len(msgs); i++ {
-			a, b := msgs[i], msgs[i+1]
-			if a.Origin != fakegraph.OriginSUT || b.Origin != fakegraph.OriginSUT {
-				continue
-			}
-			at, bt := a.PlainText(), b.PlainText()
-			switch {
-			case strings.Contains(at, r.First) && strings.Contains(bt, r.Second):
-				found = true
-			case strings.Contains(at, r.Second) && strings.Contains(bt, r.First):
-				msgs = append([]fakegraph.Message(nil), msgs...)
-				msgs[i], msgs[i+1] = b, a
-				found = true
-			}
-		}
-		if found {
+		if r.apply(msgs) {
 			reasons = append(reasons, r.Reason)
 		}
 	}
 	return msgs, reasons
+}
+
+func (r Race) apply(msgs []fakegraph.Message) bool {
+	window := 2
+	if r.SecondTail != "" {
+		window++
+	}
+	match := func(m fakegraph.Message, text string) bool {
+		return m.Origin == fakegraph.OriginSUT &&
+			strings.Contains(strings.Join(strings.Fields(m.PlainText()), " "), text)
+	}
+	found := false
+	for i := 0; i+window <= len(msgs); i++ {
+		switch {
+		case match(msgs[i], r.First) && match(msgs[i+1], r.Second) &&
+			(window == 2 || match(msgs[i+2], r.SecondTail)):
+			found = true
+		case match(msgs[i], r.Second):
+			first := i + 1
+			if window == 3 && match(msgs[first], r.SecondTail) {
+				first++
+			}
+			if !match(msgs[first], r.First) ||
+				(window == 3 && first == i+1 && !match(msgs[i+2], r.SecondTail)) {
+				continue
+			}
+			m := msgs[first]
+			copy(msgs[i+1:first+1], msgs[i:first])
+			msgs[i] = m
+			found = true
+		}
+	}
+	return found
 }
 
 // Render complete progress blocks as logical messages so timing-dependent

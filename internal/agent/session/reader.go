@@ -58,6 +58,7 @@ type Entry struct {
 
 // Reader tracks a single session. Use it from one goroutine at a time.
 type Reader struct {
+	mode       readMode
 	path       string
 	checkpoint Checkpoint
 	progress   readProgress
@@ -87,16 +88,37 @@ func Open(path string) (*Reader, error) {
 	return &Reader{path: canonical}, nil
 }
 
+type readMode uint8
+
+const (
+	strictSession readMode = iota
+	mirrorSession
+)
+
 // Resume opens path with a checkpoint previously returned by Next.
 func Resume(path string, checkpoint Checkpoint) (*Reader, error) {
+	return resume(path, checkpoint, strictSession)
+}
+
+// ResumeMirror allows a mirror to advance past complete invalid records after
+// the session header. Writers and tree readers still require valid records.
+func ResumeMirror(path string, checkpoint Checkpoint) (*Reader, error) {
+	return resume(path, checkpoint, mirrorSession)
+}
+
+func resume(path string, checkpoint Checkpoint, mode readMode) (*Reader, error) {
 	r, err := Open(path)
-	if err != nil || checkpoint == (Checkpoint{}) {
-		return r, err
+	if err != nil {
+		return nil, err
+	}
+	r.mode = mode
+	if checkpoint == (Checkpoint{}) {
+		return r, nil
 	}
 	if checkpoint.Path != r.path || checkpoint.Offset <= 0 || checkpoint.Line <= 0 ||
 		checkpoint.Identity.HeaderID == "" || checkpoint.HeaderBytes <= 0 ||
 		checkpoint.HeaderBytes > proofWindow || int64(checkpoint.HeaderBytes) >= checkpoint.Offset ||
-		!validEntryProof(checkpoint) {
+		!validEntryProof(checkpoint, mode) {
 		return nil, errors.New("session: invalid checkpoint for path")
 	}
 	r.checkpoint = checkpoint
@@ -105,8 +127,8 @@ func Resume(path string, checkpoint Checkpoint) (*Reader, error) {
 	return r, nil
 }
 
-func validEntryProof(cp Checkpoint) bool {
-	if cp.Line == 1 {
+func validEntryProof(cp Checkpoint, mode readMode) bool {
+	if cp.Line == 1 || (mode == mirrorSession && cp.EntryID == "") {
 		return cp.EntryStart == 0 && cp.EntryHeadBytes == 0
 	}
 	return cp.EntryID != "" && cp.EntryStart > 0 && cp.EntryStart < cp.Offset &&
@@ -178,7 +200,7 @@ func (r *Reader) next(ctx context.Context, f io.ReaderAt, before fileState, budg
 		r.last = before
 		return nil, r.checkpoint, nil
 	}
-	entries, err := p.read(ctx, f, r.path, before.physical, scanBytes)
+	entries, err := p.read(ctx, f, r.path, before.physical, scanBytes, r.mode)
 	if err != nil {
 		return nil, r.checkpoint, err
 	}
@@ -259,7 +281,7 @@ func (p *readProgress) prefixChanged(f io.ReaderAt) (bool, error) {
 	return false, nil
 }
 
-func (p *readProgress) read(ctx context.Context, f io.ReaderAt, path string, physical Identity, budget int64) ([]Entry, error) {
+func (p *readProgress) read(ctx context.Context, f io.ReaderAt, path string, physical Identity, budget int64, mode readMode) ([]Entry, error) {
 	if budget <= 0 {
 		return nil, nil
 	}
@@ -276,7 +298,7 @@ func (p *readProgress) read(ctx context.Context, f io.ReaderAt, path string, phy
 		p.scan.append(chunk)
 		switch {
 		case err == nil:
-			entry, err := p.finishLine(path, physical)
+			entry, err := p.finishLine(path, physical, mode)
 			if err != nil {
 				return nil, fmt.Errorf("session: line %d: %w", p.cursor.Line+1, err)
 			}
@@ -302,9 +324,9 @@ func ignoreEOF(err error) error {
 	return err
 }
 
-func (p *readProgress) finishLine(path string, identity Identity) (Entry, error) {
+func (p *readProgress) finishLine(path string, identity Identity, mode readMode) (Entry, error) {
 	record, err := p.scan.entry()
-	if err != nil {
+	if err != nil && (p.cursor.Line == 0 || mode == strictSession) {
 		return Entry{}, err
 	}
 	if p.cursor.Line == 0 {
@@ -317,7 +339,7 @@ func (p *readProgress) finishLine(path string, identity Identity) (Entry, error)
 		record = Entry{}
 	} else if record.Type == "session" {
 		return Entry{}, errors.New("unexpected session header")
-	} else {
+	} else if err == nil {
 		head := proofPrefix(p.scan.data)
 		p.cursor.EntryID = record.ID
 		p.cursor.EntryStart, p.cursor.EntryHeadBytes = p.cursor.Offset, len(head)

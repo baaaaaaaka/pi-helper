@@ -90,7 +90,9 @@ func artifactTurn(s *scenario, chat string, seq int, token, question, answer str
 	}
 	gate.Release()
 	awaitMessage(s, chat, answer+token)
-	assertSingleFinal(s, chat, token)
+	finals := s.SUTMessagesContaining(chat, answer+token)
+	s.Check("one final for "+token, len(finals) == 1 && strings.Contains(finals[0].Content, "🤖 ✅ Pi answer:"),
+		"1 final", fmt.Sprint(len(finals)))
 	s.Check("artifact manifests stay out of the visible reply", len(s.SUTMessagesContaining(chat, string(body))) == 0, "0 manifests", "manifest check")
 }
 

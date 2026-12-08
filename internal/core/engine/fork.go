@@ -447,6 +447,21 @@ func (e *Engine) forkSettled(tx *store.Tx, r store.Outbox) error {
 	return nil
 }
 
+// A fork import can resume from read-back after an accepted POST lost its
+// response. Give the resolver the same opportunity it has for final answers.
+func (e *Engine) reportInterruptedSend(tx *store.Tx, row store.Outbox) error {
+	switch row.Kind {
+	case store.OutFinal:
+		return nil
+	case store.OutMirror:
+		kind, _, err := tx.Meta(forkChildKey(row.ConvID))
+		if err != nil || kind == "1" {
+			return err
+		}
+	}
+	return e.reportUnknown(tx, row)
+}
+
 // forkSweep removes the snapshots no import job reads any more (mirror
 // goroutine: after a fork's history was published, and at start).
 func (e *Engine) forkSweep() {

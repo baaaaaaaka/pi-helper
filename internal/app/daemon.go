@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/baaaaaaaka/pi-helper/internal/agent/session"
 	"github.com/baaaaaaaka/pi-helper/internal/assets"
 	"github.com/baaaaaaaka/pi-helper/internal/core/engine"
 	"github.com/baaaaaaaka/pi-helper/internal/core/lease"
@@ -29,7 +30,7 @@ type Network struct {
 type Config struct {
 	RuntimeDir, StateDir, AgentDir, CacheDir, Home string
 	Host, HostEntry, Version                       string
-	TeamsPathConfig                                string
+	TeamsPathConfig, TeamsASRCommand               string
 	Teams                                          *TeamsConfig
 	Seam                                           *testseam.Seam
 	Now                                            func() time.Time
@@ -106,14 +107,21 @@ func runDaemon(parent context.Context, cfg Config, network Network, self lease.I
 	restart := make(chan error, 1)
 	if cfg.Teams != nil {
 		local.observe(Standby, 0)
+		var configDir string
+		if cfg.TeamsPathConfig != "" {
+			configDir = filepath.Dir(cfg.TeamsPathConfig)
+		}
 		teams := teamsRuntime{cfg: cfg.Teams, self: self, now: cfg.Now, http: network.HTTP, assets: network.Assets,
 			log: log, seam: cfg.Seam, sessions: cfg.SessionsDir(), cache: cfg.CacheDir, version: cfg.Version,
+			configDir: configDir, home: cfg.Home, asrCommand: cfg.TeamsASRCommand,
 			observe: local.observe, agent: func(ctx context.Context) (engine.Agent, error) {
 				models, err := hosts.models(ctx)
 				if err != nil {
 					return nil, err
 				}
-				return piagent.New(piagent.Config{Hosts: hosts, Pi: models}), nil
+				return piagent.New(piagent.Config{Hosts: hosts, Pi: models, ResolveSession: func(id session.SessionID) (session.SessionID, error) {
+					return resolveTeamSession(cfg.SessionsDir(), id)
+				}}), nil
 			}}
 		workers.Go(func() {
 			err := teams.run(ctx)

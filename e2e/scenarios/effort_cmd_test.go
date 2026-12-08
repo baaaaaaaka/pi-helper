@@ -37,6 +37,18 @@ func TestEffortCommands(t *testing.T) {
 	checkModelProfile(s, 2, "probe", "medium")
 
 	checkControlEffort(s, control.ID, work.ID)
+}
+
+func TestThinkingRejectsUnsupportedLevel(t *testing.T) {
+	harness.Parallel(t)
+	s := newScenario(t, "commands", "PI-THINKING-LEVEL", harness.Options{
+		Guarantees: []string{"UX:C3", "UX:R2"},
+		Title:      "thinking rejects a level that the selected Pi model does not support",
+		Golden:     harness.GoldenOptions{Skip: "Pi-specific alias and model capability checks have no cxp transcript."},
+	})
+	modelCount(s, 0)
+	control := readyControlChat(s)
+	work, _ := newWorkChat(s, control, "thinking")
 	expectCommand(s, work.ID, "model use fake/quick", "Model profile switched", "fake/quick")
 	expectCommand(s, work.ID, "thinking set high", "not supported", "high", "low")
 }

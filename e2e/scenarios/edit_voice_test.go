@@ -20,7 +20,7 @@ func TestVoiceTranscriptEdit(t *testing.T) {
 	script, release := voiceReleaseGate(t)
 	s := newScenario(t, "edits", "EDIT-VOICE", harness.Options{
 		Guarantees: []string{"F-RND-11"},
-		Title:      "the voice receipt appears first and the transcript is added under the clip",
+		Title:      "voice messages keep their initial receipt; a successful transcription adds one transcript under the clip",
 		Budget:     120 * time.Second,
 		UserEnv:    map[string]string{"PIH_TEAMS_ASR_COMMAND": script},
 	})
@@ -39,7 +39,7 @@ func TestVoiceTranscriptEdit(t *testing.T) {
 	testOK(t, err)
 	checkModelPrompt(s, 1, "transcribed: "+text)
 	awaitMessage(s, work.ID, answerFor(token))
-	awaitMessage(s, control.ID, token)
+	awaitMessage(s, control.ID, "✅ Pi finished")
 	checkVoiceTranscriptEdit(s, clip, text)
 
 	silent, err := s.Graph.PostVoiceAsUser(work.ID, "quiet.ogg", []byte("silence"))

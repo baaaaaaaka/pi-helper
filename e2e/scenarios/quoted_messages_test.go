@@ -38,7 +38,7 @@ func TestQuotedMessages(t *testing.T) {
 	// forward from another chat, and a reply to a message that is gone.
 	reply := s.Token("reply")
 	fwd := s.Token("forwarded")
-	enqueue(s, fakemodel.Text(answerFor(reply)))
+	enqueue(s, fakemodel.Text("E2EANSWER-2 answer for "+fwd))
 	if _, err := s.Graph.PostWithQuotesAsUser(work.ID, "Shorten this one "+reply,
 		fakegraph.QuoteSpec{MessageID: answerID, Preview: "E2EANSWER…", SenderName: "E2E Owner"},
 		fakegraph.QuoteSpec{MessageID: "1700000000999", Forwarded: true, Preview: "Forwarded note from the design chat " + fwd,
@@ -47,9 +47,9 @@ func TestQuotedMessages(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	awaitMessage(s, work.ID, answerFor(reply))
+	awaitMessage(s, work.ID, "E2EANSWER-2 answer for "+fwd)
 	checkQuotedPreviews(s, work.ID, first, reply, fwd, answerID)
-	checkLongQuotes(s, work.ID, answerID)
+	checkLongQuotes(s, work.ID, answerID, first)
 }
 
 func checkQuotedPreviews(s *scenario, work, first, reply, fwd, answerID string) {
@@ -80,7 +80,7 @@ func checkQuotedPreviews(s *scenario, work, first, reply, fwd, answerID string) 
 
 }
 
-func checkLongQuotes(s *scenario, work, answerID string) {
+func checkLongQuotes(s *scenario, work, answerID, first string) {
 	t := s.T
 	// A long message (over 2,000 runes), then a reply quoting it.
 	longTok := s.Token("long")
@@ -94,7 +94,7 @@ func checkLongQuotes(s *scenario, work, answerID string) {
 	checkModelPrompt(s, 3, longTok)
 	quoteLong := s.Token("quotelong")
 	quoteBarrier := fakemodel.NewBarrier()
-	enqueue(s, quoteBarrier, fakemodel.Text(answerFor(quoteLong)))
+	enqueue(s, quoteBarrier, fakemodel.Text("E2EANSWER-4 answer for "+longTok))
 	if _, err := s.Graph.PostWithQuotesAsUser(work, "Check the spec I quoted "+quoteLong,
 		fakegraph.QuoteSpec{MessageID: longMsg.ID, Preview: "Long specification " + longTok, SenderName: "E2E Owner"}); err != nil {
 		t.Fatal(err)
@@ -119,17 +119,17 @@ func checkLongQuotes(s *scenario, work, answerID string) {
 		strings.Count(file, "requirement line with enough words to be long") == 60, "header + full text", clip(file, 300))
 
 	quoteBarrier.Release()
-	awaitMessage(s, work, answerFor(quoteLong))
-	checkMixedQuotes(s, work, longMsg.ID, answerID)
+	awaitMessage(s, work, "E2EANSWER-4 answer for "+longTok)
+	checkMixedQuotes(s, work, longMsg.ID, answerID, first)
 }
 
-func checkMixedQuotes(s *scenario, work, longID, answerID string) {
+func checkMixedQuotes(s *scenario, work, longID, answerID, first string) {
 	t := s.T
 	// Several references in one request combine the old failure boundaries:
 	// repeated long messages, a failed read and a forward between valid reads.
 	many := s.Token("many")
 	gate := fakemodel.NewBarrier()
-	enqueue(s, gate, fakemodel.Text(answerFor(many)))
+	enqueue(s, gate, fakemodel.Text("E2EANSWER-5 answer for "+first))
 	if _, err := s.Graph.PostWithQuotesAsUser(work, "Compare all five "+many,
 		fakegraph.QuoteSpec{MessageID: longID, Preview: "long first", SenderName: "E2E Owner"},
 		fakegraph.QuoteSpec{MessageID: answerID, Preview: "answer", SenderName: "E2E Owner"},
@@ -143,7 +143,7 @@ func checkMixedQuotes(s *scenario, work, longID, answerID string) {
 	firstFile := quoteFile(s, pm, "referenced-message-001.txt")
 	lastFile := quoteFile(s, pm, "referenced-message-005.txt")
 	gate.Release()
-	_, answered := s.WaitSUTMessage(work, answerFor(many), commandLimit)
+	_, answered := s.WaitSUTMessage(work, "E2EANSWER-5 answer for "+first, commandLimit)
 	s.Check("five mixed references run without losing or mismatching long files", answered &&
 		strings.Contains(pm, "3. From: E2E Owner; Source: Teams reference preview\n   missing third") &&
 		strings.Contains(pm, "4. From: Ann Example;") && strings.Contains(pm, "5. From: E2E Owner;") &&

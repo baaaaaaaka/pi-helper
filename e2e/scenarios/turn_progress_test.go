@@ -16,7 +16,7 @@ func TestProgressIntegrityUnderThrottleAndRestart(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "turns", "TURN-PROGRESS-INTEGRITY", harness.Options{
 		Guarantees: []string{"R-1", "R-2", "F-TRN-15"}, Budget: 150 * time.Second,
-		Title: "120 Pi progress records remain complete and ordered despite 429, merging and restart",
+		Title: "120 progress records remain complete and ordered through 429, merging and restart",
 	})
 	control := readyControlChat(s)
 	work, _ := newWorkChat(s, control, "integrity")
@@ -47,7 +47,7 @@ func TestAcceptedProgressBatchCrashRecovery(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "turns", "TURN-PROGRESS-BATCH-CRASH", harness.Options{
 		Guarantees: []string{"R-1", "R-2", "R-5"}, Budget: 150 * time.Second,
-		Title: "a merged, accepted Pi progress POST is recovered after a helper crash without losing any members",
+		Title: "a merged progress POST accepted before helper crash resolves once and keeps every member",
 	})
 	control := readyControlChat(s)
 	work, _ := newWorkChat(s, control, "batch-crash")
@@ -87,7 +87,7 @@ func TestUnphasedFinalPostedOnce(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "turns", "TURN-UNPHASED", harness.Options{
 		Guarantees: []string{"F-TRN-15", "R-33", "R-2"}, Budget: 90 * time.Second,
-		Title: "Pi tool-use messages appear as progress and its last assistant message appears once as the answer",
+		Title: "agent messages without a phase: intermediate ones are status, the last is posted once as the answer",
 	})
 	control := readyControlChat(s)
 	work, _ := newWorkChat(s, control, "unphased")
