@@ -64,12 +64,12 @@ var assetPlatforms = map[string]string{
 // AssetRelease by the llama-asr-assets workflow. A rebuild is published as a
 // new asset_rev (runtimeRev), never over these bytes.
 var runtimePins = map[string]Asset{
-	"linux/amd64":   runtimeAsset("linux-x64", FormatTarGz, "ae6948386623a88fa7846c07e57a1cfaa2b7f12b258356bc044c065695d5b504", 9625511),
-	"linux/arm64":   runtimeAsset("linux-arm64", FormatTarGz, "1aad8ab749506ff07c214083e87d08863be627eda65cedd9903244c1650a0d30", 4747516),
-	"darwin/arm64":  runtimeAsset("macos-arm64", FormatTarGz, "d46d67d51d347cc30d68f3839452b43fc8bf4e87c4148fe5d128ddc3d63bd512", 11405562),
-	"darwin/amd64":  runtimeAsset("macos-x64", FormatTarGz, "95f6d2d5a8e859b80daa3cfa2ed1589501f71224732817446b07dc630d490467", 17362478),
-	"windows/amd64": runtimeAsset("win-x64", FormatTarGz, "b12f13720a426260e39f44b7b1c5ff8b612678916974c885c3e499caa80cc0cf", 28191082),
-	"windows/arm64": runtimeAsset("win-arm64", FormatTarGz, "286d89bf6837bc038684ba54c8c2296894e05d6b7d5c131f3eafb9f8712d6bcc", 5178094),
+	"linux/amd64":   runtimeAsset("linux-x64", FormatTarGz, "486f9a80f80ad4fb8108ec1ab39fbe04420cba6d3eea99b4f318c2985cace35f", 9625479),
+	"linux/arm64":   runtimeAsset("linux-arm64", FormatTarGz, "6ab6c27c1b3f75f51813dbfd15bbf999be17f909b80beb0401f87377bff2c07c", 4747528),
+	"darwin/arm64":  runtimeAsset("macos-arm64", FormatTarGz, "6474b53d0b1ca71cb53aec453596799eac0a7f99876adc057e9322a44e90a671", 11487355),
+	"darwin/amd64":  runtimeAsset("macos-x64", FormatTarGz, "2b19e13fefdf3b7fc8bc6d44b518cca9ad8e5501c2b122061a04dbcec76d11f7", 17362097),
+	"windows/amd64": runtimeAsset("win-x64", FormatTarGz, "649c9a22f779274777b7aa4854738dbef872c9ad5c2c3c12a5238ee6c4d9189c", 28448955),
+	"windows/arm64": runtimeAsset("win-arm64", FormatTarGz, "d8bdaeee4b915ccf0543d30be66504282208faf59056bdf638c6831d19831140", 5165740),
 }
 
 // ffmpegPins are our audio-only LGPL ffmpeg builds (one static binary per
@@ -77,10 +77,10 @@ var runtimePins = map[string]Asset{
 var ffmpegPins = map[string]Asset{
 	"linux/amd64":   ffmpegAsset("linux-x64", "f0c2a4a5f6b36354333c49905063c363c6ff1fc25e27c243b400a293b64d8fa2", 1225068),
 	"linux/arm64":   ffmpegAsset("linux-arm64", "6121275cef77046c09b1062f09291effeab2f92a839cdaf086e7e390bb6398d9", 1245425),
-	"darwin/arm64":  ffmpegAsset("macos-arm64", "49331b22855fd60c5884e847eac1ef6dad3fea04b8aa2046828384b215bb2142", 1181986),
-	"darwin/amd64":  ffmpegAsset("macos-x64", "e8dcc254fb7d5a53d9722adca8748e6db663cc1852d6cf5631be2bc6954720ea", 1224158),
-	"windows/amd64": ffmpegAsset("win-x64", "270e83c8a9a0c278c5edfcd5ee2ff7bc6163e660b62de32d9e889dd03d740dc8", 1299642),
-	"windows/arm64": ffmpegAsset("win-arm64", "b7863d34e1c3bae6a3d6aaabe26d1bd30d9ab47a780a032dc0951571969edfb7", 1172314),
+	"darwin/arm64":  ffmpegAsset("macos-arm64", "4df7a9bdd41972c3bc9af7acdaccca872f7d2694b15f02b3082f39c68caf7dfa", 1195880),
+	"darwin/amd64":  ffmpegAsset("macos-x64", "8ea8e7c57734955a9f88f3ed0c7939eed5444223e0892ecafa757c3fdae382a5", 1224150),
+	"windows/amd64": ffmpegAsset("win-x64", "ea072f5d5145c5196115b2215e5a51e7cf8c6f00e8d899045ecfaaded3f04791", 1304051),
+	"windows/arm64": ffmpegAsset("win-arm64", "f154f883906058e6eb350381f13d41e1a29d7add6f32f3eadcb1a89a0fa9f3ef", 1178420),
 }
 
 // DefaultManifest returns the pinned assets for goos/goarch.
