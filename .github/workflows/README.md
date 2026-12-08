@@ -52,9 +52,9 @@ CGO_ENABLED=0 GOOS=darwin go vet ./...
 go test -run '^$' -bench '^BenchmarkPendingIndexBuildAndSize$' -benchtime=1x -benchmem ./internal/core/store
 ```
 
-## P2 CI 回归检查
+## 原生 CI 回归检查
 
-macOS 原生 CI 用 Intel runner。ASR 的 ARM64 构建和验证用 macOS 26 ARM64。
-Windows x64 ASR 固定 LLVM 22.1.0，保留 MSVC STL 版本检查和本地 CRT 打包。
-Node 将 Pi 入口转成文件 URL，启动 CLI 时使用文件路径。用上述离线合同入口及 `go test -race -count=1 ./internal/proxy/...` 验证。
-另用 `actionlint` 检查工作流，用 `bash -n` 检查 `internal/asr/ci/*.sh`。
+macOS Intel 的 Go race 测试最多并行两个包，每包并行四个测试，包超时 20 分钟。
+macOS ARM64 ASR 在 macOS 26 ARM64 构建和验证。Windows x64 ASR 固定 LLVM 22.1.0，保留 MSVC STL 检查、本地 CRT 和 `incompatible-pointer-types` 警告。
+POSIX 安装测试按真实安装目录核对提示和 PATH。Node 以文件 URL 导入 Pi 入口，以文件路径启动 CLI。
+用离线合同和 `go test -race -count=1 ./internal/proxy/... ./e2e/install/...` 验证。用 `actionlint` 检查工作流，用 `bash -n` 检查 `internal/asr/ci/*.sh`。
