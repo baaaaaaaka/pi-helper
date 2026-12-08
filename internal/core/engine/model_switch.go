@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/baaaaaaaka/pi-helper/internal/core/engine/transcript"
 	"github.com/baaaaaaaka/pi-helper/internal/core/store"
 )
 
@@ -86,7 +87,9 @@ func (e *Engine) applyModelEffort(ctx context.Context, j cmdJob, c modelChat, mo
 				return "", err
 			}
 		}
-		if changed {
+		// Pi applies settings when it accepts the next request. Interrupting
+		// the live run would consume a second provider request for the same work.
+		if _, native := transcript.ParsePiThreadID(th.ThreadID); changed && !native {
 			open, x := tx.OpenTurnsOf(c.cs.id)
 			if x != nil {
 				return "", x

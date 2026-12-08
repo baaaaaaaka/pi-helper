@@ -31,11 +31,12 @@ import (
 // TokenUsage is one token count vector.
 type TokenUsage struct {
 	Input, Cached, Output, Reasoning, Total int64
+	CacheWrite                              int64
 }
 
 // HasTokens reports whether any component is set.
 func (u TokenUsage) HasTokens() bool {
-	return u.Input != 0 || u.Cached != 0 || u.Output != 0 || u.Reasoning != 0 || u.Total != 0
+	return u.Input != 0 || u.Cached != 0 || u.Output != 0 || u.Reasoning != 0 || u.Total != 0 || u.CacheWrite != 0
 }
 
 // NonCached is the input that missed the cache.
@@ -73,7 +74,8 @@ func AddUsage(a, b TokenUsage) (TokenUsage, bool) {
 	out, o3 := satAdd(a.Output, b.Output)
 	re, o4 := satAdd(a.Reasoning, b.Reasoning)
 	to, o5 := satAdd(a.Total, b.Total)
-	return TokenUsage{in, ca, out, re, to}, o1 || o2 || o3 || o4 || o5
+	write, o6 := satAdd(a.CacheWrite, b.CacheWrite)
+	return TokenUsage{Input: in, Cached: ca, Output: out, Reasoning: re, Total: to, CacheWrite: write}, o1 || o2 || o3 || o4 || o5 || o6
 }
 
 func satAdd(a, b int64) (int64, bool) {
@@ -93,8 +95,11 @@ func subUsage(cur, prev TokenUsage) TokenUsage {
 		}
 		return c - p
 	}
-	return TokenUsage{sub(cur.Input, prev.Input), sub(cur.Cached, prev.Cached), sub(cur.Output, prev.Output),
-		sub(cur.Reasoning, prev.Reasoning), sub(cur.Total, prev.Total)}
+	return TokenUsage{
+		Input: sub(cur.Input, prev.Input), Cached: sub(cur.Cached, prev.Cached), Output: sub(cur.Output, prev.Output),
+		Reasoning: sub(cur.Reasoning, prev.Reasoning), Total: sub(cur.Total, prev.Total),
+		CacheWrite: sub(cur.CacheWrite, prev.CacheWrite),
+	}
 }
 
 func compareTotals(a, b TokenUsage) int {
@@ -189,6 +194,8 @@ func ParseTokenStats(r io.Reader) (TokenStats, error) {
 
 // TokenStats is the usage report of one rollout (or several, aggregated).
 type TokenStats struct {
+	NativePi          bool
+	Cost              float64
 	SourcePath        string
 	SourcePaths       []string // aggregated rollouts (Aggregate)
 	SourceLine        int

@@ -202,6 +202,10 @@ func (c modelChat) effort() (string, string) {
 // summary is v0.1.20's currentChatModelSummaryLines.
 func (c modelChat) summary() []string {
 	eff, src := c.effort()
+	defaultLabel := officialLabel(c.models, selector(c.defs.Model))
+	if sel := selector(c.defs.Model); strings.Contains(sel, "/") {
+		defaultLabel = sel
+	}
 	return []string{
 		catalogText("modelcmds.summary.current-chat-model", c.kind),
 		catalogText("modelcmds.summary.session", c.label),
@@ -210,7 +214,7 @@ func (c modelChat) summary() []string {
 		catalogText("modelcmds.summary.selection", modelSourceLabel(c.th.ModelSource)),
 		catalogText("modelcmds.summary.effective-effort", eff, effortSourceLabel(src)),
 		catalogText("modelcmds.summary.applies-to-this-chat-active-work"),
-		catalogText("modelcmds.summary.global-default-for-new-chats-existing", officialLabel(c.models, selector(c.defs.Model))),
+		catalogText("modelcmds.summary.global-default-for-new-chats-existing", defaultLabel),
 	}
 }
 
@@ -474,6 +478,13 @@ func (e *Engine) modelSwitch(ctx context.Context, j cmdJob, c modelChat, ref, so
 		sel = target.ID
 	}
 	eff, effSrc, notice := c.effortForSwitch(target)
+	if source == modelSrcGlobalDefault && strings.Contains(target.ID, "/") {
+		eff, effSrc = globalDefaultEffort(c.defs, target)
+		if eff == "" {
+			eff, effSrc = target.Effort, effortSrcModelDefault
+		}
+		notice = ""
+	}
 	if explicitEffort != "" {
 		eff, effSrc = explicitEffort, effortSrcExplicit
 	}
@@ -497,18 +508,21 @@ func (c modelChat) modelAndEffort(ref string) (string, Model, string, string) {
 	if failed == "" {
 		return sel, m, "", ""
 	}
-	fields := strings.Fields(ref)
-	if len(fields) < 2 {
-		return "", Model{}, "", failed
+	name, level, hasLevel := strings.Cut(ref, ":")
+	if !hasLevel || name == "official" {
+		fields := strings.Fields(ref)
+		if len(fields) < 2 {
+			return "", Model{}, "", failed
+		}
+		name, level = strings.Join(fields[:len(fields)-1], " "), fields[len(fields)-1]
 	}
-	name := strings.Join(fields[:len(fields)-1], " ")
 	sel, m, failed = c.targetModel(name)
 	if failed != "" {
 		return "", Model{}, "", failed
 	}
-	eff, ok := findEffort(m, fields[len(fields)-1])
+	eff, ok := findEffort(m, strings.TrimSpace(level))
 	if !ok {
-		return "", Model{}, "", fmt.Sprintf("reasoning effort %q is not supported by model %q; available values: %s", fields[len(fields)-1], m.ID, effortNames(m))
+		return "", Model{}, "", fmt.Sprintf("reasoning effort %q is not supported by model %q; available values: %s", level, m.ID, effortNames(m))
 	}
 	return sel, m, eff, ""
 }

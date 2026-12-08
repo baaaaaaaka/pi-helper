@@ -35,8 +35,10 @@ message catalog. Goal reserves its command and storage fields.
   across complete records.
 - A receive walks all pages before admitting messages. A multi-page receive
   sets the chat's next eligible start from the page count. Activity scans
-  keep their priority and honor that start. Model usage replies require no
-  Pi model discovery.
+  keep their priority and honor that start.
+- Usage reports sum assistant usage from native transcripts. A fork's copied
+  entry IDs are charged to its parent. Control totals count each transcript
+  once. Fork import validates the snapshot header against the child binding.
 
 ## Tests
 

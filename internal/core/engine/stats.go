@@ -8,10 +8,9 @@ package engine
 // agent (metadata, usage snapshots, overall, model/effort detail,
 // analysis, rate limits, diagnostics) and the subagents, as tables.
 //
-// The rollouts are read through transcript.UsageCache: a request reads
-// only what was appended since the last one; nothing runs between
-// requests. A command runs on its chat's command worker, never on the
-// command loop or the sender.
+// Production reads native Pi transcripts on demand. The rollout parity
+// fixtures retain the cxp incremental usage cache. A command runs on its
+// chat's command worker.
 
 import (
 	"context"
@@ -93,7 +92,10 @@ func (e *Engine) usageOf(ctx context.Context, threads [][]string) ([]transcript.
 	if e.cfg.SessionsDir == "" {
 		return make([]transcript.ChatUsage, len(threads)), nil
 	}
-	return e.usageCache().Usage(ctx, threads)
+	if e.fixtureDiscovery != nil {
+		return e.usageCache().Usage(ctx, threads)
+	}
+	return transcript.PiUsage(ctx, e.cfg.SessionsDir, threads)
 }
 
 // summarize turns a chat's rollouts into its usage.
@@ -155,7 +157,7 @@ func (e *Engine) workStats(ctx context.Context, cs *convState) string {
 	e.mu.Unlock()
 	lines := []string{statsTitle, "", catalogText("chat.ready-session", label)}
 	if thread != "" {
-		lines = append(lines, "", catalogText("dashboard.session-details.codex-thread", thread))
+		lines = append(lines, "", catalogText("dashboard.session-details.codex-thread", displayThreadID(thread)))
 	} else {
 		lines = append(lines, "", catalogText("stats.work-stats.codex-thread-not-linked-yet"))
 	}
@@ -284,6 +286,9 @@ func metadataLines(s transcript.TokenStats) []string {
 		src += " (" + s.SourcePath + ")"
 	}
 	lines := []string{src}
+	if s.NativePi && s.HasUsage() {
+		return append(lines, fmt.Sprintf("Cost: $%.6g", s.Cost))
+	}
 	if len(s.SourcePaths) > 0 {
 		lines = append(lines, "", catalogText("stats.metadata-lines.sources-linked-parent-transcripts", len(s.SourcePaths)))
 		for _, p := range s.SourcePaths {
@@ -346,6 +351,22 @@ func modelDetail(us []transcript.ModelUsage) []string {
 	return []string{catalogText("stats.model-detail.model-effort-breakdown-unavailable")}
 }
 
+type piUsageTotals struct {
+	seen  map[string]bool
+	stats []transcript.TokenStats
+}
+
+// A fork with its own Work chat also appears in its parent's usage.
+func (t *piUsageTotals) add(sources []transcript.RolloutUsage) {
+	for _, source := range sources {
+		if source.Err != nil || !source.Stats.NativePi || t.seen[source.Path] {
+			continue
+		}
+		t.seen[source.Path] = true
+		t.stats = append(t.stats, source.Stats)
+	}
+}
+
 // allStats is `stats` in the control chat: every open work chat, in the
 // work chats' layout (285784d3^ had no such report; its control chat
 // answered "Wrong chat"). The chats are listed by activity, the most
@@ -377,6 +398,7 @@ func (e *Engine) allStats(ctx context.Context) string {
 		return strings.Join(append(lines, "", catalogText("stats.work-stats.token-stats-unavailable-read-local-codex", err.Error())), "\n")
 	}
 	var total transcript.TokenUsage
+	native := piUsageTotals{seen: map[string]bool{}}
 	var models [][]transcript.ModelUsage
 	var per, notes []string
 	counted := 0
@@ -392,9 +414,11 @@ func (e *Engine) allStats(ctx context.Context) string {
 			continue
 		}
 		counted++
+		native.add(us[i].Main)
 		chatTotal, chatModels := c.mainOverall(), c.main.Models
 		if c.subs > 0 {
 			if c.complete() {
+				native.add(us[i].Subagents)
 				chatTotal, _ = transcript.AddUsage(chatTotal, c.subTotal)
 				chatModels = transcript.SumModels(chatModels, c.subMods)
 			} else {
@@ -414,6 +438,10 @@ func (e *Engine) allStats(ctx context.Context) string {
 		lines = append(lines, "", catalogText("stats.all-stats.token-usage-unavailable-no-codex-usage"))
 	} else {
 		sumModels := transcript.SumModels(models...)
+		if len(native.stats) > 0 {
+			sum := transcript.Aggregate(native.stats)
+			total, sumModels = sum.Overall(), sum.Models
+		}
 		lines = append(lines, "", allChatsScope+"overall:")
 		lines = append(lines, usageLines(total)...)
 		lines = append(lines, "", catalogText("stats.total-lines.model-effort-detail", allChatsScope))
@@ -440,6 +468,9 @@ func usageLines(u transcript.TokenUsage) []string {
 		lines = append(lines, "", catalogText("stats.usage-lines.cache-hit-rate", pct))
 	} else {
 		lines = append(lines, "", "Cache hit rate: N/A")
+	}
+	if u.CacheWrite > 0 {
+		lines = append(lines, "Cache write: "+tokenCount(u.CacheWrite))
 	}
 	out := catalogText("stats.usage-lines.output", tokenCount(u.Output))
 	if u.Reasoning > 0 {

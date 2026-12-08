@@ -690,6 +690,7 @@ func (e *Engine) start(ctx context.Context) error {
 	if err := e.loadDelegThreads(); err != nil {
 		return err
 	}
+	hadControl := e.controlID != 0
 	if err := e.ensureControl(ctx); err != nil {
 		return err
 	}
@@ -716,8 +717,12 @@ func (e *Engine) start(ctx context.Context) error {
 					if err := tx.MarkUnknown(r.ID, "helper stopped during send"); err != nil {
 						return err
 					}
-					if err := e.reportUnknown(tx, r); err != nil {
-						return err
+					// Give finals in an initialized service time for read-back.
+					// A partial store gets its warning when control is created.
+					if r.Kind != store.OutFinal || !hadControl {
+						if err := e.reportUnknown(tx, r); err != nil {
+							return err
+						}
 					}
 					unknown++
 				}
