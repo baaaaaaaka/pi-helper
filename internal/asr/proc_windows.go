@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"unsafe"
 
@@ -20,6 +22,13 @@ type proc struct {
 }
 
 func startProc(cmd *exec.Cmd, _ processLifetime) (*proc, error) {
+	if cmd.Err == nil {
+		path, err := windowsImagePath(cmd.Path)
+		if err != nil {
+			return nil, err
+		}
+		cmd.Path = path
+	}
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
@@ -44,6 +53,27 @@ func startProc(cmd *exec.Cmd, _ processLifetime) (*proc, error) {
 		}
 	}
 	return p, nil
+}
+
+// The Windows loader can reject an app-local DLL path even when the
+// executable path itself fits MAX_PATH. Give it an extended image path
+// while leaving argv unchanged.
+func windowsImagePath(path string) (string, error) {
+	path = filepath.FromSlash(path)
+	if !strings.Contains(path, "\\") && filepath.VolumeName(path) == "" {
+		return path, nil
+	}
+	if strings.HasPrefix(path, "\\\\?\\") || strings.HasPrefix(path, "\\\\.\\") || strings.HasPrefix(path, "\\??\\") {
+		return path, nil
+	}
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	if strings.HasPrefix(path, "\\\\") {
+		return "\\\\?\\UNC\\" + path[2:], nil
+	}
+	return "\\\\?\\" + path, nil
 }
 
 func (p *proc) kill() {
