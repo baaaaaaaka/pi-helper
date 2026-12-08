@@ -44,6 +44,9 @@ type Adapter struct {
 	cfg       Config
 	mu        sync.Mutex
 	active    map[int64]*attempt
+	title     *titleRequest
+	closed    bool
+	models    modelLookup
 	inventory modelInventory
 }
 
@@ -51,7 +54,9 @@ func New(cfg Config) *Adapter {
 	if cfg.Pi.Now == nil {
 		cfg.Pi.Now = time.Now
 	}
-	return &Adapter{cfg: cfg, active: make(map[int64]*attempt)}
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Adapter{cfg: cfg, active: make(map[int64]*attempt),
+		models: modelLookup{lifetime: ctx, cancel: cancel}}
 }
 
 func (a *Adapter) resolveSession(id session.SessionID) (session.SessionID, error) {
@@ -64,7 +69,20 @@ func (a *Adapter) resolveSession(id session.SessionID) (session.SessionID, error
 func (a *Adapter) Prepare(ctx context.Context) error { return a.cfg.Hosts.Prepare(ctx) }
 func (a *Adapter) Kill(convID int64)                 { a.cfg.Hosts.Kill(convID) }
 func (a *Adapter) Maintain()                         { a.cfg.Hosts.Maintain() }
-func (a *Adapter) Close()                            { a.cfg.Hosts.Close() }
+func (a *Adapter) Close() {
+	a.mu.Lock()
+	a.closed = true
+	title := a.title
+	if title != nil {
+		title.cancel()
+	}
+	a.mu.Unlock()
+	a.models.close()
+	if title != nil {
+		<-title.done
+	}
+	a.cfg.Hosts.Close()
+}
 
 func (a *Adapter) SetQuestionHandler(fn func(engine.QuestionEvent) error) {
 	if a.cfg.Questions != nil {

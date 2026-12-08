@@ -26,8 +26,8 @@ package harness
 //	<pid:N>           "pid <n>"
 //	<port:N>          loopback ports
 //	<tmp:N>           other paths under the temp directory
-//	<key:N>           cxp-<key>: the store's random turn-key prefix
-//	<turn:N>          cxp-<key>-<turn>: a turn's sequence number (store-wide,
+//	<key:N>           cxp-<key> or pih-<key>: the store's random turn-key prefix
+//	<turn:N>          cxp-<key>-<turn> or pih-<key>-<turn>: a turn's sequence number (store-wide,
 //	                  so it depends on the start order of concurrent chats)
 //	<conversation-dir> the stable attachment directory (the ID is tested separately)
 //	<file:N>          core-files/<n>/: the store row of a received file
@@ -91,8 +91,8 @@ var genericRules = []struct{ kind, pattern string }{
 	{"keep", `E2E[A-Z0-9]*-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*`},
 	{"worker", `\bworker_[a-z]+:[0-9a-f]{16,}_\d+\b`},
 	{"upload", `\b(?:codex-|pih-)\d{8}-\d{6}-[0-9a-f]{8}\b`},
-	{"turnid", `\bcxp-[0-9a-f]{8}-\d+\b`},
-	{"turnkey", `\bcxp-[0-9a-f]{8}\b`},
+	{"turnid", `\b(?:cxp|pih)-[0-9a-f]{8}-\d+\b`},
+	{"turnkey", `\b(?:cxp|pih)-[0-9a-f]{8}\b`},
 	{"conversationdir", `core-files/outbound/conversation-[0-9]+\b`},
 	{"corefile", `core-files/\d+/`},
 	{"hexid", `\b[a-z][a-z_]*[_:\-][0-9a-f]{16,}\b`},
@@ -249,14 +249,14 @@ func (n *normalizer) normalizeNumbered(kind, m string) string {
 		// cxp-<key>-<turn sequence>: concurrent chats number their
 		// turns in start order.
 		i := strings.LastIndexByte(m, '-')
-		return "cxp-" + n.placeholder("key", "\x00"+m[:i]) + "-" + n.placeholder("turn", "\x00"+m)
+		return m[:4] + n.placeholder("key", "\x00"+m[:i]) + "-" + n.placeholder("turn", "\x00"+m)
 	case "conversationdir":
 		return "core-files/outbound/<conversation-dir>"
 	case "corefile":
 		// core-files/<inbound message row>/
 		return "core-files/" + n.placeholder("file", "\x00"+m) + "/"
 	case "turnkey":
-		return "cxp-" + n.placeholder("key", "\x00"+m)
+		return m[:4] + n.placeholder("key", "\x00"+m)
 	case "hexid":
 		i := strings.LastIndexAny(m, "_:-")
 		return m[:i+1] + n.placeholder("id", m[i+1:])

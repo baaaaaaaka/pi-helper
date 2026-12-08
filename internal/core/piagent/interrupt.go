@@ -3,6 +3,7 @@ package piagent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"sync"
 
@@ -91,7 +92,11 @@ func (r *attempt) notify(hooks engine.TurnHooks, ev event) {
 		hooks.Progress(ev.Text)
 	}
 	if hooks.Retrying != nil && ev.Event.Type == "auto_retry_start" && native != "" {
-		hooks.Retrying(providerError(ev.Event.Error), "")
+		message := providerError(ev.Event.Error)
+		if ev.Event.Attempt > 0 && ev.Event.MaxAttempts >= ev.Event.Attempt {
+			message = fmt.Sprintf("Reconnecting... %d/%d: %s", ev.Event.Attempt, ev.Event.MaxAttempts, message)
+		}
+		hooks.Retrying(message, "")
 	}
 }
 

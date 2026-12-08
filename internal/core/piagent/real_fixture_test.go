@@ -24,7 +24,7 @@ type realEnv struct {
 }
 
 type fixtureHosts struct {
-	t              *testing.T
+	t              testing.TB
 	node, entry    string
 	root, cwd, dir string
 	mu             sync.Mutex
@@ -41,7 +41,7 @@ type fixtureHost struct {
 func (h *fixtureHost) Endpoint() Endpoint { return h.ep }
 func (h *fixtureHost) Release()           {}
 
-func realFixture(t *testing.T) realEnv {
+func realFixture(t testing.TB) realEnv {
 	t.Helper()
 	if os.Getenv("PIH_M07B_REAL") != "1" {
 		t.Skip("set PIH_M07B_REAL=1 inside the isolated Pi fixture container")
@@ -60,10 +60,11 @@ func realFixture(t *testing.T) realEnv {
 	t.Cleanup(model.Close)
 	writeFixtureConfig(t, h, model.URL())
 	agent := New(Config{Hosts: h, Pi: PiModels{Node: node, Entry: h.entry, Cwd: h.cwd, AgentDir: h.dir}})
+	t.Cleanup(agent.Close)
 	return realEnv{agent: agent, hosts: h, model: model, cwd: h.cwd}
 }
 
-func writeFixtureConfig(t *testing.T, h *fixtureHosts, url string) {
+func writeFixtureConfig(t testing.TB, h *fixtureHosts, url string) {
 	t.Helper()
 	for _, dir := range []string{h.dir, h.cwd, filepath.Join(h.dir, "sessions")} {
 		if err := os.Mkdir(dir, 0700); err != nil {

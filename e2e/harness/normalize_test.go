@@ -15,6 +15,7 @@ func TestNormalizerKeepsShapeOfRepeatedValues(t *testing.T) {
 		"del_45e87b1f796c7735f88bff8d589a9918 machine:a7e42e60a5923d9f w-1c7ea8aef006b1b5",
 		"19:abc_DEF-1@thread.v2 https://teams.microsoft.com/l/chat/19%3Aabc_DEF-1%40thread.v2/0",
 		"<!-- codex-helper-outbox:cxp-8084bfb7.0123456789abcdef0123 --> E2EANSWER-12 E2E-DUP-plain-2",
+		"pih-a123b456 pih-a123b456-12 pih-a123b456-12 pih-a123b456-14",
 		"sha256:" + strings.Repeat("ab", 32),
 	}, "\n")
 	want := strings.Join([]string{
@@ -25,6 +26,7 @@ func TestNormalizerKeepsShapeOfRepeatedValues(t *testing.T) {
 		"del_<id:2> machine:<id:1> w-<id:3>",
 		"<chat:1> https://teams.microsoft.com/l/chat/<chat:1>/0",
 		"<!-- codex-helper-outbox:<marker> --> E2EANSWER-<n> E2E-DUP-plain-2",
+		"pih-<key:3> pih-<key:3>-<turn:2> pih-<key:3>-<turn:2> pih-<key:3>-<turn:3>",
 		"sha256:" + strings.Repeat("ab", 32),
 	}, "\n")
 	if got := n.norm(in); got != want {
