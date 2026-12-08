@@ -1,0 +1,31 @@
+# pih-control
+
+M09 的进程内控制。Submissions 包装当前 AgentSession 和 SessionManager，
+以原生消息对象记录归属。write-barrier 为托管路径协调跨进程写权。
+
+## 接口
+
+`Submissions.use` 安装回合钩子。宿主将 SessionManager 包装后交给 SDK。
+`installWriteBarrier` 适用于每个宿主一个 Node 进程。传入会话根路径、
+主机与进程身份、时钟和随机源。应用必须在打开会话前 pin，关闭时释放。
+
+ID 锁键是规范绝对路径、NUL 和 Pi ID 拼接后的 SHA-256 十六进制串，
+作为 Go sessionlease 的 ID 键。锁文件和代际布局与 M02 兼容。
+同步写可以在 Pi 的同一次调用里完成取锁和发布，故 Node 直接执行
+硬链接协议，减少每次取锁的 Go 子进程开销。
+
+## 不变量
+
+有归属的原生 user message 对应一个 pih.input entry。
+宿主从真实 assistant entry 取得 pih.run 的 final。取消 Teams 排队项
+只移除该项，运行项用 AgentSession 的 abort。
+新文件先在同目录暂存，取得 ID 锁后原子发布，最后释放路径锁。
+追加失败回滚到原文件长度。Linux 同机死进程可判定时才自动接管。
+当前版本的写屏障拒绝会话目录内的异步写方式 open 和写入流。
+
+## 测试
+
+在 pih-host README 所述容器中执行 Node 测试。真实 Pi 写屏障测试
+由 Go helper 验证双向锁冲突，短写注入验证 ENOSPC 回滚。
+取消用例以 cxp turn_commands_test.go 为基准。原始文件位于
+pih-host/testdata/cxp，Node 测试运行移植后的宿主边界用例。
