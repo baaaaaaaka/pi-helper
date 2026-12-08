@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,11 +37,12 @@ func (Delay) step()       {}
 func (StreamError) step() {}
 
 type Reply struct {
-	Steps      []Step
-	Status     int
-	Error      string
-	RetryAfter int // seconds
-	ChatUsage  ChatUsage
+	PromptToken string // selects a queued reply when concurrent requests can arrive in either order
+	Steps       []Step
+	Status      int
+	Error       string
+	RetryAfter  int // seconds
+	ChatUsage   ChatUsage
 }
 
 type ChatUsage struct{ Input, Output int }
@@ -250,12 +252,19 @@ func (s *Server) take(r Request) (Reply, int, bool) {
 	s.recordedBytes += len(r.Body)
 	close(s.changed)
 	s.changed = make(chan struct{})
-	if len(s.queue) == 0 {
+	i := slices.IndexFunc(s.queue, func(reply Reply) bool {
+		return reply.PromptToken == "" || strings.Contains(r.Body, reply.PromptToken)
+	})
+	if i == -1 {
 		return Reply{}, len(s.requests), false
 	}
-	reply := s.queue[0]
-	s.queue[0] = Reply{}
-	s.queue = s.queue[1:]
+	reply := s.queue[i]
+	if i == 0 {
+		s.queue[0] = Reply{}
+		s.queue = s.queue[1:]
+	} else {
+		s.queue = slices.Delete(s.queue, i, i+1)
+	}
 	s.active++
 	return reply, len(s.requests), true
 }

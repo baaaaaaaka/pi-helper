@@ -252,3 +252,30 @@ func TestPiCheckpointAdvancesPastAnEmittedNativePrompt(t *testing.T) {
 		t.Fatalf("resume did not emit only the next prompt: %v, %v", out, err)
 	}
 }
+
+func TestPiScheduledInputKeepsNativeFinal(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "scheduled.jsonl")
+	writePiFixture(t, path,
+		piUser("first", "", "regular prompt"),
+		piCustom("bad", "first", "pih.input", `{"source":"scheduled","entryId":"other","inputId":"bad"}`),
+		piAssistant("one", "bad", "stop", "regular answer"),
+		piUser("second", "one", "scheduled prompt"),
+		piCustom("schedule", "second", "pih.input", `{"source":"scheduled","entryId":"second","inputId":"cron"}`),
+		piAssistant("two", "schedule", "stop", "scheduled answer"),
+	)
+	meta, err := ReadMeta(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := NewTracker(meta.ID, 0, 0, nil)
+	out, err := tr.ReadPi(t.Context(), path, 1<<20)
+	if err != nil || len(out) != 4 {
+		t.Fatalf("outputs = %+v, %v", out, err)
+	}
+	if out[0].Kind != OutputPrompt || out[0].Schedule != nil || out[2].Kind != OutputPrompt || out[2].Schedule == nil {
+		t.Fatalf("regular and scheduled prompt provenance = %+v, %+v", out[0], out[2])
+	}
+	if final := out[3]; final.Text != "scheduled answer" || final.Kind != OutputFinal || final.Schedule != nil {
+		t.Fatalf("scheduled final = %+v", final)
+	}
+}

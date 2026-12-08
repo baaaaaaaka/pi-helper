@@ -71,9 +71,7 @@ func TestEntryOldAnswerAlreadyInChat(t *testing.T) {
 
 func seedRecoveryChats(s *scenario) (path, work, control string, workID int64) {
 	s.T.Helper()
-	domain := sha256.Sum256([]byte(s.Env.Vars["PIH_TEAMS_TENANT_ID"] + "\x00default"))
-	path = filepath.Join(s.Env.Vars["PIH_STATE_DIR"], "teams", fmt.Sprintf("%x", domain), "core.sqlite")
-	testOK(s.T, os.MkdirAll(filepath.Dir(path), 0700))
+	path = newEntryFixtureStore(s)
 	work = s.Graph.SeedChat("19:chat-s001@thread.v2", "").ID
 	control = s.Graph.SeedChat("19:recovery-control@thread.v2", "🏠 Pi Control").ID
 	withRecoveryStore(s, path, s.Opts.Now, func(tx *store.Tx) error {
@@ -85,6 +83,22 @@ func seedRecoveryChats(s *scenario) (path, work, control string, workID int64) {
 		return err
 	})
 	return path, work, control, workID
+}
+
+func newEntryFixtureStore(s *scenario) string {
+	s.T.Helper()
+	domain := sha256.Sum256([]byte(s.Env.Vars["PIH_TEAMS_TENANT_ID"] + "\x00default"))
+	path := filepath.Join(s.Env.Vars["PIH_STATE_DIR"], "teams", fmt.Sprintf("%x", domain), "core.sqlite")
+	testOK(s.T, os.MkdirAll(filepath.Dir(path), 0o700))
+	return path
+}
+
+func bindExistingWorkChat(tx *store.Tx, label, chat, dir string) (int64, error) {
+	conv, err := tx.CreateConversation(store.NewConversation{Label: label, Kind: store.KindWork, Channel: "teams", ExtChatID: chat})
+	if err != nil {
+		return 0, err
+	}
+	return conv, tx.Bind(store.Thread{ConvID: conv, Cwd: dir})
 }
 
 func withRecoveryStore(s *scenario, path string, now func() time.Time, seed func(*store.Tx) error) {

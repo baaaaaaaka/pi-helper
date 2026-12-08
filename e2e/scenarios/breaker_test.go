@@ -2,6 +2,7 @@ package scenarios
 
 import (
 	"fmt"
+	"html"
 	"regexp"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/baaaaaaaka/pi-helper/e2e/fakegraph"
 	"github.com/baaaaaaaka/pi-helper/e2e/fakemodel"
 	"github.com/baaaaaaaka/pi-helper/e2e/harness"
+	"github.com/baaaaaaaka/pi-helper/internal/core/store"
 )
 
 const breakerNotice = "Paused auto-start"
@@ -129,63 +131,175 @@ func TestBreakerIgnoresBacklogAfterGap(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "entry", "BREAKER-BACKLOG", harness.Options{
 		Guarantees: []string{"F-WRK-14", "R-1", "R-7", "R-11"}, Budget: 150 * time.Second,
-		Title: "restart ignores old marked helper posts, drains eight queued prompts, and still trips on live echoes",
+		NoStart: true,
+		Title:   "first start after a gap: the old helper's last posts and the prompts queued meanwhile pause no chat; every prompt answered once; a live loop still trips",
+		Golden:  harness.GoldenOptions{FinishedNotices: "the two work chats answer their queued prompts concurrently"},
 	})
-	const chats, perChat = 2, 4
-	modelCount(s, chats+chats*perChat+1)
-	control := readyControlChat(s)
-	var work [chats]string
-	for i := range work {
-		work[i] = warmOwner(s, control, fmt.Sprintf("backlog-%d", i))
-	}
-	s.StopSUT()
-	seedMarkedBacklog(s, append(work[:], control.ID))
-	var queued [chats][perChat]string
-	for i, chat := range work {
-		for k := range queued[i] {
-			token := s.Token(fmt.Sprintf("backlog%d-%d", i, k))
-			queued[i][k] = token
-			post(s, chat, "helper queue Queued during stop "+token)
-		}
-	}
-	// The chats can be interleaved. Verify request identity and ordering separately.
-	for range chats * perChat {
-		enqueue(s, fakemodel.Text("Backlog answer"))
+	modelCount(s, backlogChatCount*backlogPrompts+1)
+	control, work, queued := seedBreakerBacklog(s)
+	gates := scriptBacklogAnswers(s, queued)
+	for _, gate := range gates {
+		defer gate.Release()
 	}
 	s.StartSUT()
+	for _, gate := range gates {
+		awaitBarrier(s, gate)
+	}
+	for _, gate := range gates {
+		gate.Release()
+	}
 	for i, chat := range work {
-		tokens := queued[i][:]
-		s.Require("all queued prompts for "+chat+" run exactly once", commandLimit, func() (bool, string) {
-			for _, token := range tokens {
-				if countPrompts(s, token) != 1 {
-					return false, token
-				}
-			}
-			return countIn(s, chat, "Backlog answer") == perChat, lastSUT(s, chat)
-		})
-		checkModelOrder(s, tokens)
+		for _, token := range queued[i] {
+			awaitMessage(s, chat, answerFor(token))
+			assertSingleFinal(s, chat, token)
+		}
+		checkModelOrder(s, queued[i][:])
 		s.Check("the backlog does not trip this chat's breaker", countIn(s, chat, breakerNotice) == 0, "0", lastSUT(s, chat))
 	}
-	sendHelperEchoes(s, work[0], s.SUTMessages(work[0]))
-	checkBreakerNotices(s, control.ID, work[0])
+	s.Check("the backlog does not trip the control breaker", countIn(s, control, breakerNotice) == 0, "0", lastSUT(s, control))
+	sendBacklogEchoes(s, work[0])
+	checkBreakerNotices(s, control, work[0])
 	holdPausedPrompt(s, work[0], "held")
 	next := s.Token("other")
-	answerPrompt(s, work[1], "Other chat keeps working "+next, next)
+	answerPrompt(s, work[1], "Prompt in the other chat "+next, next)
+	assertSingleFinal(s, work[1], next)
 	s.Check("the other chat remains unpaused", countIn(s, work[1], breakerNotice) == 0, "0", lastSUT(s, work[1]))
 }
 
-func seedMarkedBacklog(s *scenario, chats []string) {
+const backlogChatCount = 2
+const backlogPrompts = 4
+
+func seedBreakerBacklog(s *scenario) (string, [backlogChatCount]string, [backlogChatCount][backlogPrompts]string) {
 	s.T.Helper()
-	for _, chat := range chats {
-		messages := s.SUTMessages(chat)
-		if len(messages) == 0 {
-			s.T.Fatalf("no helper messages in %s", chat)
+	control := s.Graph.SeedChat("19:control@thread.v2", "🏠 Pi Control - e2ehost").ID
+	chats := [backlogChatCount]string{"19:chat-b1@thread.v2", "19:chat-b2@thread.v2"}
+	labels := [backlogChatCount]string{"s201", "s202"}
+	stopped := s.Opts.Now().Add(-10 * time.Minute).Truncate(time.Second)
+	cursor := stopped.Add(-time.Minute)
+	var dirs [backlogChatCount]string
+	var posts [backlogChatCount + 1][echoCount]string
+	for i, chat := range chats {
+		s.Graph.SeedChat(chat, "")
+		dirs[i] = s.Env.WorkDir(s.T, "backlog-"+labels[i])
+		posts[i] = seedPreviousHelperPosts(s, chat, i, stopped)
+	}
+	posts[backlogChatCount] = seedPreviousHelperPosts(s, control, backlogChatCount, stopped)
+	queued := seedQueuedBacklog(s, chats, stopped)
+	withRecoveryStore(s, newEntryFixtureStore(s), func() time.Time { return cursor }, func(tx *store.Tx) error {
+		ctl, err := tx.CreateConversation(store.NewConversation{Label: "control", Kind: store.KindControl, Channel: "teams", ExtChatID: control})
+		if err != nil {
+			return err
 		}
-		for i := 0; i < echoCount; i++ {
-			m := messages[len(messages)-1-i%len(messages)]
-			_, err := s.Graph.PostAsOtherHelper(chat, m.Content)
-			testOK(s.T, err)
+		if err := recordPreviousHelperPosts(tx, ctl, control, cursor, posts[backlogChatCount]); err != nil {
+			return err
 		}
+		for i, chat := range chats {
+			conv, err := bindExistingWorkChat(tx, labels[i], chat, dirs[i])
+			if err != nil {
+				return err
+			}
+			if err := recordPreviousHelperPosts(tx, conv, chat, cursor, posts[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return control, chats, queued
+}
+
+func seedPreviousHelperPosts(s *scenario, chat string, index int, stopped time.Time) [echoCount]string {
+	s.T.Helper()
+	bodies := [echoCount]string{
+		"<p><strong>🔧 Helper:</strong> ⏳ Pi is working. Request accepted.</p>",
+		"<p><strong>🤖 ✅ Pi answer:</strong></p><p>the old helper's last answer</p><p><strong>🔧 Helper:</strong> ✅ Pi finished responding.</p>",
+		"<p><strong>🔧 Helper:</strong> ▶️ Pi is starting this queued request.</p>",
+	}
+	if index == backlogChatCount {
+		for i, label := range [echoCount]string{"b1", "b2", "b1"} {
+			bodies[i] = "<p><strong>🔧 Helper:</strong> ✅ Pi finished. Chat: " + label + "</p>"
+		}
+	}
+	var ids [echoCount]string
+	for i, body := range bodies {
+		at := stopped.Add(-50*time.Second + time.Duration(index)*100*time.Millisecond + time.Duration(i)*3*time.Second)
+		id := fmt.Sprint(at.UnixMilli())
+		marked := body + fmt.Sprintf("<!-- pih-outbox:outbox:old-%d-%d -->", index, i)
+		testOK(s.T, s.Graph.SeedMessage(chat, id, at, marked))
+		ids[i] = id
+	}
+	return ids
+}
+
+func recordPreviousHelperPosts(tx *store.Tx, conv int64, chat string, at time.Time, ids [echoCount]string) error {
+	if _, err := tx.AdmitWindow(store.ChatStreamKey("teams", chat), conv, nil, at.Format(time.RFC3339Nano)); err != nil {
+		return err
+	}
+	var messages [echoCount]store.OutMsg
+	for i, id := range ids {
+		messages[i] = store.OutMsg{DeliveryKey: "previous:" + id, Kind: store.OutNotice, Body: "previous helper output"}
+	}
+	if _, err := tx.Enqueue(conv, messages[:]); err != nil {
+		return err
+	}
+	rows, err := tx.PendingOutbox(conv)
+	if err != nil {
+		return err
+	}
+	if len(rows) != len(ids) {
+		return fmt.Errorf("previous outbox for %s contains %d posts, expected %d", chat, len(rows), len(ids))
+	}
+	for i, row := range rows {
+		if _, err := tx.BeginSend(row.ID); err != nil {
+			return err
+		}
+		if err := tx.MarkSent(row.ID, ids[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func seedQueuedBacklog(s *scenario, chats [backlogChatCount]string, stopped time.Time) [backlogChatCount][backlogPrompts]string {
+	s.T.Helper()
+	var queued [backlogChatCount][backlogPrompts]string
+	for k := range backlogPrompts {
+		for i, chat := range chats {
+			token := s.Token(fmt.Sprintf("q%d%d", i+1, k+1))
+			queued[i][k] = token
+			at := stopped.Add(time.Duration(backlogChatCount*k+i+1) * 30 * time.Second)
+			prompt := fmt.Sprintf("helper queue Queued while down %d %s", k+1, token)
+			testOK(s.T, s.Graph.SeedMessage(chat, fmt.Sprint(at.UnixMilli()), at, "<p>"+html.EscapeString(prompt)+"</p>"))
+		}
+	}
+	return queued
+}
+
+func scriptBacklogAnswers(s *scenario, tokens [backlogChatCount][backlogPrompts]string) [backlogChatCount]*fakemodel.Barrier {
+	s.T.Helper()
+	var gates [backlogChatCount]*fakemodel.Barrier
+	for i, chatTokens := range tokens {
+		gates[i] = fakemodel.NewBarrier()
+		for k, token := range chatTokens {
+			steps := []fakemodel.Step{fakemodel.Text(answerFor(token))}
+			if k == 0 {
+				steps = append([]fakemodel.Step{gates[i]}, steps...)
+			}
+			testOK(s.T, s.Model.Enqueue(fakemodel.Reply{PromptToken: token, Steps: steps}))
+		}
+	}
+	return gates
+}
+
+func sendBacklogEchoes(s *scenario, chat string) {
+	s.T.Helper()
+	marker := regexp.MustCompile("<!--.*?-->")
+	msgs := s.SUTMessagesContaining(chat, "Pi answer")
+	if len(msgs) != backlogPrompts {
+		s.T.Fatalf("expected %d work answers before echoing, got %d", backlogPrompts, len(msgs))
+	}
+	for _, msg := range msgs[len(msgs)-echoCount:] {
+		_, err := s.Graph.PostAsOtherHelper(chat, marker.ReplaceAllString(msg.Content, ""))
+		testOK(s.T, err)
 	}
 }
 

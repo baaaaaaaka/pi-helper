@@ -100,6 +100,35 @@ func TestCancellationAndStreamError(t *testing.T) {
 	}
 }
 
+func TestScriptMatchesConcurrentPromptTokens(t *testing.T) {
+	s := fakemodel.New(
+		fakemodel.Reply{PromptToken: "first-token", Steps: []fakemodel.Step{fakemodel.Text("first answer")}},
+		fakemodel.Reply{PromptToken: "second-token", Steps: []fakemodel.Step{fakemodel.Text("second answer")}},
+		fakemodel.Reply{Steps: []fakemodel.Step{fakemodel.Text("unmatched answer")}},
+	)
+	defer s.Close()
+	for _, tc := range [...]struct{ prompt, answer string }{
+		{"second-token", "second answer"},
+		{"first-token", "first answer"},
+		{"other", "unmatched answer"},
+	} {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, s.URL()+"/chat/completions",
+			strings.NewReader(`{"model":"probe","stream":true,"messages":[{"role":"user","content":"`+tc.prompt+`"}]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil || resp.StatusCode != http.StatusOK || !strings.Contains(string(body), tc.answer) {
+			t.Fatalf("prompt %s: HTTP %d, %s: %v", tc.prompt, resp.StatusCode, body, err)
+		}
+	}
+}
+
 func request(t *testing.T, ctx context.Context, s *fakemodel.Server, route string) *http.Response {
 	t.Helper()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.URL()+"/"+route, strings.NewReader(`{"model":"probe","stream":true}`))

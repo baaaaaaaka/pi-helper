@@ -1,7 +1,6 @@
 package scenarios
 
 import (
-	"database/sql"
 	"fmt"
 	"net/url"
 	"os"
@@ -13,6 +12,7 @@ import (
 	"github.com/baaaaaaaka/pi-helper/e2e/fakegraph"
 	"github.com/baaaaaaaka/pi-helper/e2e/fakemodel"
 	"github.com/baaaaaaaka/pi-helper/e2e/harness"
+	"github.com/baaaaaaaka/pi-helper/internal/core/store"
 )
 
 // cxp crash/catchup_crash_test.go
@@ -156,16 +156,20 @@ func TestCatchUpOwnerStaysLive(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "entry", "CATCHUP-LIVE", harness.Options{
 		Guarantees: []string{"N-2", "N-3", "F-MIR-4"}, Budget: 6 * time.Minute,
-		Seam: harness.Seam{ProductionTiming: true}, Invariants: harness.Invariants{CPUBudget: 30 * time.Second},
-		Title: "the owner's messages are read at the live poll interval while a large catch-up runs",
+		NoStart: true, Seam: harness.Seam{ProductionTiming: true},
+		Invariants: harness.Invariants{CPUBudget: 30 * time.Second},
+		Title:      "the owner's messages are read at the live poll interval while a large catch-up runs",
+		Golden: harness.GoldenOptions{
+			Masks: []harness.Mask{{
+				Pattern: regexp.MustCompile(`\bs0(?:0[1-9]|1[0-7])\b`), Replace: "<new-session-alias>",
+				Reason: "catch-up chats and the owner's new chat share the alias counter; their links are checked independently",
+			}},
+			Floating: []harness.Float{{Text: "New local Pi chats",
+				Reason: "the new-chat summary waits until the catch-up has read every session; the owner posts `new` while it still reads, so which comes first depends on the runner's speed"}},
+		},
 	})
 	modelCount(s, 4)
-	control := readyControlChat(s)
-	waitMirrorReady(s)
-	path := entryStore(s)
-	waitOutboxSettled(s, path)
-	s.StopSUT()
-	ids := seedStartupChats(s, path)
+	control, ids := seedStartupChats(s)
 	backlog := seedCatchupSessions(s)
 	from := s.Graph.LastSeq()
 	s.StartSUT()
@@ -176,42 +180,58 @@ func TestCatchUpOwnerStaysLive(t *testing.T) {
 	n := startupChatReads(s, ids, from)
 	s.Check("the first live command is sent with startup reads queued", n <= len(ids)/2, "at least half still pending", fmt.Sprint(len(ids)-n))
 	checkCatchupLiveWork(s, control)
+	waitStartupReads(s, control.ID, ids, from)
+	checkCatchupSessions(s, control.ID, backlog)
+}
+
+func seedStartupChats(s *scenario) (fakegraph.ChatInfo, map[string]bool) {
+	s.T.Helper()
+	const chats = 300
+	control := s.Graph.SeedChat("19:control@thread.v2", "🏠 Pi Control - e2ehost")
+	known := make(map[string]bool, chats)
+	for i := range chats {
+		chat := fmt.Sprintf("19:chat-l%03d@thread.v2", i)
+		s.Graph.SeedChat(chat, "")
+		known[chat] = true
+	}
+	at := s.Opts.Now().Add(-time.Hour)
+	withRecoveryStore(s, newEntryFixtureStore(s), func() time.Time { return at }, func(tx *store.Tx) error {
+		if err := tx.SetMeta("engine_mirror_initialized", "1"); err != nil {
+			return err
+		}
+		if _, err := tx.CreateConversation(store.NewConversation{Label: "control", Kind: store.KindControl, Channel: "teams", ExtChatID: control.ID}); err != nil {
+			return err
+		}
+		for i := range chats {
+			label, chat := fmt.Sprintf("s%03d", 100+i), fmt.Sprintf("19:chat-l%03d@thread.v2", i)
+			conv, err := bindExistingWorkChat(tx, label, chat, s.Env.WorkRoot)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.AdmitWindow(store.ChatStreamKey("teams", chat), conv, nil, at.Format(time.RFC3339Nano)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return control, known
+}
+
+func waitStartupReads(s *scenario, control string, ids map[string]bool, from int64) {
+	s.T.Helper()
 	s.Require("every synthetic chat reads its startup cursor", 5*time.Minute, func() (bool, string) {
 		got := startupChatReads(s, ids, from)
 		return got == len(ids), fmt.Sprint(got)
 	})
-	checkCatchupSessions(s, control.ID, backlog)
-}
-
-func seedStartupChats(s *scenario, path string) map[string]bool {
-	s.T.Helper()
-	const chats = 300
-	db := openEntryFixture(s, path)
-	ctx := s.Ctx()
-	tx, err := db.BeginTx(ctx, nil)
-	testOK(s.T, err)
-	defer func() {
-		if err := tx.Rollback(); err != nil && err != sql.ErrTxDone {
-			s.T.Error(err)
-		}
-	}()
-	at := s.Opts.Now().Add(-time.Hour)
-	known := make(map[string]bool, chats)
-	for i := range chats {
-		label, chat := fmt.Sprintf("s%03d", 100+i), fmt.Sprintf("19:chat-l%03d@thread.v2", i)
-		s.Graph.SeedChat(chat, "")
-		known[chat] = true
-		row, err := tx.ExecContext(ctx, "INSERT INTO conversations(label,kind,channel,ext_chat_id,state,created_at,updated_at) VALUES(?,'work','teams',?,'active',?,?)", label, chat, at.UnixMilli(), at.UnixMilli())
-		testOK(s.T, err)
-		id, err := row.LastInsertId()
-		testOK(s.T, err)
-		_, err = tx.ExecContext(ctx, "INSERT INTO threads(conv_id,cwd,updated_at) VALUES(?,?,?)", id, s.Env.WorkRoot, at.UnixMilli())
-		testOK(s.T, err)
-		_, err = tx.ExecContext(ctx, "INSERT INTO streams(key,conv_id,cursor,seeded,updated_at) VALUES(?,?,?,1,?)", "teams:"+chat, id, at.Format(time.RFC3339Nano), at.UnixMilli())
-		testOK(s.T, err)
+	reads := s.Graph.Requests(fakegraph.RequestFilter{ChatID: control, Route: "GET /chats/{chat}/messages", Since: from, OnlyOK: true})
+	var gap time.Duration
+	for i := 1; i < len(reads); i++ {
+		gap = max(gap, reads[i].At.Sub(reads[i-1].At))
 	}
-	testOK(s.T, tx.Commit())
-	return known
+	if len(reads) > 0 {
+		gap = max(gap, s.Opts.Now().Sub(reads[len(reads)-1].At))
+	}
+	s.Check("control chat keeps its poll budget during startup reads", len(reads) > 1 && gap <= 7*time.Second, "multiple reads with gaps <= 7s", gap.String())
 }
 
 func startupChatReads(s *scenario, ids map[string]bool, from int64) int {
@@ -246,7 +266,16 @@ func checkCatchupLiveWork(s *scenario, control fakegraph.ChatInfo) {
 	dir := s.Env.WorkDir(s.T, "live")
 	command := post(s, control.ID, "new "+dir)
 	checkCatchupRead(s, control.ID, command.Created, 7*time.Second)
-	work := waitNewWorkChat(s, before, "live work during catch-up")
+	var work fakegraph.ChatInfo
+	s.Require("live work chat is ready during catch-up", commandLimit, func() (bool, string) {
+		for _, c := range s.Graph.Chats() {
+			if !before[c.ID] && countIn(s, c.ID, "Work chat is ready") > 0 {
+				work = c
+				return true, c.ID
+			}
+		}
+		return false, "live work chat pending"
+	})
 	const turns = 4
 	for i := range turns {
 		tokenName, prompt := fmt.Sprintf("followup%d", i), fmt.Sprintf("Follow-up %d", i)
@@ -287,7 +316,18 @@ func checkCatchupSessions(s *scenario, control string, backlog [][]string) {
 		s.Check("each catch-up session has a unique chat", !seen[chat.ID], "unique chat", chat.ID)
 		seen[chat.ID] = true
 		links[texts[0]] = chat.ID
-		onceEach(s, chat.ID, "catch-up", texts...)
+		s.Check("catch-up chat title names its first prompt", strings.Contains(chat.Topic, texts[0]), texts[0], chat.Topic)
+		for _, text := range texts {
+			count := 0
+			for _, message := range s.SUTMessagesContaining("", text) {
+				if message.ChatID == chat.ID {
+					count += strings.Count(message.PlainText(), text)
+				} else if message.ChatID != control || !strings.Contains(message.PlainText(), "New local Pi chats") {
+					s.T.Errorf("catch-up record %q appeared in another chat %s", text, message.ChatID)
+				}
+			}
+			s.Check("catch-up: "+text, count == 1, "1", fmt.Sprint(count))
+		}
 	}
 	awaitMessage(s, control, "New local Pi chats")
 	checkCatchupSummary(s, control, links)
