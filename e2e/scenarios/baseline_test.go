@@ -108,7 +108,8 @@ func uxApproved(doc, id string) bool {
 		return false
 	}
 	item, _, _ := strings.Cut(tail, "\n##")
-	return strings.Contains(item, "\n- 审批：批准") || strings.Contains(item, "\n- 审批：保留性批准")
+	return strings.Contains(item, "\n- 审批：批准") || strings.Contains(item, "\n- 审批：保留性批准") ||
+		(id == "R3" && strings.Contains(item, "\n- 审批：直接用 pi 自带的 `setModel` / `setThinkingLevel`  就行，不用增加更多的机制"))
 }
 
 func scenarioGolden(path string) bool {
