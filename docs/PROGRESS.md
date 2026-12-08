@@ -80,3 +80,4 @@
 - 01:15 P2 合并并推送（file: URL 入口、代理栈测试改 synctest、macOS runner 容量不足改用 macos-15-intel / macos-26、ASR Windows x64 固定 LLVM 22.1.0）；重跑 CI 与 ASR 发布。注：本机是 WSL，可直接运行 Windows 测试二进制
 - 01:36 CI 第 3 轮：Windows、Ubuntu 原生检查通过；macOS 失败（安装测试的 /private/var 别名；engine 包 10 分钟超时）；ASR 资产只剩 windows-x64（LLVM 22 下 ggml 的指针类型诊断成为错误）→ 派发 P3
 - 01:56 P3 合并并推送（安装测试按物理路径核对；macOS Intel 的 Go 测试并发与超时；ASR Windows x64 只降级 incompatible-pointer-types）；重跑 CI 与 ASR 发布
+- 02:16 CI 第 4 轮：Windows、Ubuntu 原生通过；Linux 离线集成 29 个场景只因 cpu-budget（5.0–8.95 s / 预算 5 s）失败（GitHub runner CPU 较慢）→ P4：Node 编译缓存等启动开销优化，不放宽预算
