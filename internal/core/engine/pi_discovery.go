@@ -1,0 +1,140 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"os"
+
+	"github.com/baaaaaaaka/pi-helper/internal/agent/session"
+	"github.com/baaaaaaaka/pi-helper/internal/core/engine/transcript"
+	"github.com/baaaaaaaka/pi-helper/internal/core/store"
+)
+
+const (
+	piColdStatBatch = 16
+	piKnownPathsMax = 1 << 20
+)
+
+type piDiscovery struct {
+	scan    *session.Discovery
+	paths   []string
+	known   map[string]struct{}
+	pending []transcript.Found
+	cold    int
+}
+
+func (e *Engine) discoverPi(ctx context.Context) {
+	m := e.mirror
+	if m.piDiscovery == nil {
+		scan, err := transcript.NewDiscovery(e.cfg.SessionsDir)
+		if err != nil {
+			e.logf("Pi session discovery: %v", err)
+			return
+		}
+		m.piDiscovery = &piDiscovery{scan: scan, known: map[string]struct{}{}}
+		m.firstPending = true
+	}
+	d := m.piDiscovery
+	if len(d.pending) > 0 {
+		d.pending = d.pending[e.considerFor(ctx, d.pending, firstWalkClassify):]
+		return
+	}
+	paths, done, err := d.scan.Next(ctx, transcript.DiscoveryBatch)
+	if err != nil {
+		e.logf("Pi session discovery: %v", err)
+	}
+	total := len(d.paths)
+	for _, path := range paths {
+		if _, exists := d.known[path]; !exists && len(d.paths) < piKnownPathsMax {
+			d.known[path] = struct{}{}
+			d.paths = append(d.paths, path)
+		}
+		d.collect(e, path)
+	}
+	if !m.firstPending && total > 0 {
+		for i := 0; i < min(piColdStatBatch, total); i++ {
+			d.collect(e, d.paths[d.cold%total])
+			d.cold = (d.cold + 1) % total
+		}
+	}
+	d.pending = d.pending[e.considerFor(ctx, d.pending, firstWalkClassify):]
+	if done && m.firstPending && len(d.pending) == 0 {
+		e.finishPiDiscovery()
+	}
+}
+
+func (d *piDiscovery) collect(e *Engine, path string) {
+	e.mirror.mu.Lock()
+	_, tracking := e.mirror.files[path]
+	e.mirror.mu.Unlock()
+	if tracking {
+		return
+	}
+	info, err := e.statFile(path)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			e.logf("Pi session stat: %v", err)
+		}
+		return
+	}
+	d.pending = append(d.pending, transcript.Found{Path: path, Info: info})
+}
+
+func (e *Engine) finishPiDiscovery() {
+	m := e.mirror
+	if m.first {
+		if err := e.update(func(tx *store.Tx) error { return tx.SetMeta(metaMirrorInit, "1") }); err != nil {
+			e.logf("mirror: %v", err)
+			return
+		}
+		m.first = false
+	}
+	m.firstPending = false
+}
+
+func (e *Engine) sessionFiles() ([]transcript.Found, error) {
+	if e.fixtureDiscovery != nil {
+		return e.fixtureDiscovery.walk(e.cfg.SessionsDir)
+	}
+	return transcript.Walk(e.cfg.SessionsDir)
+}
+
+func (e *Engine) firstSessionPrompt(path string) string {
+	if e.fixtureDiscovery != nil {
+		return e.fixtureDiscovery.firstPrompt(path, firstPromptMax)
+	}
+	return transcript.FirstPrompt(path, firstPromptMax)
+}
+
+func displayThreadID(thread string) string {
+	if id, ok := transcript.ParsePiThreadID(thread); ok {
+		return id.HeaderID
+	}
+	return thread
+}
+
+// piThreadByHeader resolves a visible session ID only when the binding is unique.
+func (e *Engine) piThreadByHeaderLocked(header string) string {
+	var match string
+	for _, c := range e.convs {
+		if c.kind != store.KindWork || c.id == e.inboxID {
+			continue
+		}
+		id, ok := transcript.ParsePiThreadID(c.threadID)
+		if !ok || id.HeaderID != header || c.threadID == match {
+			continue
+		}
+		if match != "" {
+			return ""
+		}
+		match = c.threadID
+	}
+	return match
+}
+
+type sessionFixtureDiscovery struct {
+	start            func()
+	first, old, find func(context.Context)
+	walk             func(string) ([]transcript.Found, error)
+	firstPrompt      func(string, int64) string
+}

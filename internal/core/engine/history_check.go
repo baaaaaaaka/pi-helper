@@ -419,6 +419,9 @@ func (e *Engine) historyRecords(ctx context.Context, c store.HistoryCheck) ([]hi
 	skip := func(clientID, turnID string) bool {
 		return strings.HasPrefix(clientID, "pih-") || (turnID != "" && ran[turnID])
 	}
+	if _, ok := transcript.ParsePiThreadID(thread); ok {
+		return e.piHistoryRecords(ctx, c, thread, skip)
+	}
 	fh, err := os.Open(c.Path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {

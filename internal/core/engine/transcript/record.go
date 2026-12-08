@@ -44,6 +44,8 @@ const (
 
 // SessionMeta is the session_meta payload.
 type SessionMeta struct {
+	HeaderID   string
+	Path       string
 	ID         string
 	Source     string // "cli", "vscode", "exec", "subagent" (object sources are reported as their key)
 	Originator string

@@ -714,7 +714,12 @@ func (e *Engine) loadTitleFacts(conv int64) (titleFacts, error) {
 // rollout ("" when none).
 func (e *Engine) autoName(f titleFacts) string {
 	name := ""
-	if f.th.ThreadID != "" {
+	if target, ok := transcript.ParsePiThreadID(f.th.ThreadID); ok {
+		name, _ = transcript.PiSummary(target.Path, firstPromptMax)
+		if f.path == "" {
+			f.path = target.Path
+		}
+	} else if e.fixtureDiscovery != nil && f.th.ThreadID != "" {
 		home := f.th.CodexHome
 		if home == "" && e.cfg.SessionsDir != "" {
 			home = filepath.Dir(e.cfg.SessionsDir)
@@ -727,7 +732,7 @@ func (e *Engine) autoName(f titleFacts) string {
 		name = promptTitle(f.first)
 	}
 	if name == "" && f.path != "" {
-		name = promptTitle(transcript.FirstPrompt(f.path, firstPromptMax))
+		name = promptTitle(e.firstSessionPrompt(f.path))
 	}
 	return strings.TrimSpace(name)
 }

@@ -70,6 +70,7 @@ func TestMirrorUnprovedReplacementPreservesCursor(t *testing.T) {
 				if err := e.load(); err != nil {
 					t.Fatal(err)
 				}
+				e.useRolloutFixtures()
 				if err := e.mirrorInit(); err != nil {
 					t.Fatal(err)
 				}

@@ -21,9 +21,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -663,4 +665,76 @@ func contains(l []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// DayDir is one sessions/YYYY/MM/DD directory.
+type DayDir struct {
+	Path string
+	Day  time.Time
+}
+
+// usageDays lists the day directories under sessionsDir, oldest first, by
+// reading only the year and month directories.
+func DayDirs(sessionsDir string) ([]DayDir, error) {
+	var out []DayDir
+	years, err := os.ReadDir(sessionsDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, y := range years {
+		if !y.IsDir() {
+			continue
+		}
+		months, err := os.ReadDir(filepath.Join(sessionsDir, y.Name()))
+		if err != nil {
+			continue
+		}
+		for _, m := range months {
+			if !m.IsDir() {
+				continue
+			}
+			days, err := os.ReadDir(filepath.Join(sessionsDir, y.Name(), m.Name()))
+			if err != nil {
+				continue
+			}
+			for _, d := range days {
+				p := filepath.Join(sessionsDir, y.Name(), m.Name(), d.Name())
+				if day, ok := dirDay(sessionsDir, p); ok && d.IsDir() {
+					out = append(out, DayDir{Path: p, Day: day})
+				}
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Day.Before(out[j].Day) })
+	return out, nil
+}
+
+// dirDay returns the date of a sessions/YYYY[/MM[/DD]] directory (the last
+// day it can contain, for partial paths it is the end of the period).
+func dirDay(root, path string) (time.Time, bool) {
+	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		return time.Time{}, false
+	}
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	nums := make([]int, 0, 3)
+	for _, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil {
+			return time.Time{}, false
+		}
+		nums = append(nums, n)
+	}
+	switch len(nums) {
+	case 1:
+		return time.Date(nums[0], 12, 31, 0, 0, 0, 0, time.UTC), true
+	case 2:
+		return time.Date(nums[0], time.Month(nums[1])+1, 0, 0, 0, 0, 0, time.UTC), true
+	case 3:
+		return time.Date(nums[0], time.Month(nums[1]), nums[2], 0, 0, 0, 0, time.UTC), true
+	}
+	return time.Time{}, false
 }

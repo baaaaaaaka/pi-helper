@@ -290,6 +290,7 @@ func (r *rig) start() {
 	if err != nil {
 		r.t.Fatal(err)
 	}
+	e.useRolloutFixtures()
 	ctx, cancel := context.WithCancel(context.Background())
 	r.cancel, r.done, r.e = cancel, make(chan error, 1), e
 	go func() { r.done <- e.Run(ctx) }()
