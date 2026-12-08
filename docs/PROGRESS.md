@@ -40,3 +40,4 @@
 - [x] M23 M22 M09b 验收并合并；修正 egress 测试默认 pi 路径。node 全量（run.sh）：35 项，33 通过，0 失败
 - [x] M07a（cxp store+engine 原样移植，engine race 测试在 master 上通过，259.7 s）+ M07c（unsupported_levels 并入 cxp store，删除 store_m01_old）、M17（历史 TUI）、M19（CLI 与首次运行）验收并合并。`pih --help` 可用。
 - 下一步：派发 M24（pihd 组装）→ M25（E2E 场景移植与格式差分）；同时派发 M26 性能验收（PLAN §3 全部预算）。
+- [x] M24（pihd 组装：真实 pi 跑通 bootstrap→final，kill -9 后 final 只发一次）、M26（Teams 长行渲染 180→15 ms，golden 不变；历史缓存收缩修复；B-LAT-1 冷 14.8 ms/热 6.3 ms；B-LAT-2 P95 1.19 ms）验收并合并。已派发 M25（E2E 场景）与 M26b（daemon 级性能）
