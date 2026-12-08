@@ -63,3 +63,4 @@
 - 代码质量评审（astra，只读）：11 条意见 → Q1；重大发现：pih/pih tui 入口仍是占位 → Q2。L1 缺 tmux，已构建本地镜像 pih-e2e:tmux 并重派
 - [x] L2（双主机内核 NFSv3/v4.2 实验台：cxp owner lease 多主机测试 120 s×2、27 个 generation；mailbox/收件箱/会话写权/kill -9 接管全部通过）、L3（install.sh/install.ps1；离线容器从零安装→首次运行→对话→pi update 1.8.0→1.8.1→重复安装幂等）合并。L3 发现 PATH 上的 pi 未接 M10 启动器 → Q3
 - [x] L1（R8 终端矩阵：12 个 TERM×颜色组合，tmux、Ctrl+Z、接管、慢客户端、ESC 分片、CJK/emoji、1 MiB 粘贴、极限尺寸全部通过；B-LAT-3 最慢 796 ms，B-LAT-4 最慢 4.37 ms）、Q1（10 条质量修正）、Q2（pih/pih tui 接入历史 TUI；真实二进制 B-LAT-1 冷 15.4 ms/热 11.6 ms）合并。派发 Q4（逐会话 R5 标记）
+- [x] Q3 合并（PATH 上的 pi → pih pi-launch → M10 启动器；安装旅程完整通过，含历史 TUI）
