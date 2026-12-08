@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -14,12 +16,13 @@ import (
 )
 
 const (
-	inputChunk  = 32 * 1024
-	maxPaste    = 2 * 1024 * 1024
-	maxQueries  = 64
-	escapeDelay = 100 * time.Millisecond
-	pasteStart  = "\x1b[200~"
-	pasteEnd    = "\x1b[201~"
+	inputChunk     = 32 * 1024
+	maxPaste       = 2 * 1024 * 1024
+	maxQueries     = 64
+	escapeDelay    = 100 * time.Millisecond
+	maxEscapeDelay = 10 * time.Second
+	pasteStart     = "\x1b[200~"
+	pasteEnd       = "\x1b[201~"
 )
 
 type queryQueue struct {
@@ -90,7 +93,7 @@ func oscFamily(body string) string {
 }
 
 func (s *Session) input(ctx context.Context, console Console, queries *queryQueue) error {
-	var parser inputParser
+	parser := inputParser{escape: escapeTimeout(os.Getenv("PI_TUI_ESC_TIMEOUT"))}
 	send := func(data string) error {
 		req := request{Type: "terminal_input", Data: data}
 		if family := queryFamily(data); family != "" {
@@ -124,16 +127,25 @@ func (s *Session) input(ctx context.Context, console Console, queries *queryQueu
 	}
 }
 
+func escapeTimeout(value string) time.Duration {
+	ms, err := strconv.ParseFloat(value, 64)
+	if err == nil && ms >= 0.001 && ms <= float64(maxEscapeDelay/time.Millisecond) {
+		return time.Duration(ms * float64(time.Millisecond))
+	}
+	return escapeDelay
+}
+
 type inputParser struct {
-	tail  []byte
-	paste []byte
+	escape time.Duration
+	tail   []byte
+	paste  []byte
 }
 
 func (p *inputParser) read(ctx context.Context, console Console, buf []byte) (int, error) {
 	if len(p.tail) == 0 || p.paste != nil || p.tail[0] != 0x1b || p.waitForReply() {
 		return console.Read(ctx, buf)
 	}
-	ctx, cancel := context.WithTimeout(ctx, escapeDelay)
+	ctx, cancel := context.WithTimeout(ctx, p.escape)
 	defer cancel()
 	return console.Read(ctx, buf)
 }

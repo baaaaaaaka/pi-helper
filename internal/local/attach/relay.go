@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -83,6 +84,9 @@ func (s *Session) Relay(parent context.Context, console Console, resized <-chan 
 	var workers sync.WaitGroup
 	stop := context.AfterFunc(ctx, func() { s.Close() })
 	display := renderer{}
+	if os.Getenv("NO_COLOR") != "" {
+		display.plain = &sgrFilter{}
+	}
 	defer func() {
 		cancel(nil)
 		stop()
@@ -158,6 +162,7 @@ type renderer struct {
 	ready bool
 	first bytes.Buffer
 	modes keyboardModes
+	plain *sgrFilter
 }
 
 func (r *renderer) event(ctx context.Context, console Console, queries *queryQueue, ev event) error {
@@ -189,6 +194,9 @@ func (r *renderer) event(ctx context.Context, console Console, queries *queryQue
 
 func (r *renderer) write(ctx context.Context, console Console, data []byte) error {
 	r.modes.observe(data)
+	if r.plain != nil {
+		data = r.plain.write(data)
+	}
 	return writeConsole(ctx, console, data)
 }
 
