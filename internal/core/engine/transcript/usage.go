@@ -195,6 +195,7 @@ func ParseTokenStats(r io.Reader) (TokenStats, error) {
 // TokenStats is the usage report of one rollout (or several, aggregated).
 type TokenStats struct {
 	NativePi          bool
+	LastModel         string
 	Cost              float64
 	SourcePath        string
 	SourcePaths       []string // aggregated rollouts (Aggregate)

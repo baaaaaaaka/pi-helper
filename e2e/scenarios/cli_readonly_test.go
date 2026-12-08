@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -30,7 +31,8 @@ func TestDiagnosticsAreReadOnly(t *testing.T) {
 	answerPrompt(s, work.ID, "Something to store "+tok, tok)
 	awaitMessage(s, control.ID, tok)
 
-	checkLiveDiagnostics(s)
+	waitDiagnosticControl(s, control.ID)
+	checkLiveDiagnostics(s, control.ID)
 	tok2 := s.Token("during")
 	// Stop after Graph accepts the answer and before the helper can send a completion alert.
 	hold := s.Graph.AddFault(fakegraph.Fault{Name: "hold final receipt", Method: "POST",
@@ -40,7 +42,17 @@ func TestDiagnosticsAreReadOnly(t *testing.T) {
 	checkStoppedDiagnostics(s)
 }
 
-func checkLiveDiagnostics(s *scenario) {
+func waitDiagnosticControl(s *scenario, chat string) {
+	s.T.Helper()
+	// The control chat exists before the daemon publishes its status snapshot.
+	s.Require("the daemon publishes the control chat in its status", commandLimit, func() (bool, string) {
+		res := s.RunCLIAs(commandLimit, harness.CLIAs{Poll: true}, "teams", "control")
+		decoded, err := url.PathUnescape(res.Stdout)
+		return res.Code == 0 && err == nil && strings.Contains(decoded, "/chat/"+chat+"/"), res.Combined
+	})
+}
+
+func checkLiveDiagnostics(s *scenario, control string) {
 	cliRequests := func(since int64) []fakegraph.Request {
 		var out []fakegraph.Request
 		for _, r := range s.Graph.Requests(fakegraph.RequestFilter{Since: since}) {
@@ -79,7 +91,7 @@ func checkLiveDiagnostics(s *scenario) {
 		if r.Host == "graph.microsoft.com" {
 			if r.Method != "GET" {
 				writes = append(writes, r.Method+" "+r.Route)
-			} else {
+			} else if r.Route == "GET /me" || r.ChatID == control {
 				reads[r.Route] = true
 			}
 		}

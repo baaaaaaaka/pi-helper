@@ -158,6 +158,7 @@ func TestMirrorFollowsReplacedPiSession(t *testing.T) {
 	testOK(t, os.Chtimes(local.path, at, at))
 	work := waitNewWorkChat(s, before, "the session is mirrored into a work chat")
 	awaitMessage(s, work.ID, turns[3])
+	waitMirrorTitleNotice(s, control.ID, turns[0], 3)
 	waitOutboxSettled(s, store)
 	db, err := openMirrorStore(s)
 	testOK(t, err)
@@ -167,19 +168,25 @@ func TestMirrorFollowsReplacedPiSession(t *testing.T) {
 	testOK(t, err)
 
 	r.replace(func(lines [][]byte) [][]byte {
-		return append([][]byte{lines[0], bytes.Replace(lines[3], []byte("\"parentId\":\"00000002\""), []byte("\"parentId\":null"), 1)}, lines[4:]...)
+		// Keep the original first prompt through the first replacement and final notice.
+		return append([][]byte{lines[0], lines[1], bytes.Replace(lines[3], []byte(`"parentId":"00000002"`), []byte(`"parentId":"00000001"`), 1)}, lines[4:]...)
 	})
 	r.appendTurn(4, turns[4], turns[5])
 	awaitMessage(s, work.ID, turns[5])
+	waitMirrorTitleNotice(s, control.ID, turns[0], 4)
 	waitOutboxSettled(s, store)
 	r.replace(func(lines [][]byte) [][]byte {
+		lines[2] = bytes.Replace(lines[2], []byte(`"parentId":"00000001"`), []byte(`"parentId":null`), 1)
+		lines = append(lines[:1], lines[2:]...)
+		padding := bytes.Repeat([]byte{' '}, len(r.expected)/len(lines)+1)
 		for i, line := range lines[:len(lines)-1] {
-			lines[i] = append(append([]byte(nil), line...), ' ')
+			lines[i] = append(append([]byte(nil), line...), padding...)
 		}
 		return lines
 	})
 	r.appendTurn(6, turns[6], turns[7])
 	awaitMessage(s, work.ID, turns[7])
+	waitMirrorTitleNotice(s, control.ID, turns[2], 1)
 	r.checkFile()
 	pollAfter(s, control.ID)
 	assertLocalTurns(s, work.ID, turns)
@@ -191,4 +198,12 @@ func TestMirrorFollowsReplacedPiSession(t *testing.T) {
 	s.Check("turns appended after recovery stay live", len(s.SUTMessagesContaining(work.ID, "Recovered history")) == 0, "0 recovery posts", "replacement catch-up")
 	s.Check("the replaced session stays in its one chat", len(knownChats(s)) == len(before)+1, "one new chat", fmt.Sprint(len(knownChats(s))-len(before)))
 	modelCount(s, 0)
+}
+
+func waitMirrorTitleNotice(s *scenario, control, title string, want int) {
+	s.T.Helper()
+	s.Require("control notices name the mirrored chat "+title, commandLimit, func() (bool, string) {
+		got := countIn(s, control, title)
+		return got == want, fmt.Sprintf("%d of %d notices", got, want)
+	})
 }

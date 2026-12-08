@@ -163,11 +163,12 @@ type Usage struct {
 
 // Model is one model offered by Pi.
 type Model struct {
-	ID          string
-	DisplayName string
-	Default     bool
-	Efforts     []string
-	Effort      string
+	ID            string
+	DisplayName   string
+	ContextWindow int64
+	Default       bool
+	Efforts       []string
+	Effort        string
 }
 
 // ErrRestart is returned by Run when the owner asked for a helper restart

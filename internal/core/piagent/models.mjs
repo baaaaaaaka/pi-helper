@@ -20,7 +20,7 @@ async function list() {
         const efforts = getLevels.call({ model });
         const preferred = settingsManager.getModelThinkingLevel(model.provider, model.id) ??
             settingsManager.getDefaultThinkingLevel();
-        return { ID: model.provider + "/" + model.id, DisplayName: model.name,
+        return { ID: model.provider + "/" + model.id, DisplayName: model.name, ContextWindow: model.contextWindow,
             Default: model.provider === provider && model.id === modelId, Efforts: efforts,
             Effort: efforts.includes(preferred) ? preferred : efforts[0] };
     });

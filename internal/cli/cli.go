@@ -60,7 +60,7 @@ func newRootCmd() *cobra.Command {
 		newUpgradeCmd(opts), newSelftestCmd(opts), newHistoryCmd(), newSkillsCmd(),
 		newDaemonCmd(opts), newOpenCmd(),
 		pending("tui", "Browse Pi history in a terminal UI", "history TUI (M17)"),
-		pending("delegate", "Manage cross-machine delegation", "delegation (M22)"),
+		newDelegateCmd(opts),
 	)
 	rejectUnknownSubcommands(cmd)
 	return cmd

@@ -226,7 +226,7 @@ func piTokenStats(records []piUsageRecord, inherited map[string]struct{}) TokenS
 			continue
 		}
 		out.UsageEvents++
-		out.Info.Last = record.tokens
+		out.Info.Last, out.LastModel = record.tokens, record.model
 		var overflow bool
 		out.Info.Total, overflow = AddUsage(out.Info.Total, record.tokens)
 		out.Overflow = out.Overflow || overflow

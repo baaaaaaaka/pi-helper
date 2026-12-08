@@ -36,7 +36,7 @@ func TestStats(t *testing.T) {
 	got := expectCommand(s, work.ID, "helper stats", "STATS: Pi tokens", "Session: s001", "Latest request: completed")
 	s.Check("the work chat reports native Pi usage by model and cost", inOrder(got, "🧮 TOTAL", "🧠 MAIN AGENT") &&
 		strings.Contains(got, "2,560") && strings.Contains(got, "2,400") && strings.Contains(got, "fake/probe") &&
-		strings.Contains(strings.ToLower(got), "cost") && !strings.Contains(got, "Tier") && !strings.Contains(got, "Rate limits"),
+		strings.Contains(got, "model context window:") && strings.Contains(strings.ToLower(got), "cost") && !strings.Contains(got, "Tier") && !strings.Contains(got, "Rate limits"),
 		"2,560 total, 2,400 input, fake/probe, cost", clip(got, 900))
 	all := expectCommand(s, control.ID, "stats", "Scope: all Work chats", "🧮 ALL WORK CHATS", "s001", "2,560")
 	s.Check("control stats hide native file paths", !strings.Contains(all, s.Env.PiHome), "no local session path", clip(all, 600))

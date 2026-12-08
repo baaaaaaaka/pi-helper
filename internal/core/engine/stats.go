@@ -193,10 +193,28 @@ func (e *Engine) workStats(ctx context.Context, cs *convState) string {
 	lines = append(lines, "")
 	lines = append(lines, totalLines(c)...)
 	lines = append(lines, "")
+	e.loadStatsContextWindow(ctx, &c.main)
 	lines = append(lines, mainAgentLines(c.main, c.notes)...)
 	lines = append(lines, "")
 	lines = append(lines, subagentLines(c)...)
 	return strings.Join(lines, "\n")
+}
+
+func (e *Engine) loadStatsContextWindow(ctx context.Context, stats *transcript.TokenStats) {
+	if !stats.NativePi || stats.LastModel == "" || stats.LastModel == "unknown" || e.ag == nil {
+		return
+	}
+	models, err := e.ag.Models(ctx)
+	if err != nil {
+		e.logf("stats: load Pi context window: %v", err)
+		return
+	}
+	for _, model := range models {
+		if model.ID == stats.LastModel {
+			stats.Info.ContextWindow = model.ContextWindow
+			return
+		}
+	}
 }
 
 // The scoped section titles of 285784d3^ (renderStats makes each a table
@@ -248,7 +266,13 @@ func mainAgentLines(s transcript.TokenStats, problems []string) []string {
 		lines = append(lines, modelDetail(s.Models)...)
 		info := s.Info
 		info.Total = overall
-		analysis := append(usageAnalysis(info), modelUsageAnalysis(s.Models)...)
+		var analysis []string
+		if s.NativePi {
+			analysis = piUsageAnalysis(info)
+		} else {
+			analysis = usageAnalysis(info)
+		}
+		analysis = append(analysis, modelUsageAnalysis(s.Models)...)
 		analysis = append(analysis, aggregationAnalysis(s)...)
 		if len(analysis) > 0 {
 			lines = append(lines, "", mainScope+"analysis:")
@@ -573,6 +597,17 @@ func usageAnalysis(info transcript.UsageInfo) []string {
 		lines = append(lines, catalogText("stats.usage-analysis.last-reasoning-output-share-of-output", 100*float64(info.Last.Reasoning)/float64(info.Last.Output)))
 	}
 	return lines
+}
+
+func piUsageAnalysis(info transcript.UsageInfo) []string {
+	if info.ContextWindow <= 0 || !info.Last.HasTokens() {
+		return nil
+	}
+	used := info.Last.EffectiveTotal()
+	remaining := max(0, info.ContextWindow-used)
+	pct := 100 * float64(used) / float64(info.ContextWindow)
+	return []string{catalogText("stats.usage-analysis.model-context-window-current-context-uses",
+		tokenCount(info.ContextWindow), pct, tokenCount(remaining))}
 }
 
 // aggregationAnalysis is v0.1.20's formatTokenAggregationAnalysis.

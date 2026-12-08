@@ -653,7 +653,7 @@ func Aggregate(stats []TokenStats) TokenStats {
 	out.NativeLatestTotal = TokenUsage{}
 	out.Info.Total = total
 	if latest.Info.Last.HasTokens() {
-		out.Info.Last = latest.Info.Last
+		out.Info.Last, out.LastModel = latest.Info.Last, latest.LastModel
 	}
 	out.ModelTiers = SumTiers(tiers...)
 	out.Models = SumModels(models...)
