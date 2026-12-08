@@ -1,0 +1,180 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/baaaaaaaka/pi-helper/internal/provider"
+	"github.com/baaaaaaaka/pi-helper/internal/setup"
+	"github.com/gofrs/flock"
+	"github.com/spf13/cobra"
+)
+
+//go:embed pi-setup.mjs
+var piSetupScript string
+
+const maxPiOutput = 4 << 20
+
+type limitedBuffer struct {
+	bytes.Buffer
+}
+
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	if len(p) > maxPiOutput-b.Len() {
+		return 0, errors.New("Pi response exceeds output limit")
+	}
+	return b.Buffer.Write(p)
+}
+
+func (r *cliRuntime) inventory(ctx context.Context, action string) (setup.Inventory, error) {
+	var inv setup.Inventory
+	if err := r.piJSON(ctx, &inv, action); err != nil {
+		return inv, err
+	}
+	if len(inv.Models) == 0 {
+		return inv, nil
+	}
+	hints := make(map[string]provider.ModelHints)
+	manager := r.providerManager()
+	policies, err := manager.Policies(ctx)
+	if err != nil {
+		return inv, err
+	}
+	for _, policy := range policies {
+		h, err := manager.ModelHints(ctx, policy.Provider)
+		if err != nil {
+			return inv, err
+		}
+		hints[policy.Provider] = h
+	}
+	for i := range inv.Models {
+		m := &inv.Models[i]
+		h := hints[m.Provider]
+		m.Suggested = h.DefaultModel == m.ID
+		m.Recommended = slices.Contains(h.Recommended, m.ID) || m.Suggested
+		if h.DefaultModel == m.ID && slices.Contains(m.Levels, string(h.DefaultThinkingLevel)) {
+			m.Preferred = string(h.DefaultThinkingLevel)
+		}
+	}
+	return inv, nil
+}
+
+func (r *cliRuntime) saveDefault(ctx context.Context, m setup.Model, level string) (err error) {
+	if err := os.MkdirAll(r.agentDir, 0700); err != nil {
+		return err
+	}
+	lock := flock.New(filepath.Join(r.agentDir, "settings.pih-setup.lock"))
+	locked, err := lock.TryLock()
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, lock.Close()) }()
+	if !locked {
+		return errors.New("Pi defaults are being saved by another pih process")
+	}
+	return r.piJSON(ctx, nil, "save", m.Provider, m.ID, level)
+}
+
+func (r *cliRuntime) piJSON(ctx context.Context, dest any, args ...string) (err error) {
+	ctx, cancel := context.WithTimeout(ctx, requestLimit)
+	defer cancel()
+	flags, env, stop, err := r.piEgress(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, stop()) }()
+	flags = append(flags, "--input-type=module", "--eval", piSetupScript, "--", r.entry, r.agentDir)
+	cmd := exec.CommandContext(ctx, r.node, append(flags, args...)...)
+	cmd.Env = append(cmd.Environ(), env...)
+	var out, stderr limitedBuffer
+	cmd.Stdout, cmd.Stderr = &out, &stderr
+	if err := cmd.Run(); err != nil {
+		return errors.Join(errors.New("Pi setup: "+strings.TrimSpace(stderr.String())), err, ctx.Err())
+	}
+	if dest == nil {
+		return nil
+	}
+	return json.Unmarshal(out.Bytes(), dest)
+}
+
+func (r *cliRuntime) runPi(cmd *cobra.Command, args []string) (err error) {
+	flags, env, stop, err := r.piEgress(cmd.Context())
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, stop()) }()
+	child := exec.CommandContext(cmd.Context(), r.node, append(append(flags, r.cli), args...)...)
+	child.Env = append(child.Environ(), env...)
+	child.Stdin, child.Stdout, child.Stderr = cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr()
+	return child.Run()
+}
+
+func (r *cliRuntime) piEgress(ctx context.Context) ([]string, []string, func() error, error) {
+	p := r.providerManager()
+	policies, err := p.Policies(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	env := []string{"PI_CODING_AGENT_DIR=" + r.agentDir, "PIH_CONFIG=" + r.configPath}
+	if len(policies) == 0 && r.proxyURL == "" {
+		return nil, env, func() error { return nil }, nil
+	}
+	if err := r.checkProxyRequirements(ctx, p, policies); err != nil {
+		return nil, nil, nil, err
+	}
+	path, err := egressScript("egress-preload.ts")
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	data, err := json.Marshal(policies)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	address, stop, err := r.connectProxy()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	env = append(env, proxyEnv(address)...)
+	env = append(env, "PIH_PI_ENTRY="+r.entry, "PIH_CONNECT_PROXY="+address, "PIH_PROVIDER_POLICIES="+string(data))
+	return []string{"--import", path}, env, stop, nil
+}
+
+func (r *cliRuntime) checkProxyRequirements(ctx context.Context, manager *provider.Manager, policies []provider.Policy) error {
+	if r.proxyURL != "" {
+		return nil
+	}
+	for _, policy := range policies {
+		hints, err := manager.ModelHints(ctx, policy.Provider)
+		if err != nil {
+			return err
+		}
+		if len(hints.ProxyModels) > 0 {
+			return fmt.Errorf("provider %s requires an SSH proxy; run \x60pih init\x60", policy.Provider)
+		}
+	}
+	return nil
+}
+
+func egressScript(name string) (string, error) {
+	root := os.Getenv("PIH_EGRESS_DIR")
+	if root == "" {
+		root = filepath.Join("node", "pih-control", "src")
+	}
+	path, err := filepath.Abs(filepath.Join(root, name))
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Stat(path); err != nil {
+		return "", errors.New("Pi egress script is unavailable; set PIH_EGRESS_DIR to the installed pih-control source directory")
+	}
+	return path, nil
+}

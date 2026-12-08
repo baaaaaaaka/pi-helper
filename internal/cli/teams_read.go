@@ -1,0 +1,240 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"time"
+
+	chteams "github.com/baaaaaaaka/pi-helper/internal/channel/teams"
+	"github.com/spf13/cobra"
+)
+
+type teamsReader func(context.Context, func(*chteams.Reader) error) error
+
+func (o *rootOptions) withTeamsReader(ctx context.Context, work func(*chteams.Reader) error) error {
+	cfg, err := chteams.ResolveReadAuthConfig("")
+	if err != nil {
+		return err
+	}
+	return o.withRoutedHTTP(ctx, func(client *http.Client) (err error) {
+		// The read and fetch commands have their own end-to-end budgets.
+		client.Timeout = 0
+		auth := chteams.NewDelegatedAuth(cfg, client)
+		reader, err := chteams.NewReader(chteams.Config{
+			HTTP: client, Tokens: auth, TenantID: cfg.TenantID,
+			SharePointHosts: chteams.SharePointHostsFromEnv(os.Getenv("PIH_TEAMS_ALLOWED_SHAREPOINT_HOSTS")),
+		})
+		if err != nil {
+			return errors.Join(err, auth.Close())
+		}
+		defer func() { err = errors.Join(err, reader.Close()) }()
+		return work(reader)
+	})
+}
+func teamsReadFlags(cmd *cobra.Command, b *chteams.ReadBudget) {
+	*b = chteams.DefaultReadBudget()
+	cmd.Flags().Bool("json", false, "Print versioned JSON, including partial results and cursors")
+	cmd.Flags().IntVar(&b.MaxRequests, "max-requests", b.MaxRequests, "Logical Graph request budget (batch items and retries count)")
+	cmd.Flags().Int64Var(&b.MaxBytes, "max-bytes", b.MaxBytes, "Total response byte budget")
+	cmd.Flags().IntVar(&b.MaxChars, "max-chars", b.MaxChars, "Total text Unicode character budget")
+	cmd.Flags().IntVar(&b.MaxMessages, "max-messages", b.MaxMessages, "Total returned message/candidate budget (1..200)")
+	cmd.Flags().DurationVar(&b.Timeout, "timeout", b.Timeout, "Overall timeout, including retries")
+}
+func teamsCursorFlags(cmd *cobra.Command, cursor string, names ...string) error {
+	if cursor != "" {
+		for _, name := range names {
+			if cmd.Flags().Changed(name) {
+				return fmt.Errorf("--cursor cannot be combined with --%s", name)
+			}
+		}
+	}
+	return nil
+}
+func newTeamsReadCmd(read teamsReader) *cobra.Command {
+	var o chteams.ReadOptions
+	cmd := &cobra.Command{Use: "read [Teams URL|ref ...]", Short: "Read Teams resources with explicit history or reply ranges", Long: "Read existing Teams resources with the current read identity. Bare read returns the linked resource only. --before/--latest apply to chats; --replies applies to channel messages. Automatically prepares configured networking. Does not send messages or change helper state or service lifecycle.", Args: cobra.ArbitraryArgs, RunE: func(cmd *cobra.Command, args []string) error {
+		if e := teamsCursorFlags(cmd, o.Cursor, "before", "latest", "replies", "limit"); e != nil {
+			return e
+		}
+		if cmd.Flags().Changed("limit") && !o.Replies && o.Cursor == "" {
+			return errors.New("--limit requires --replies")
+		}
+		if cmd.Flags().Changed("before") && o.Before == 0 || cmd.Flags().Changed("latest") && o.Latest == 0 {
+			return errors.New("explicit range counts must be positive")
+		}
+		if e := chteams.ValidateRead(args, o, ""); e != nil {
+			return e
+		}
+		ctx, cancel := context.WithTimeout(cmd.Context(), o.Budget.Timeout)
+		defer cancel()
+		return read(ctx, func(r *chteams.Reader) error {
+			result, e := r.Read(ctx, args, o)
+			if we := writeTeamsRead(cmd, result); we != nil {
+				return we
+			}
+			return e
+		})
+	}}
+	cmd.Flags().IntVar(&o.Before, "before", 0, "Messages created strictly before the linked chat message (1..10000)")
+	cmd.Flags().IntVar(&o.Latest, "latest", 0, "Most recently created chat messages (1..10000)")
+	cmd.Flags().BoolVar(&o.Replies, "replies", false, "Read the channel root and its replies")
+	cmd.Flags().IntVar(&o.Limit, "limit", 50, "Reply count; continue with cursors when a call reaches its budget")
+	cmd.Flags().StringVar(&o.Cursor, "cursor", "", "Continue one previously requested range")
+	teamsReadFlags(cmd, &o.Budget)
+	return cmd
+}
+func newTeamsSearchCmd(read teamsReader) *cobra.Command {
+	var o chteams.SearchOptions
+	cmd := &cobra.Command{Use: "search [query]", Short: "Search visible Teams messages, then read selected candidate refs", Long: "Search the signed-in user's Teams index. Results contain summaries and candidate refs, not complete bodies. This is not a complete search of a specific chat; missing hits do not prove absence.", Args: cobra.MaximumNArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		if e := teamsCursorFlags(cmd, o.Cursor, "limit"); e != nil {
+			return e
+		}
+		query := ""
+		if len(args) > 0 {
+			query = args[0]
+		}
+		if e := chteams.ValidateSearch(query, o, ""); e != nil {
+			return e
+		}
+		ctx, cancel := context.WithTimeout(cmd.Context(), o.Budget.Timeout)
+		defer cancel()
+		return read(ctx, func(r *chteams.Reader) error {
+			result, e := r.Search(ctx, query, o)
+			if we := writeTeamsRead(cmd, result); we != nil {
+				return we
+			}
+			return e
+		})
+	}}
+	cmd.Flags().IntVar(&o.Limit, "limit", 20, "Requested candidate count (1..10000)")
+	cmd.Flags().StringVar(&o.Cursor, "cursor", "", "Continue the original search query")
+	teamsReadFlags(cmd, &o.Budget)
+	return cmd
+}
+func newTeamsFetchCmd(read teamsReader) *cobra.Command {
+	var o chteams.FetchOptions
+	cmd := &cobra.Command{Use: "fetch <attachment-ref>", Short: "Download one attachment from a Teams read result", Long: "Download an explicitly selected attachment, revalidating its source. Follows file redirects without Graph credentials and refuses existing outputs. Interrupted downloads retain private staging for the same ref and version.", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		if e := chteams.ValidateFetch(args[0], o, ""); e != nil {
+			return e
+		}
+		ctx, cancel := context.WithTimeout(cmd.Context(), o.Timeout)
+		defer cancel()
+		return read(ctx, func(r *chteams.Reader) error {
+			result, e := r.Fetch(ctx, args[0], o)
+			if e != nil {
+				return e
+			}
+			return writeTeamsRead(cmd, result)
+		})
+	}}
+	cmd.Flags().StringVar(&o.Output, "output", "", "Destination path; existing targets are never replaced")
+	cmd.Flags().Int64Var(&o.MaxBytes, "max-bytes", 100<<20, "Maximum file bytes (up to 2GiB)")
+	cmd.Flags().DurationVar(&o.Timeout, "timeout", 300*time.Second, "Overall download timeout (up to 10m)")
+	cmd.Flags().Bool("json", false, "Print download metadata as JSON")
+	return cmd
+}
+
+const maxTeamsOutput = 512 << 10
+
+func writeTeamsRead(cmd *cobra.Command, v any) error {
+	// Serialize once, after the bounded operation; no growing JSON rewrites.
+	b, e := json.Marshal(v)
+	if e != nil {
+		return e
+	}
+	if len(b) > maxTeamsOutput {
+		return errors.New("Teams output exceeds 512KiB; reduce --max-chars/--max-messages")
+	}
+	jsonOut, err := cmd.Flags().GetBool("json")
+	if err != nil {
+		return err
+	}
+	if jsonOut {
+		_, e = fmt.Fprintln(cmd.OutOrStdout(), string(b))
+		return e
+	}
+	var rendered bytes.Buffer
+	out := &rendered
+	switch result := v.(type) {
+	case chteams.ReadResult:
+		formatTeamsMessages(out, result)
+	case chteams.SearchResult:
+		formatTeamsSearch(out, result)
+	case chteams.FetchResult:
+		fmt.Fprintf(out, "%s\n%d bytes (%s)\nsha256: %s\n", result.Path, result.Bytes, result.ContentType, result.SHA256)
+	default:
+		return errors.New("unsupported Teams output type")
+	}
+	if rendered.Len() > maxTeamsOutput {
+		return errors.New("Teams text output exceeds 512KiB; reduce --max-chars/--max-messages")
+	}
+	_, e = cmd.OutOrStdout().Write(rendered.Bytes())
+	return e
+}
+
+func formatTeamsMessages(out *bytes.Buffer, result chteams.ReadResult) {
+	for _, resource := range result.Resources {
+		fmt.Fprintf(out, "%s %s\n%s\nref: %s\n", resource.Target.Kind, resource.Name, resource.URL, resource.Ref)
+	}
+	for _, m := range result.Messages {
+		author := ""
+		if m.Author != nil {
+			author = m.Author.DisplayName
+		}
+		fmt.Fprintf(out, "\n[%s] %s %s\n%s\n%s\nref: %s\n", m.Created, author, m.Type, m.Text, m.URL, m.Ref)
+		for _, a := range m.Attachments {
+			fmt.Fprintf(out, "attachment: %s %s (%s, %s)\n", a.Kind, a.Name, a.ContentType, a.State)
+			if a.Error != "" {
+				fmt.Fprintln(out, a.Error)
+			}
+			if a.Ref != "" {
+				fmt.Fprintf(out, "  ref: %s\n", a.Ref)
+			}
+		}
+		if m.Truncated {
+			fmt.Fprintf(out, "body truncated; cursor: %s\n", m.NextCursor)
+		}
+	}
+	for _, rg := range result.Ranges {
+		fmt.Fprintf(out, "\nrange %s: %s (%d/%d messages, %s..%s; %s)\n", rg.Kind, rg.State, len(rg.Refs), rg.Requested, rg.Oldest, rg.Newest, rg.Order)
+		for _, ref := range rg.Refs {
+			fmt.Fprintf(out, "  %s\n", ref)
+		}
+		if rg.Error != "" {
+			fmt.Fprintln(out, rg.Error)
+		}
+		if rg.NextCursor != "" {
+			fmt.Fprintf(out, "cursor: %s\n", rg.NextCursor)
+		}
+	}
+	fmt.Fprintf(out, "\nusage: %d requests, %d response bytes, %d text characters\n", result.Usage.Requests, result.Usage.Bytes, result.Usage.Chars)
+}
+
+func formatTeamsSearch(out *bytes.Buffer, result chteams.SearchResult) {
+	fmt.Fprintf(out, "scope: %s; query: %s\n", result.Scope, result.Query)
+	for _, hit := range result.Hits {
+		fmt.Fprintf(out, "\n%s\nstate: %s\n", hit.Summary, hit.State)
+		if hit.Reason != "" {
+			fmt.Fprintln(out, hit.Reason)
+		}
+		if hit.SummaryTruncated {
+			fmt.Fprintln(out, "summary truncated; read the candidate ref for the original message")
+		}
+		if hit.Ref != "" {
+			fmt.Fprintf(out, "ref: %s\n%s\n", hit.Ref, hit.URL)
+		}
+	}
+	fmt.Fprintf(out, "\nsearch: %s\n", result.State)
+	if result.Error != "" {
+		fmt.Fprintln(out, result.Error)
+	}
+	if result.NextCursor != "" {
+		fmt.Fprintf(out, "cursor: %s\n", result.NextCursor)
+	}
+	fmt.Fprintf(out, "usage: %d requests, %d response bytes, %d text characters\n", result.Usage.Requests, result.Usage.Bytes, result.Usage.Chars)
+}

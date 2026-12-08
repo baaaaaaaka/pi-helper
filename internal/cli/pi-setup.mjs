@@ -1,0 +1,51 @@
+import { pathToFileURL } from "node:url";
+
+const [entry, agentDir, action, provider, modelID, level] = process.argv.slice(1);
+const pi = await import(pathToFileURL(entry));
+const cwd = process.cwd();
+const projectTrusted = new pi.ProjectTrustStore(agentDir).get(cwd) ?? true;
+const settingsManager = pi.SettingsManager.create(cwd, agentDir, { projectTrusted });
+const reportSettingsError = () => {
+    const [failure] = settingsManager.drainErrors();
+    if (failure) throw failure.error;
+};
+reportSettingsError();
+
+const current = settingsManager.getGlobalSettings();
+if (action === "save") {
+    if (!current.defaultModel) {
+        // Pi snapshots pending fields for each save. Publish the model last so
+        // an interrupted first save leaves default selection available.
+        settingsManager.setDefaultThinkingLevel(level);
+        settingsManager.setDefaultModelAndProvider(provider, modelID);
+        await settingsManager.flush();
+        reportSettingsError();
+    }
+} else if (action === "teams-inspect" && current.defaultModel) {
+    process.stdout.write(JSON.stringify({ DefaultModel: true }));
+} else {
+    const { modelRuntime } = await pi.createAgentSessionServices({
+        cwd, agentDir, settingsManager,
+        resourceLoaderOptions: { packageCommandOutput: "capture" },
+    });
+    const models = await modelRuntime.getAvailable();
+    const providers = modelRuntime.getProviders();
+    const maxChoices = 20_000;
+    if (models.length > maxChoices || providers.length > maxChoices) throw new Error("Pi registry exceeded setup limit");
+    const getLevels = pi.AgentSession.prototype.getAvailableThinkingLevels;
+    const modelsForSetup = models.map(model => ({
+        Provider: model.provider,
+        ID: model.id,
+        Levels: getLevels.call({ model }),
+        Preferred: current.defaultThinkingLevel ?? "medium",
+    })).sort((a, b) => a.Provider.localeCompare(b.Provider) || a.ID.localeCompare(b.ID));
+    const providersForLogin = providers.flatMap(p => {
+        const choices = [];
+        if (p.auth.oauth) choices.push({ ID: p.id, Name: p.name + " account" });
+        if (p.auth.apiKey?.login) choices.push({ ID: p.id, Name: p.name + " API key", APIKey: true });
+        return choices;
+    }).sort((a, b) => a.ID.localeCompare(b.ID));
+    process.stdout.write(JSON.stringify({
+        Models: modelsForSetup, Providers: providersForLogin, DefaultModel: Boolean(current.defaultModel),
+    }));
+}

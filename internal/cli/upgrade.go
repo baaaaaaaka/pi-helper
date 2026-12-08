@@ -1,0 +1,103 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"golang.org/x/mod/semver"
+
+	"github.com/spf13/cobra"
+)
+
+const (
+	piModule        = "@earendil-works/pi-coding-agent"
+	maxVersionBytes = 130
+)
+
+func (o *rootOptions) runPiUpgrade(cmd *cobra.Command, args []string) (err error) {
+	want := ""
+	if len(args) == 1 {
+		want = strings.TrimPrefix(args[0], "v")
+	}
+	if want != "" && !validPiVersion(want) {
+		return fmt.Errorf("invalid Pi version %q", want)
+	}
+	cfg, err := o.readConfig()
+	if err != nil {
+		return err
+	}
+	r, err := o.runtime()
+	if err != nil {
+		return err
+	}
+	defer r.transport.CloseIdleConnections()
+	stop, err := r.chooseProxy(cmd, cfg, "")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, stop()) }()
+	if o.upgradePiPath != "" {
+		return r.upgradeExternalPi(cmd, o.upgradePiPath, want)
+	}
+	next, err := r.piManager().Upgrade(cmd.Context(), want)
+	if err != nil {
+		return err
+	}
+	return writeLine(cmd, "Pi upgraded: %s", next)
+}
+
+func validPiVersion(s string) bool {
+	return len(s) < maxVersionBytes && semver.Canonical("v"+s) == "v"+s
+}
+
+func (r *cliRuntime) upgradeExternalPi(cmd *cobra.Command, target, version string) error {
+	if !filepath.IsAbs(target) {
+		return errors.New("--upgrade-pi-path must be an absolute executable path")
+	}
+	path, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		return err
+	}
+	suffix := filepath.FromSlash("/lib/node_modules/" + piModule + "/dist/bundle/cli.js")
+	prefix, ok := strings.CutSuffix(path, suffix)
+	if !ok || prefix == "" {
+		return errors.New("--upgrade-pi-path requires Pi in a global npm prefix")
+	}
+	spec := piModule
+	if version != "" {
+		spec += "@" + version
+	}
+	return r.run(cmd, []string{"npm", "install", "--global", "--prefix", prefix, "--ignore-scripts", "--no-audit", "--no-fund", spec})
+}
+
+func (r *cliRuntime) doctorManagedPi(cmd *cobra.Command) error {
+	root := r.piManager().Root
+	f, err := os.Open(filepath.Join(root, "current"))
+	if errors.Is(err, os.ErrNotExist) {
+		return errors.New("managed Pi is unavailable; run `pih setup`")
+	}
+	if err != nil {
+		return err
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxVersionBytes))
+	if err := errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	current := strings.TrimSuffix(string(data), "\n")
+	if !validPiVersion(current) {
+		return errors.New("managed Pi version is invalid; run `pih --upgrade-pi`")
+	}
+	entry := filepath.Join(root, "versions", current, "node_modules", filepath.FromSlash(piModule), "dist", "bundle", "cli.js")
+	info, err := os.Stat(entry)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("Pi entry %q is not a regular file", entry)
+	}
+	return writeLine(cmd, "Pi: %s (%s)", current, entry)
+}
