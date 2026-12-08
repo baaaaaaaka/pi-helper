@@ -54,6 +54,7 @@ type event struct {
 	Status  string          `json:"status"`
 	RunID   string          `json:"runId"`
 	EntryID string          `json:"entryId"`
+	Text    string          `json:"text"`
 	Event   struct {
 		Type       string `json:"type"`
 		Error      string `json:"errorMessage"`

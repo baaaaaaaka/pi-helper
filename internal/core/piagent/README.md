@@ -15,6 +15,17 @@ header ID together.
   for the Teams answer footer. A connection loss after possible admission returns
   `ErrUnknownOutcome`. The adapter never resends. A live handled event can
   complete an input without a run.
+- The host reports an intermediate assistant reply when it starts the next
+  model turn. The adapter forwards progress for its accepted run to the
+  engine's durable outbox. A completed reply comes from `pih.run`.
+- A terminal capacity error resumes with `continue` when Pi recorded the
+  input. Each retry has its own native key so recovery can identify its
+  outcome. Cancelling a native retry ends the run as interrupted.
+- When an unbridged Pi holds the write lease, host startup reports contention
+  before input admission. The engine holds the original request in its queue,
+  records the next check in SQLite, and enqueues one read-only notice for it.
+- Updated Pi system-prompt files are loaded before the next idle Teams
+  prompt. Existing runs continue with the resources they started with.
 - `Interrupt` targets a known native run or an exact queued input. For
   a mid-run connection, it tries delivered ancestor keys. The host still
   checks the exact current run ID. A run with no recoverable key cannot be

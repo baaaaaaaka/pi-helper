@@ -49,8 +49,9 @@ export interface IdleStatus {
 export type HostEvent =
     | { type: "ready"; target: SessionTarget }
     | { type: "input"; inputId: string; source: "tui" | "teams" | "unknown";
-        status: "delivered" | "handled" | "failed" | "wrong_target"; target?: SessionTarget; entryId?: string }
+        status: "delivered" | "handled" | "failed" | "wrong_target"; target?: SessionTarget; entryId?: string; runId?: string }
     | { type: "run_start"; target: SessionTarget; runId: string }
+    | { type: "run_progress"; target: SessionTarget; runId: string; text: string }
     | { type: "run_end"; target: SessionTarget; runId: string; entryId: string | null;
         outcome: "completed" | "aborted" | "error" }
     | { type: "session_event"; target: SessionTarget; event: unknown }
