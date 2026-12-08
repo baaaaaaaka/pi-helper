@@ -9,6 +9,7 @@ cxp 源码在 /home/baka/project/codex-helper，一律用 `git -C /home/baka/pro
 - 遵守 AGENTS.md 的复杂度上限，交付前运行 `./scripts/check.sh` 并通过。
 - 测试：`go test -race -count=1 ./<本模块包>/...` 必须通过；测试不依赖墙钟时间。
 - 写好代码后自己通读一遍：能删掉的代码删掉，能合并的重复合并，命名清楚。
+- 所有 git 提交和合并都必须带上身份参数（`git -c user.name="pih-worker" -c user.email="pih-worker@localhost" commit|merge`），不得使用机器的全局 git 身份。
 - 完成后在本模块目录写 README.md（≤60 行：职责、接口、不变量、测试方法），然后 git commit（用 `git -c user.name="pih-worker" -c user.email="pih-worker@localhost" commit`）。
 
 交付（最后输出）：改动文件列表；测试命令和结果摘要；gocyclo 最高的 5 个函数；偏离、删除项和疑问清单。
