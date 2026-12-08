@@ -84,3 +84,30 @@ func TestLocalSupervisorRestartDelayIsScheduledAndCancellable(t *testing.T) {
 		t.Fatalf("restart loop count %d, error %v", count, err)
 	}
 }
+
+func TestLocalSupervisorWaitsForOldRuntimeBeforeRestart(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	ticks := make(chan time.Time, 1)
+	childDone := make(chan error)
+	checked := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- watchLocalRuntime(ctx, cancel, childDone, ticks, "/old/pih", func() (string, error) {
+			close(checked)
+			return "/new/pih", nil
+		}, io.Discard)
+	}()
+	ticks <- time.Time{}
+	<-checked
+	<-ctx.Done()
+	select {
+	case err := <-done:
+		t.Fatalf("returned before child exited: %v", err)
+	default:
+	}
+	childDone <- nil
+	if err := <-done; daemonRestartDelay(err, 5) != localRestartDelay {
+		t.Fatalf("runtime change should restart promptly, got %v", err)
+	}
+}

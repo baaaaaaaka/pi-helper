@@ -154,7 +154,7 @@ func (m *Manager) serveLocal(ctx context.Context, ready io.Writer, lock *flock.F
 	defer cancel()
 	stop := make(chan stopRequest, 1)
 	go acceptStop(listener, cancel, stop)
-	run := func() error { return m.child(ctx, cfg.spec, log) }
+	run := func() error { return m.runLocalChild(ctx, cfg.spec, log) }
 	runErr := runLocalLoop(ctx, run, log, time.Now, waitForRestart)
 	closeErr := listener.Close()
 	request := <-stop

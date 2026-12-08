@@ -8,7 +8,6 @@ import (
 	"os"
 	"time"
 
-	"github.com/baaaaaaaka/pi-helper/internal/channel"
 	chteams "github.com/baaaaaaaka/pi-helper/internal/channel/teams"
 	"github.com/baaaaaaaka/pi-helper/internal/setup"
 	"github.com/baaaaaaaka/pi-helper/internal/testseam"
@@ -21,16 +20,16 @@ func newTeamsCmd(o *rootOptions) *cobra.Command {
 		Short: "Run the Microsoft Teams bridge",
 		Long:  "Run the Microsoft Teams bridge for Pi helper control and work chats. Status, doctor and control commands are local and read-only unless their help says otherwise.",
 	}
-	run := &cobra.Command{Use: "run", Short: "Poll Teams chats and route session messages to Pi", Args: cobra.NoArgs, RunE: o.runDaemon}
+	run := &cobra.Command{Use: "run", Short: "Poll Teams chats and route session messages to Pi", Args: cobra.NoArgs, RunE: o.runTeams}
 	run.Aliases = []string{"listen"}
 	cmd.AddCommand(
 		&cobra.Command{Use: "setup", Short: "Show the safe setup checklist for Teams mode", Args: cobra.NoArgs, RunE: o.teamsSetup},
 		o.teamsAuthCmd(), newTeamsDoctorCmd(o), newTeamsServiceCmd(o),
 		run, newTeamsReadCmd(o.withTeamsReader), newTeamsSearchCmd(o.withTeamsReader), newTeamsFetchCmd(o.withTeamsReader),
 		&cobra.Command{Use: "status", Short: "Show local Teams bridge state", Args: cobra.NoArgs, RunE: o.teamsStatus},
-		pending("control", "Show or recreate this machine's Teams control chat", "daemon mailbox (M24)"),
-		pending("chat", "Manage Teams chats", "daemon mailbox (M24)"),
-		pending("send-file", "Send a local file to Teams", "daemon mailbox (M24)"),
+		newTeamsControlCmd(),
+		newTeamsChatCmd(),
+		newTeamsSendFileCmd(),
 
 		newTeamsWorkflowCmd(o),
 		newTeamsPathCmd(o),
@@ -219,15 +218,11 @@ func writeTeamsAuthConfig(cmd *cobra.Command, set map[string]string) error {
 	}
 	cfg, err := chteams.ResolveAuthConfig("")
 	if err != nil {
-		var missing *channel.AuthRequired
-		if errors.As(err, &missing) {
-			return writeLine(cmd, "Not ready: %v", err)
-		}
-		return err
+		return writeLine(cmd, "Not ready: %v", err)
 	}
 	read, err := chteams.ResolveReadAuthConfig("")
 	if err != nil {
-		return err
+		return writeLine(cmd, "Not ready: %v", err)
 	}
 	readMode := "configured"
 	if read.ClientID == cfg.ClientID {
@@ -255,15 +250,43 @@ func newTeamsDoctorCmd(o *rootOptions) *cobra.Command {
 	return cmd
 }
 
-func teamsLiveDoctor(cmd *cobra.Command, cfg chteams.AuthConfig, client *http.Client) error {
-	id, _, err := teamsOwner(cmd.Context(), cfg, client)
+func teamsLiveDoctor(cmd *cobra.Command, cfg chteams.AuthConfig, client *http.Client) (err error) {
+	read, err := chteams.ResolveReadAuthConfig("")
+	if err != nil {
+		return err
+	}
+	auth := chteams.NewDelegatedAuth(cfg, client)
+	config := chteams.Config{Tokens: auth, HTTP: client, TenantID: cfg.TenantID}
+	if read.ClientID != cfg.ClientID {
+		config.ReadTokens = chteams.NewDelegatedAuth(read, client)
+		config.ReadFallback = true
+	}
+	api, err := chteams.New(config)
+	if err != nil {
+		return errors.Join(err, auth.Close())
+	}
+	defer func() { err = errors.Join(err, api.Close()) }()
+	id, name, err := api.Owner(cmd.Context())
 	if err != nil {
 		return err
 	}
 	if id == "" {
 		return fmt.Errorf("Microsoft Graph returned an empty user ID")
 	}
-	return writeLine(cmd, "Microsoft Graph access: ready")
+	if err := writeLine(cmd, "Graph auth: ok as %s", name); err != nil {
+		return err
+	}
+	chat, err := teamsStoredControlChat()
+	switch {
+	case err != nil:
+		return writeLine(cmd, "Graph chat read: skipped (%v)", err)
+	case chat.ExtChatID == "":
+		return writeLine(cmd, "Graph chat read: skipped (no control chat yet)")
+	}
+	if _, err := api.ReadBack(cmd.Context(), chat.ExtChatID, time.Now().Add(-time.Minute)); err != nil {
+		return errors.Join(err, writeLine(cmd, "Graph chat read: failed (%v)", err))
+	}
+	return writeLine(cmd, "Graph chat read: ok")
 }
 
 func teamsOwner(ctx context.Context, cfg chteams.AuthConfig, client *http.Client) (id, name string, err error) {

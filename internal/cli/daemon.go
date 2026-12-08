@@ -12,7 +12,6 @@ import (
 	"github.com/baaaaaaaka/pi-helper/internal/app"
 	"github.com/baaaaaaaka/pi-helper/internal/assets"
 	"github.com/baaaaaaaka/pi-helper/internal/core/engine"
-	"github.com/baaaaaaaka/pi-helper/internal/core/lease"
 	"github.com/baaaaaaaka/pi-helper/internal/local/attach"
 	"github.com/baaaaaaaka/pi-helper/internal/testseam"
 	"github.com/spf13/cobra"
@@ -43,16 +42,56 @@ func openSession(cmd *cobra.Command, args []string) error {
 	return err
 }
 
+func (o *rootOptions) runTeams(cmd *cobra.Command, _ []string) error {
+	cfg, err := o.daemonConfig(cmd)
+	if err != nil {
+		return err
+	}
+	cfg.Teams, err = resolveDaemonTeams(cfg)
+	if err != nil {
+		return err
+	}
+	if cfg.Teams == nil {
+		return errors.New("Teams is not configured")
+	}
+	desc, err := teamsStopDescription(cfg.Teams.Anchor)
+	if err != nil {
+		return err
+	}
+	if desc != "" {
+		return errors.New(desc)
+	}
+	return launchDaemon(cmd, cfg)
+}
+
 func (o *rootOptions) runDaemon(cmd *cobra.Command, _ []string) error {
 	cfg, err := o.daemonConfig(cmd)
 	if err != nil {
 		return err
 	}
-	if err := app.Run(cmd.Context(), cfg); errors.Is(err, engine.ErrRestart) {
-		return daemonRestartError{err}
-	} else {
-		return err
+	cfg.Teams, err = resolveDaemonTeams(cfg)
+	if err != nil {
+		if _, writeErr := fmt.Fprintf(cmd.ErrOrStderr(), "Teams configuration failed: %v. Run pih teams doctor.\\n", err); writeErr != nil {
+			return errors.Join(err, writeErr)
+		}
 	}
+	return launchDaemon(cmd, cfg)
+}
+
+func launchDaemon(cmd *cobra.Command, cfg app.Config) error {
+	err := app.Run(cmd.Context(), cfg)
+	if errors.Is(err, engine.ErrRestart) {
+		return daemonRestartError{err}
+	}
+	return err
+}
+
+func resolveDaemonTeams(cfg app.Config) (*app.TeamsConfig, error) {
+	label := os.Getenv("PIH_TEAMS_MACHINE_LABEL")
+	if label == "" {
+		label = cfg.Host
+	}
+	return app.ResolveTeams(cfg.StateDir, label)
 }
 
 type daemonRestartError struct{ error }
@@ -71,16 +110,6 @@ func (o *rootOptions) daemonConfig(cmd *cobra.Command) (app.Config, error) {
 	cfg, err := daemonPaths(r.agentDir)
 	if err != nil {
 		return app.Config{}, err
-	}
-	label := os.Getenv("PIH_TEAMS_MACHINE_LABEL")
-	if label == "" {
-		label = host
-	}
-	cfg.Teams, err = app.ResolveTeams(cfg.StateDir, label)
-	if err != nil {
-		if _, writeErr := fmt.Fprintln(cmd.ErrOrStderr(), "Teams configuration failed. Run pih teams doctor."); writeErr != nil {
-			return cfg, errors.Join(err, writeErr)
-		}
 	}
 	cfg.Host, cfg.Seam, cfg.Now = host, seam, time.Now
 	cfg.TeamsPathConfig = app.TeamsPathConfig(r.configPath)
@@ -167,36 +196,6 @@ func (o *rootOptions) daemonNetwork(ctx context.Context, r *cliRuntime) (app.Net
 	client := &http.Client{Transport: r.transport}
 	return app.Network{HTTP: client, Assets: assets.New(filepath.Join(filepath.Dir(r.configPath), "assets"), client),
 		Env: proxyEnv(addr), Close: closeNetwork}, nil
-}
-
-func (o *rootOptions) teamsStatus(cmd *cobra.Command, _ []string) error {
-	dir, cfg, err := teamsStatusPaths()
-	if err != nil {
-		return err
-	}
-	if cfg == nil {
-		return writeLine(cmd, "Teams is not configured.")
-	}
-	desc, err := teamsStopDescription(cfg.Anchor)
-	if err != nil {
-		return err
-	}
-	if desc != "" {
-		return writeLine(cmd, "%s", desc)
-	}
-	info, err := lease.Read(cfg.Anchor)
-	if err != nil {
-		return err
-	}
-	s, err := app.ReadSnapshot(cfg.SnapshotPath())
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	if !info.Live(time.Now(), lease.ProductionStale) || s.Generation != info.HeadGen {
-		local, _ := app.ReadSnapshot(app.LocalSnapshotPath(dir))
-		return writeLine(cmd, "Teams: waiting for owner (local daemon: %s)", local.Mode)
-	}
-	return writeLine(cmd, "Teams owner: %s\nGeneration: %d\nQueued: %d\nRunning: %d", s.Host, s.Generation, s.Queued, s.Running)
 }
 
 func teamsStatusPaths() (string, *app.TeamsConfig, error) {
