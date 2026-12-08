@@ -60,7 +60,7 @@ func TestParseURLGitLabCustomHostFolderWithQuery(t *testing.T) {
 	if info.RemoteURL != "https://gitlab.corp.example/team/agentic-skills.git" {
 		t.Fatalf("remote = %q", info.RemoteURL)
 	}
-	if info.Name != "mmplex-video-agentic-skills" {
+	if info.Name != "team-agentic-skills" {
 		t.Fatalf("name = %q", info.Name)
 	}
 	if info.Ref != "main" || info.Path != "skill-submit" {
