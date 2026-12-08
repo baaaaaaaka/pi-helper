@@ -90,6 +90,10 @@ func runNotify(s *scenario, nc notifyCase) {
 			}
 			return false, "not sent"
 		})
+		if nc.fault != nil {
+			// The failed ready card has its own asynchronous mention.
+			awaitMessage(s, control.ID, "💬 Pi chat ready")
+		}
 	}
 	for i := 1; i <= 2; i++ {
 		tok := s.Token(fmt.Sprintf("final%d", i))

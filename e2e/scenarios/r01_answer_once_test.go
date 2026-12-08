@@ -37,9 +37,12 @@ func TestR01_R02_R03_AnswerExactlyOnce(t *testing.T) {
 	awaitMessage(s, control.ID, "Request: Please reply to "+token)
 	modelCount(s, 1)
 
-	finals := len(s.SUTMessagesContaining(work.ID, answer))
+	finals := s.SUTMessagesContaining(work.ID, answer)
 	transcript := s.Transcript(work.ID, 30)
-	s.Check("R-1/R-2 final answer appears exactly once", finals == 1, "1 message containing the answer", fmt.Sprint(finals), transcript...)
+	s.Check("R-1/R-2 final answer appears exactly once", len(finals) == 1, "1 message containing the answer", fmt.Sprint(len(finals)), transcript...)
+	const footer = "<hr/><p><strong>🔧 Helper:</strong> model - fake/probe</p>"
+	s.Check("H5 final has the separator and the model that answered", len(finals) == 1 &&
+		strings.Contains(strings.ReplaceAll(finals[0].Content, "\n", ""), footer), footer, strings.Join(transcript, "\n"))
 	confirmations := promptConfirmations(s, work.ID, "Request accepted")
 	s.Check("R-2 exactly one ACK", len(confirmations) == 1, "1 ACK", fmt.Sprintf("%d ACKs", len(confirmations)), transcript...)
 	s.Check("the ACK is appended to the original prompt", len(confirmations) == 1 && confirmations[0].ID == prompt.ID &&

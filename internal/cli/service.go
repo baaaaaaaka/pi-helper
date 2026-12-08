@@ -33,14 +33,14 @@ func (o *rootOptions) serviceManager(state string) (*service.Manager, error) {
 	})
 }
 
-func (o *rootOptions) teamsServiceCmd() *cobra.Command {
+func newTeamsServiceCmd(o *rootOptions) *cobra.Command {
 	cmd := &cobra.Command{Use: "service", Short: "Manage the Teams bridge background service"}
 	cmd.AddCommand(
 		o.installServiceCmd("install", "Install the Teams bridge user service"),
 		o.installServiceCmd("bootstrap", "Install or repair the Teams bridge background service"),
 		&cobra.Command{Use: "uninstall", Short: "Remove the Teams bridge user service", Args: cobra.NoArgs, RunE: o.uninstallService},
 		&cobra.Command{Use: "doctor", Short: "Check local Teams service supervisor support", Args: cobra.NoArgs, RunE: o.serviceDoctor},
-		o.supervisorCmd(),
+		o.supervisorCmd(), newTeamsServiceParkCmd(),
 	)
 	for _, action := range [...]service.Action{service.Enable, service.Disable, service.Start, service.Stop, service.Restart, service.Status} {
 		cmd.AddCommand(o.serviceAction(action))
@@ -78,6 +78,11 @@ func (o *rootOptions) serviceDoctor(cmd *cobra.Command, _ []string) error {
 func (o *rootOptions) serviceAction(action service.Action) *cobra.Command {
 	return &cobra.Command{Use: string(action), Short: serviceActionHelp(action), Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if action == service.Start || action == service.Restart {
+				if err := errTeamsStoppedEverywhere(string(action) + "ed"); err != nil {
+					return err
+				}
+			}
 			manager, err := o.serviceManager("")
 			if err != nil {
 				return err

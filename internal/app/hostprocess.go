@@ -53,7 +53,7 @@ func (h *hostPool) start(ctx context.Context, path string) (hostctl.Host, error)
 		return nil, err
 	}
 	ep := piagent.Endpoint{Socket: filepath.Join(dir, "s"), Token: rand.Text()}
-	host, err := h.spawn(ctx, pi, ep, res.cwd, path, dir)
+	host, err := h.spawn(ctx, pi, ep, res, path, dir)
 	if err != nil {
 		return nil, err
 	}
@@ -72,12 +72,18 @@ func (h *hostPool) start(ctx context.Context, path string) (hostctl.Host, error)
 	return host, nil
 }
 
-func (h *hostPool) spawn(ctx context.Context, pi PiRuntime, ep piagent.Endpoint, cwd, path, dir string) (*managedHost, error) {
+func (h *hostPool) spawn(ctx context.Context, pi PiRuntime, ep piagent.Endpoint, res *hostReservation, path, dir string) (*managedHost, error) {
+	cwd := res.cwd
 	cmd := exec.Command(pi.Node, h.cfg.HostEntry, ep.Socket, cwd, h.cfg.SessionsDir(), path, "--restore")
 	cmd.Dir = cwd
 	cmd.Env = append(cmd.Environ(), h.proxyEnv...)
 	cmd.Env = append(cmd.Env, "PIH_HOST_READY=1", "PIH_PI_ENTRY="+pi.Entry, "PI_CODING_AGENT_DIR="+h.cfg.AgentDir,
 		"PIH_STATE_DIR="+h.cfg.StateDir, "PIH_HOST_TOKEN="+ep.Token, "PIH_HOST_ID="+h.self.Host)
+	if res.conv != 0 && h.cfg.TeamsPathConfig != "" {
+		if err := teamsHostPath(ctx, h.cfg.TeamsPathConfig, cmd); err != nil {
+			return nil, errors.Join(err, os.Remove(dir))
+		}
+	}
 	cmd.WaitDelay = hostStopLimit
 	isolateHost(cmd)
 	ready := make(chan struct{})
@@ -92,6 +98,19 @@ func (h *hostPool) spawn(ctx context.Context, pi PiRuntime, ep piagent.Endpoint,
 		return nil, errors.Join(err, host.forceStop())
 	}
 	return host, nil
+}
+
+func teamsHostPath(ctx context.Context, config string, cmd *exec.Cmd) error {
+	policy, err := LoadTeamsPath(ctx, config)
+	if err != nil {
+		return err
+	}
+	path, _, err := policy.Resolve(ctx, cmd.Dir, os.Getenv("PATH"))
+	if err != nil {
+		return err
+	}
+	cmd.Env = append(cmd.Env, "PATH="+path)
+	return nil
 }
 
 func (h *managedHost) awaitReady(ctx context.Context, ready <-chan struct{}, path string) error {

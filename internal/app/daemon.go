@@ -29,6 +29,7 @@ type Network struct {
 type Config struct {
 	RuntimeDir, StateDir, AgentDir, CacheDir, Home string
 	Host, HostEntry, Version                       string
+	TeamsPathConfig                                string
 	Teams                                          *TeamsConfig
 	Seam                                           *testseam.Seam
 	Now                                            func() time.Time

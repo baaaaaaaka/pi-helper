@@ -134,6 +134,7 @@ type TurnOutcome struct {
 	CodexTurnID             string
 	Status                  string
 	Final                   string
+	Model                   string // actual model of the final assistant message
 	Error                   string
 	// Capacity marks a model-capacity failure (retried within 5 minutes).
 	Capacity bool

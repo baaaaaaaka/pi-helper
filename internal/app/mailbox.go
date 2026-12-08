@@ -53,6 +53,9 @@ func (r teamsRuntime) runMailbox(ctx context.Context, mail *exchange.Store, owne
 		if err := owner.store.Fence(); err != nil {
 			r.log.failure("Teams mailbox fence")
 		} else {
+			if err := applyWorkflowRequest(owner.store, mail); err != nil {
+				r.log.failure("Teams Workflow request")
+			}
 			after = r.drainMailbox(ctx, mail, owner, now, after)
 			if !now.Before(nextExpiry) {
 				if _, err := mail.Expire(now.Add(-mailboxRetention)); err != nil {

@@ -11,7 +11,8 @@ header ID together.
   requests follow-up after settle.
 - A queued response confirms admission. `pih.input` confirms delivery.
   `pih.run` supplies the terminal status and points to the final assistant
-  entry. A connection loss after possible admission returns
+  entry. The final assistant entry also supplies the actual provider/model
+  for the Teams answer footer. A connection loss after possible admission returns
   `ErrUnknownOutcome`. The adapter never resends. A live handled event can
   complete an input without a run.
 - `Interrupt` targets a known native run or an exact queued input. For

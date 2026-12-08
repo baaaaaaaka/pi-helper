@@ -83,6 +83,7 @@ func (o *rootOptions) daemonConfig(cmd *cobra.Command) (app.Config, error) {
 		}
 	}
 	cfg.Host, cfg.Seam, cfg.Now = host, seam, time.Now
+	cfg.TeamsPathConfig = app.TeamsPathConfig(r.configPath)
 	cfg.Version, cfg.Log = buildVersion(), cmd.ErrOrStderr()
 	cfg.OpenPi = func(ctx context.Context) (app.PiRuntime, error) {
 		closePi, err := r.openPi(ctx)
@@ -176,12 +177,16 @@ func (o *rootOptions) teamsStatus(cmd *cobra.Command, _ []string) error {
 	if cfg == nil {
 		return writeLine(cmd, "Teams is not configured.")
 	}
-	info, err := lease.Read(cfg.Anchor)
+	desc, err := teamsStopDescription(cfg.Anchor)
 	if err != nil {
 		return err
 	}
-	if info.Disabled {
-		return writeLine(cmd, "Teams is stopped.")
+	if desc != "" {
+		return writeLine(cmd, "%s", desc)
+	}
+	info, err := lease.Read(cfg.Anchor)
+	if err != nil {
+		return err
 	}
 	s, err := app.ReadSnapshot(cfg.SnapshotPath())
 	if err != nil && !errors.Is(err, os.ErrNotExist) {

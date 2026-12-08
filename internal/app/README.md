@@ -24,6 +24,11 @@ local daemon. `pih history open <session-id>` uses the same entry point.
   drains CLI requests. Graph mutations check the lease fence before sending.
 - The first owner prepares and opens the database before publishing its
   generation. A missing database for a published generation is an error.
+- The owner applies CLI Workflow changes before startup delivery and on the
+  mailbox tick. It validates the private URL file outside the store
+  transaction. Workflow delivery uses the fenced Teams HTTP client.
+- Teams-launched Pi reads the selected PATH policy when a host starts. Local
+  terminal opens use the daemon environment.
 - Snapshot timestamps advance only when changed content is published.
   Writes are at least ten seconds apart.
 - On Unix, send `SIGUSR1` to the daemon to write a goroutine dump to
