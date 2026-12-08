@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import type { AgentSessionRuntime, CreateAgentSessionRuntimeFactory, ExtensionFactory, ScopedModel, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
+import type { AgentSession, AgentSessionRuntime, CreateAgentSessionRuntimeFactory, ExtensionFactory, ScopedModel, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { Submissions } from "../../pih-control/src/submission.ts";
 import { installWriteBarrier } from "../../pih-control/src/write-barrier.ts";
 import type { LeaseOptions } from "../../pih-control/src/session-lease.ts";
@@ -77,6 +77,22 @@ function initialSelection(manager: SessionManager, settings: SettingsManager, sc
     return { model: selected.model, thinkingLevel: selected.thinkingLevel };
 }
 
+function refreshPromptFiles(session: AgentSession, cwd: string, agentDir: string) {
+    const names = ["SYSTEM.md", "APPEND_SYSTEM.md"];
+    const files = [join(cwd, ".pi"), agentDir].flatMap((dir) => names.map((name) => join(dir, name)));
+    const fingerprint = () => files.map((file) => {
+        const stat = fs.statSync(file, { bigint: true, throwIfNoEntry: false });
+        return stat ? `${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}` : "";
+    }).join("|");
+    let loaded = fingerprint();
+    return async () => {
+        const next = fingerprint();
+        if (next === loaded) return;
+        await session.reload();
+        loaded = next;
+    };
+}
+
 function makeRuntime(pi: Pi, options: HostOptions, barrier: Barrier, submissions: Submissions,
     terminal: VirtualTerminal, activity: HostActivity): CreateAgentSessionRuntimeFactory {
     const extensionFactories = [...(options.extensionFactories ?? []),
@@ -107,7 +123,8 @@ function makeRuntime(pi: Pi, options: HostOptions, barrier: Barrier, submissions
         const extensionErrors = services.resourceLoader.getExtensions().errors
             .slice(0, MAX_DIAGNOSTICS).map(({ path, error }) => ({ type: "error" as const, message: path + ": " + error }));
         const diagnostics = [...services.diagnostics, ...scope.diagnostics, ...extensionErrors].slice(0, MAX_DIAGNOSTICS);
-        return { ...created, session: submissions.use(created.session, target), services, diagnostics };
+        return { ...created, session: submissions.use(created.session, target, refreshPromptFiles(created.session, cwd, agentDir)),
+            services, diagnostics };
     };
 }
 

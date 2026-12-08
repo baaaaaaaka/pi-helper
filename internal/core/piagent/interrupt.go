@@ -61,7 +61,9 @@ func (r *attempt) track(ev event) {
 		r.current = ""
 	case ev.Type == "input" && ev.InputID == r.key && ev.Status == "delivered":
 		r.mapped = true
-		if r.current != "" {
+		if ev.RunID != "" {
+			r.native = ev.RunID
+		} else if r.current != "" {
 			r.native = r.current
 		}
 	}
@@ -83,9 +85,13 @@ func (r *attempt) notify(hooks engine.TurnHooks, ev event) {
 	if hooks.Activity != nil {
 		hooks.Activity()
 	}
-	r.started(hooks, r.runID())
-	if hooks.Retrying != nil && ev.Event.Type == "auto_retry_start" && r.runID() != "" {
-		hooks.Retrying(ev.Event.Error, "")
+	native := r.runID()
+	r.started(hooks, native)
+	if hooks.Progress != nil && ev.Type == "run_progress" && ev.RunID == native && native != "" {
+		hooks.Progress(ev.Text)
+	}
+	if hooks.Retrying != nil && ev.Event.Type == "auto_retry_start" && native != "" {
+		hooks.Retrying(providerError(ev.Event.Error), "")
 	}
 }
 

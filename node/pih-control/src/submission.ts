@@ -8,7 +8,8 @@ import type { Delivery, HostEvent, SessionTarget } from "../../pih-host/src/prot
 type Message = Parameters<SessionManager["appendMessage"]>[0];
 type Disposition = "started" | "queued" | "handled";
 type Submit = { inputId: string; source: "teams" | "tui" | "unknown"; text: string };
-type ActiveRun = { runId: string; text?: string; target: SessionTarget; last?: { entryId: string; stop: string } };
+type ActiveRun = { runId: string; text?: string; target: SessionTarget; retryCancelled?: true;
+    last?: { entryId: string; stop: string; text: string } };
 type Report = (event: HostEvent) => void;
 
 const MAX_PENDING = 128;
@@ -33,7 +34,7 @@ export class Submissions {
     private admission = Promise.resolve();
     private backlog = 0;
     private admitting?: Submit;
-    private current?: { session: AgentSession; target: SessionTarget; prompt: AgentSession["prompt"] };
+    private current?: { session: AgentSession; target: SessionTarget; prompt: AgentSession["prompt"]; refresh: () => Promise<void> };
     private run?: ActiveRun;
     private state: "open" | "replacing" | "closed" = "open";
     private readonly newId: () => string;
@@ -57,14 +58,16 @@ export class Submissions {
 
     private record(message: Message, id: string, manager: SessionManager, target: SessionTarget) {
         if (message.role === "assistant" && this.run && sameTarget(this.run.target, target)) {
-            this.run.last = { entryId: id, stop: message.stopReason };
+            const text = message.content.filter((part) => part.type === "text").map((part) => part.text).join("\n");
+            this.run.last = { entryId: id, stop: message.stopReason, text };
         }
         if (message.role !== "user") return;
         const input = this.messages.get(message) ?? { inputId: this.newId(), source: "unknown" };
         this.messages.delete(message);
         const data = { inputId: input.inputId, source: input.source, entryId: id };
         manager.appendCustomEntry("pih.input", data);
-        this.report({ type: "input", status: "delivered", target, ...data });
+        const runId = this.run && sameTarget(this.run.target, target) ? this.run.runId : undefined;
+        this.report({ type: "input", status: "delivered", target, runId, ...data });
     }
 
     wrapManager(manager: SessionManager, target: SessionTarget) {
@@ -95,12 +98,19 @@ export class Submissions {
         if (!run || !sameTarget(run.target, target)) return;
         this.run = undefined;
         const stop = run.last?.stop;
-        const outcome = aborted || stop === "aborted" ? "aborted" :
+        const outcome = aborted || run.retryCancelled || stop === "aborted" ? "aborted" :
             stop === "stop" || stop === "length" ? "completed" : "error";
+        if (outcome === "error") this.progress(run);
         const data = { runId: run.runId, entryId: run.last?.entryId ?? null, outcome } as const;
         if (run.last) manager.appendCustomEntry("pih.run", data);
         this.report({ type: "run_end", target, ...data });
         this.schedulePump();
+    }
+
+    private progress(run: ActiveRun) {
+        if (!run.last?.text.trim()) return;
+        this.report({ type: "run_progress", target: run.target, runId: run.runId, text: run.last.text });
+        run.last.text = "";
     }
 
     private takeBoundary(target: SessionTarget) {
@@ -180,7 +190,7 @@ export class Submissions {
         }
     }
 
-    use(session: AgentSession, target: SessionTarget) {
+    use(session: AgentSession, target: SessionTarget, refresh: () => Promise<void>) {
         this.installAgent(session, target);
         const prompt = session.prompt.bind(session);
         session.prompt = (text, options) => {
@@ -200,7 +210,7 @@ export class Submissions {
             get: (own, prop, receiver) => methods.get(prop) ?? Reflect.get(own, prop, receiver),
         });
         session.subscribe((event) => this.onEvent(session, target, event));
-        this.current = { session: proxy, target, prompt };
+        this.current = { session: proxy, target, prompt, refresh };
         this.cancelled.clear();
         this.failDisplaced(target);
         return proxy;
@@ -211,6 +221,9 @@ export class Submissions {
             case "agent_start":
                 this.started(target, this.work.getStore());
                 break;
+            case "turn_start":
+                if (this.run && sameTarget(this.run.target, target)) this.progress(this.run);
+                break;
             case "agent_settled":
                 this.settled(session.sessionManager, target, event.aborted);
                 break;
@@ -218,8 +231,13 @@ export class Submissions {
                 this.report({ type: "session_event", target,
                     event: { type: event.type, steering: event.steering.length, followUp: event.followUp.length } });
                 break;
-            case "auto_retry_start":
             case "auto_retry_end":
+                if (!event.success && event.finalError === "Retry cancelled" && this.run && sameTarget(this.run.target, target)) {
+                    this.run.retryCancelled = true;
+                }
+                this.report({ type: "session_event", target, event });
+                break;
+            case "auto_retry_start":
                 this.report({ type: "session_event", target, event });
                 break;
         }
@@ -283,8 +301,16 @@ export class Submissions {
         }).catch((error) => this.report({ type: "fault", message: String(error) }));
     }
 
-    private startTeams(input: Delivery, current: NonNullable<Submissions["current"]>) {
+    private async startTeams(input: Delivery, current: NonNullable<Submissions["current"]>) {
         const submission: Submit = { inputId: input.inputId, source: "teams", text: input.text };
+        try {
+            await current.refresh();
+        } catch (error) {
+            this.reportInput(submission, "failed");
+            this.report({ type: "fault", message: String(error) });
+            this.schedulePump();
+            return;
+        }
         const result = this.submitPrompt(current.session, current.prompt, input.text,
             { images: input.images, source: "rpc", expandPromptTemplates: false }, submission, "admitted");
         void result.done.then(() => this.schedulePump(), (error) => {

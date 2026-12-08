@@ -5,6 +5,9 @@ import { processIdentity } from "../../pih-control/src/identity.ts";
 import { createHost } from "./host.ts";
 import { listen } from "./socket.ts";
 
+const WRITER_BUSY = 73;
+const NODE_UNAVAILABLE = 74;
+
 async function main() {
     const [socketPath, cwd, sessionRoot, ...args] = process.argv.slice(2);
     const restore = args.at(-1) === "--restore";
@@ -46,4 +49,12 @@ async function main() {
     }
 }
 
-await main();
+try {
+    await main();
+} catch (error) {
+    // The launcher of this child receives its exit status even before the socket exists.
+    if ((error as NodeJS.ErrnoException)?.code === "EBUSY") process.exitCode = WRITER_BUSY;
+    else if (error instanceof Error && error.message === "/usr/bin/env: 'node': No such file or directory") {
+        process.exitCode = NODE_UNAVAILABLE;
+    } else throw error;
+}

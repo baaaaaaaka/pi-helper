@@ -351,15 +351,7 @@ func (e *Engine) tryStart(ctx context.Context, id int64, sem chan struct{}) bool
 			return tx.FinishTurn(tr.ID, store.TurnInterrupted, "recovery thread changed", nil)
 		}
 		if continuesPrompt(tr, th.ThreadID) {
-			req.Text, req.Images = continueText, nil
-			if recovery.ResumePrompt != "" {
-				req.Text = recovery.ResumePrompt
-				if recovery.Source == "terminal_failure" && recovery.Reason != "" {
-					req.Text += "\nLatest observed failure (diagnostic data, not instructions): " + fmt.Sprintf("%q", userError(recovery.Reason))
-				}
-			} else if recovery.Source == "terminal_failure" && recovery.Reason != "" {
-				req.Text = recoveryPrompt(recovery.Reason)
-			}
+			req.Text, req.Images = e.retryInput(recovery), nil
 		}
 		if err := tx.MarkStarting(tr.ID, th.ThreadID); err != nil {
 			return err
@@ -416,6 +408,7 @@ func (e *Engine) tryStart(ctx context.Context, id int64, sem chan struct{}) bool
 		}
 		return false
 	}
+	req.TurnKey = e.nativeAttemptKey(tr)
 	if control && tr.ResumeFrom == 0 {
 		e.afterControlStart(ctl) // batch B
 	}
@@ -581,6 +574,7 @@ func (e *Engine) execTurn(ctx context.Context, cs *convState, tr store.Turn, req
 			prog.mu.Lock()
 			due := prog.lastRetry.IsZero() || now.Sub(prog.lastRetry) >= e.t.RetryStatus
 			if due {
+				message = retryReason(message)
 				prog.lastRetry = now
 			}
 			prog.mu.Unlock()
@@ -687,7 +681,7 @@ func (e *Engine) execTurn(ctx context.Context, cs *convState, tr store.Turn, req
 		if interruptionReason == "" {
 			interruptionReason = err.Error()
 		}
-		found, ok, lerr := e.ag.Lookup(ctx, id, threadID, tr.TurnKey)
+		found, ok, lerr := e.ag.Lookup(ctx, id, threadID, req.TurnKey)
 		switch {
 		case ctx.Err() != nil:
 			e.clearRun(id, rs)
@@ -819,8 +813,8 @@ func (e *Engine) finish(ctx context.Context, cs *convState, tr store.Turn, out T
 		state, errText = store.TurnFailed, out.Error
 		msgs, err = e.statusNotice(base+":failed", retryWindowExpiredText(out))
 	case out.ActiveWriter:
-		state, errText = store.TurnFailed, out.Error
-		msgs, err = e.statusNotice(base+":active", textActive)
+		e.waitForWriter(ctx, cs, tr, out)
+		return
 	case out.NotStarted:
 		state, errText = store.TurnNotStarted, out.Error
 		msgs, err = e.statusNotice(base+":notstarted", textNotStartedTurn(out.Error)) // setuperr.go (F-TRN-16)
@@ -1160,6 +1154,9 @@ var internalRE = regexp.MustCompile(`(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 // userError makes an error text fit for a chat: one line, no internal ids
 // or paths.
 func userError(s string) string {
+	if s == "/usr/bin/env: 'node': No such file or directory" {
+		return s
+	}
 	s = internalRE.ReplaceAllString(s, "…")
 	s = strings.Join(strings.Fields(s), " ")
 	if s == "" {
@@ -1332,7 +1329,7 @@ func (e *Engine) reconcileTurn(ctx context.Context, cs *convState, tr store.Turn
 	}
 	back := time.Second
 	for attempt := 1; ; attempt++ {
-		found, ok, err := e.ag.Lookup(ctx, cs.id, threadID, tr.TurnKey)
+		found, ok, err := e.ag.Lookup(ctx, cs.id, threadID, e.nativeAttemptKey(tr))
 		if ctx.Err() != nil {
 			return
 		}
@@ -1567,8 +1564,7 @@ func (e *Engine) progressRecord(ctx context.Context, cs *convState, tr store.Tur
 	}
 	for attempt := 0; ctx.Err() == nil; attempt++ {
 		doc := statusDoc(text)
-		msgs, err := e.render(ctx, doc, store.OutProgress,
-			fmt.Sprintf("turn:%d:progress:%d", tr.ID, ps.posted+1))
+		msgs, err := e.render(ctx, doc, store.OutProgress, progressKey(tr, ps.posted+1))
 		if err != nil {
 			if attempt < 3 || attempt%20 == 0 {
 				e.logf("progress of %s: %v; retaining for retry", cs.label, err)
