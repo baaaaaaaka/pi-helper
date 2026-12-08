@@ -1,0 +1,145 @@
+package pi
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+)
+
+type fakeNPM struct {
+	failure  error
+	prefixes []string
+	calls    []string
+}
+
+func (n *fakeNPM) Latest(context.Context, Runtime) (string, error) {
+	return "1.8.2", nil
+}
+
+func (n *fakeNPM) Install(_ context.Context, _ Runtime, prefix, version string) error {
+	n.calls = append(n.calls, version)
+	n.prefixes = append(n.prefixes, prefix)
+	if n.failure != nil {
+		return n.failure
+	}
+	entry := entryPath(prefix)
+	if err := os.MkdirAll(filepath.Dir(entry), 0700); err != nil {
+		return err
+	}
+	return os.WriteFile(entry, []byte(version), 0600)
+}
+
+type fakeGate struct {
+	events []string
+}
+
+func (g *fakeGate) Drain(context.Context) (func(), error) {
+	g.events = append(g.events, "drain")
+	return func() { g.events = append(g.events, "resume") }, nil
+}
+
+func TestTwoUpgradesAndCollectAfterRelease(t *testing.T) {
+	root := t.TempDir()
+	npm, gate := &fakeNPM{}, &fakeGate{}
+	m := testManager(root, npm, gate)
+	publish(t, m, "1.8.0")
+	old := acquire(t, m)
+	publish(t, m, "1.8.1")
+	publish(t, m, "")
+	current := acquire(t, m)
+	if current.Version != "1.8.2" {
+		t.Fatalf("current version: %s", current.Version)
+	}
+	if got, err := os.ReadFile(old.Entry); err != nil || string(got) != "1.8.0" {
+		t.Fatalf("old launch: %q, %v", got, err)
+	}
+	want := []string{"drain", "resume", "drain", "resume", "drain", "resume"}
+	if !reflect.DeepEqual(gate.events, want) {
+		t.Fatalf("gate events: %v", gate.events)
+	}
+	for i, v := range npm.calls {
+		if npm.prefixes[i] != filepath.Join(root, "versions", v) {
+			t.Fatalf("install prefix: %s", npm.prefixes[i])
+		}
+	}
+	collector := testManager(root, &fakeNPM{}, &fakeGate{})
+	collect(t, collector)
+	expectVersion(t, root, "1.8.0", true)
+	expectVersion(t, root, "1.8.1", false)
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	collect(t, collector)
+	expectVersion(t, root, "1.8.0", false)
+	expectVersion(t, root, "1.8.2", true)
+}
+
+func TestUpgradeFailureAndRollback(t *testing.T) {
+	root := t.TempDir()
+	npm := &fakeNPM{}
+	m := testManager(root, npm, &fakeGate{})
+	publish(t, m, "1.8.0")
+	save := acquire(t, m)
+	publish(t, m, "1.8.1")
+	npm.failure = errors.New("npm failed")
+	if _, err := m.Upgrade(context.Background(), "1.9.0"); !errors.Is(err, npm.failure) {
+		t.Fatalf("install failure: %v", err)
+	}
+	if got := acquire(t, m); got.Version != "1.8.1" {
+		t.Fatalf("failed install switched to %s", got.Version)
+	}
+	expectVersion(t, root, "1.9.0", false)
+	publish(t, m, "1.8.0")
+	if got := acquire(t, m); got.Version != save.Version {
+		t.Fatalf("rollback switched to %s", got.Version)
+	}
+	if len(npm.calls) != 3 {
+		t.Fatalf("rollback installed again: %v", npm.calls)
+	}
+}
+
+func testManager(root string, npm NPM, gate Gate) *Manager {
+	return &Manager{Root: root, NPM: npm, Gate: gate, Node: NodeResolver{
+		SystemNode: filepath.Join(root, "node"), SystemNPM: filepath.Join(root, "npm-cli.js"),
+		Version: func(context.Context, string) (string, error) { return "v22.19.0", nil },
+	}}
+}
+
+func acquire(t *testing.T, m *Manager) *Launch {
+	t.Helper()
+	got, err := m.AcquireCurrent(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := got.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return got
+}
+
+func publish(t *testing.T, m *Manager, version string) {
+	t.Helper()
+	if _, err := m.Upgrade(context.Background(), version); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func collect(t *testing.T, m *Manager) {
+	t.Helper()
+	if err := m.Collect(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func expectVersion(t *testing.T, root, version string, present bool) {
+	t.Helper()
+	_, err := os.Stat(filepath.Join(root, "versions", version))
+	if (present && err != nil) || (!present && !errors.Is(err, os.ErrNotExist)) {
+		t.Fatalf("version %s, want present=%t: %v", version, present, err)
+	}
+}
