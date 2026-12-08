@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const [entry, agentDir, action, provider, modelID, level] = process.argv.slice(1);
@@ -24,11 +25,15 @@ if (action === "save") {
 } else if (action === "teams-inspect" && current.defaultModel) {
     process.stdout.write(JSON.stringify({ DefaultModel: true }));
 } else {
-    const { modelRuntime } = await pi.createAgentSessionServices({
-        cwd, agentDir, settingsManager,
+    const modelRuntime = await pi.ModelRuntime.create({
+        authPath: join(agentDir, "auth.json"), modelsPath: join(agentDir, "models.json"), refreshOnCreate: false,
+    });
+    await pi.createAgentSessionServices({
+        cwd, agentDir, settingsManager, modelRuntime,
         resourceLoaderOptions: { packageCommandOutput: "capture" },
     });
-    const models = await modelRuntime.getAvailable();
+    // Services already refreshed availability after registering extension providers.
+    const models = modelRuntime.getError() ? await modelRuntime.getAvailable() : modelRuntime.getAvailableSnapshot();
     const providers = modelRuntime.getProviders();
     const maxChoices = 20_000;
     if (models.length > maxChoices || providers.length > maxChoices) throw new Error("Pi registry exceeded setup limit");

@@ -107,8 +107,12 @@ function makeRuntime(pi: Pi, options: HostOptions, barrier: Barrier, submissions
         const manager = submissions.wrapManager(sessionManager, target);
         const projectTrusted = new pi.ProjectTrustStore(agentDir).get(cwd) ?? true;
         const settingsManager = fullscreen(pi.SettingsManager.create(cwd, agentDir, { projectTrusted }));
+        // Services refresh the registry after the extensions register their providers.
+        const modelRuntime = await pi.ModelRuntime.create({
+            authPath: join(agentDir, "auth.json"), modelsPath: join(agentDir, "models.json"), refreshOnCreate: false,
+        });
         const services = await pi.createAgentSessionServices({
-            cwd, agentDir, settingsManager,
+            cwd, agentDir, settingsManager, modelRuntime,
             resourceLoaderOptions: { extensionFactories, packageCommandOutput: "capture" },
         });
         const modelPatterns = settingsManager.getEnabledModels();

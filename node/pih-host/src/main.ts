@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
 import { homedir, hostname } from "node:os";
+import { startCompileCache } from "../../pih-control/src/compile-cache.mjs";
 import { processIdentity } from "../../pih-control/src/identity.ts";
 import { piEntryURL } from "../../pih-control/src/pi-entry.ts";
 import { createHost } from "./host.ts";
@@ -8,6 +9,7 @@ import { listen } from "./socket.ts";
 
 const WRITER_BUSY = 73;
 const NODE_UNAVAILABLE = 74;
+const CACHE_FLUSH_DELAY = 2_000;
 
 async function main() {
     const [socketPath, cwd, sessionRoot, ...args] = process.argv.slice(2);
@@ -24,6 +26,7 @@ async function main() {
     if (![socketPath, cwd, sessionRoot, agentDir, stateDir, ...(sessionFile ? [sessionFile] : [])].every((path) => resolve(path) === path)) {
         throw new Error("Host paths must be absolute and normalized");
     }
+    const flushCache = startCompileCache(piEntry);
     const entry = piEntryURL(piEntry).href;
     process.chdir(cwd);
     const identity = processIdentity(process.env.PIH_HOST_ID || hostname(), process.pid);
@@ -45,6 +48,8 @@ async function main() {
         });
         host.consumeCheckpoint();
         if (process.env.PIH_HOST_READY === "1") process.stdout.write("\nPIH_HOST_READY\n");
+        // Keep cache writes outside the attach startup window.
+        if (flushCache) setTimeout(flushCache, CACHE_FLUSH_DELAY).unref();
     } catch (error) {
         await Promise.all([server?.close(), host.close()]);
         throw error;

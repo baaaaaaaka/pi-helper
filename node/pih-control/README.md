@@ -34,3 +34,21 @@ Pi 缺少续跑成员时，原生队列留到下一次输入，宿主报告 `con
 取消用例沿用 cxp 基准，源路径与 commit 见 pih-host README。
 
 用 Node 22.19 或更高版本运行 `node --test node/pih-control/test/identity.test.ts`。
+
+## P4 编译缓存
+
+`startCompileCache` 在宿主和启动器加载 Pi 前启用 Node 22 编译缓存。
+Go 启动的模型目录、配置、探针、公式和 npm 进程通过预加载使用同一实现。
+Pi 进程使用同一 V8 内存回收参数，供 Node 复用同一个字节码分区。
+预加载在运行子命令之前恢复原有 `NODE_OPTIONS`。
+
+缓存位于 pih 缓存目录的 `node-compile` 子目录。Node 和 Pi 版本决定缓存分区。
+非 Pi 工具用独立分区。没有包版本的外部入口用入口路径隔离。
+缓存发布后清理到 64 MiB 和 8192 个字节码文件以内。并发写入期间可以暂时超过上限。
+缓存不可用时继续启动。Node 自带的 `NODE_DISABLE_COMPILE_CACHE` 和
+`NODE_COMPILE_CACHE` 设置优先。用户指定的外部缓存由用户管理。
+
+在有 Node 22 的离线容器中运行 `go test -race -count=1 ./node/pih-control/...`。
+用 `go test -run '^$' -bench BenchmarkPiImport -benchmem ./node/pih-control/...`
+对比未启用缓存和已预热缓存的 Pi 导入 CPU。
+基准需要设置 `PIH_PI_ENTRY`，指向已安装 Pi 包的 `dist/index.js`。

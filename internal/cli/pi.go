@@ -15,6 +15,7 @@ import (
 	"github.com/baaaaaaaka/pi-helper/internal/limitbuffer"
 	"github.com/baaaaaaaka/pi-helper/internal/provider"
 	"github.com/baaaaaaaka/pi-helper/internal/setup"
+	"github.com/baaaaaaaka/pi-helper/node/pih-control"
 	"github.com/gofrs/flock"
 	"github.com/spf13/cobra"
 )
@@ -88,6 +89,7 @@ func (r *cliRuntime) piJSON(ctx context.Context, dest any, args ...string) (err 
 	flags = append(flags, "--input-type=module", "--eval", piSetupScript, "--", r.entry, r.agentDir)
 	cmd := exec.CommandContext(ctx, r.node, append(flags, args...)...)
 	cmd.Env = append(cmd.Environ(), env...)
+	nodecache.SetUser(cmd, r.entry)
 	out, stderr := newPiOutput(), newPiOutput()
 	cmd.Stdout, cmd.Stderr = out, stderr
 	if err := cmd.Run(); err != nil {
@@ -133,6 +135,7 @@ func (r *cliRuntime) runPiScript(cmd *cobra.Command, script string, args []strin
 	defer func() { err = errors.Join(err, stop()) }()
 	child := exec.CommandContext(cmd.Context(), r.node, append(append(flags, script), args...)...)
 	child.Env = append(append(child.Environ(), env...), extraEnv...)
+	nodecache.SetUser(child, r.entry)
 	child.Stdin, child.Stdout, child.Stderr = cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr()
 	return child.Run()
 }
@@ -143,9 +146,10 @@ func (r *cliRuntime) piEgress(ctx context.Context) ([]string, []string, func() e
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	flags := []string{nodecache.PiGCFlag}
 	env := []string{"PI_CODING_AGENT_DIR=" + r.agentDir, "PIH_CONFIG=" + r.configPath}
 	if len(policies) == 0 && r.proxyURL == "" {
-		return nil, env, func() error { return nil }, nil
+		return flags, env, func() error { return nil }, nil
 	}
 	if err := r.checkProxyRequirements(ctx, p, policies); err != nil {
 		return nil, nil, nil, err
@@ -164,7 +168,7 @@ func (r *cliRuntime) piEgress(ctx context.Context) ([]string, []string, func() e
 	}
 	env = append(env, proxyEnv(address)...)
 	env = append(env, "PIH_PI_ENTRY="+r.entry, "PIH_CONNECT_PROXY="+address, "PIH_PROVIDER_POLICIES="+string(data))
-	return []string{"--import", path}, env, stop, nil
+	return append(flags, "--import", path), env, stop, nil
 }
 
 func (r *cliRuntime) checkProxyRequirements(ctx context.Context, manager *provider.Manager, policies []provider.Policy) error {

@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+
+	"github.com/baaaaaaaka/pi-helper/node/pih-control"
 )
 
 const (
@@ -60,6 +62,7 @@ func runCommand(ctx context.Context, env []string, executable string, args ...st
 	if len(env) != 0 {
 		cmd.Env = append(cmd.Environ(), env...)
 	}
+	nodecache.SetUser(cmd, "")
 	var stdout, stderr commandOutput
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {

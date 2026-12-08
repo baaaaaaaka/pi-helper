@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/baaaaaaaka/pi-helper/node/pih-control"
 	"github.com/gofrs/flock"
 )
 
@@ -152,6 +153,7 @@ func (n *NodeMath) run(ctx context.Context, root string, sources []string, idx [
 	defer cancel()
 	cmd := exec.CommandContext(rctx, n.Node, filepath.Join(root, "renderer.mjs"))
 	cmd.Dir = root
+	nodecache.SetUser(cmd, "")
 	cmd.Stdin = bytes.NewReader(in)
 	var out, stderr limitedBuffer
 	out.max, stderr.max = maxMathOutput, 4<<10
@@ -353,6 +355,7 @@ func (n *NodeMath) install(ctx context.Context, base string) (string, error) {
 	}
 	cmd := exec.CommandContext(ctx, npm, "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--include=optional")
 	cmd.Dir = stage
+	nodecache.SetUser(cmd, "")
 	var log limitedBuffer
 	log.max = 8 << 10
 	cmd.Stdout, cmd.Stderr = &log, &log

@@ -15,6 +15,7 @@ import (
 	"github.com/baaaaaaaka/pi-helper/internal/proxy/config"
 	"github.com/baaaaaaaka/pi-helper/internal/secrets"
 	"github.com/baaaaaaaka/pi-helper/internal/setup"
+	"github.com/baaaaaaaka/pi-helper/node/pih-control"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
@@ -167,8 +168,9 @@ func (r *cliRuntime) probe(ctx context.Context, target provider.ProbeModel) (err
 		return err
 	}
 	defer func() { err = errors.Join(err, stop()) }()
-	child := exec.CommandContext(ctx, r.node, path)
+	child := exec.CommandContext(ctx, r.node, nodecache.PiGCFlag, path)
 	child.Env = append(child.Environ(), "PIH_PI_ENTRY="+r.entry, "PIH_CONNECT_PROXY="+address)
+	nodecache.SetUser(child, r.entry)
 	child.Stdin = bytes.NewReader(data)
 	if err := child.Run(); err != nil {
 		return errors.Join(errors.New("Pi generation probe failed"), ctx.Err())

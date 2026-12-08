@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { startCompileCache } from "../../pih-control/src/compile-cache.mjs";
 import { processIdentity } from "../../pih-control/src/identity.ts";
 import { canonical } from "../../pih-control/src/session-path.ts";
 import { identify, LAUNCHER_PID_ENV } from "../../pih-bridge/src/identity.ts";
@@ -123,4 +124,5 @@ async function runSession(native: NativePi, parsed: Args, args: string[], cwd: s
 
 const entry = process.env.PIH_PI_ENTRY;
 if (!entry) throw new Error("Set PIH_PI_ENTRY to the Pi package dist/index.js");
+startCompileCache(entry);
 await launch(await loadPi(entry), process.argv.slice(2));

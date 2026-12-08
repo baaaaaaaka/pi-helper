@@ -1,17 +1,24 @@
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { flushCompileCache } from "node:module";
 
 const [entry, cwd, agentDir, limit] = process.argv.slice(1);
 const pi = await import(pathToFileURL(entry));
+flushCompileCache();
 const maxModels = 20_000;
 
 async function list() {
     const projectTrusted = new pi.ProjectTrustStore(agentDir).get(cwd) ?? true;
     const settingsManager = pi.SettingsManager.create(cwd, agentDir, { projectTrusted });
-    const { modelRuntime } = await pi.createAgentSessionServices({
-        cwd, agentDir, settingsManager,
+    const modelRuntime = await pi.ModelRuntime.create({
+        authPath: join(agentDir, "auth.json"), modelsPath: join(agentDir, "models.json"), refreshOnCreate: false,
+    });
+    await pi.createAgentSessionServices({
+        cwd, agentDir, settingsManager, modelRuntime,
         resourceLoaderOptions: { packageCommandOutput: "capture" },
     });
-    const models = await modelRuntime.getAvailable();
+    // Services already refreshed availability after registering extension providers.
+    const models = modelRuntime.getError() ? await modelRuntime.getAvailable() : modelRuntime.getAvailableSnapshot();
     if (models.length > maxModels) throw new Error("Pi model registry exceeded model limit");
     const provider = settingsManager.getDefaultProvider();
     const modelId = settingsManager.getDefaultModel();
