@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"errors"
-	"os"
 
 	"github.com/baaaaaaaka/pi-helper/internal/agent/session"
 	"github.com/baaaaaaaka/pi-helper/internal/core/engine/transcript"
@@ -11,30 +10,27 @@ import (
 
 const piAnchorBatches = 512 << 10
 
-func (e *Engine) mirrorReadBatch(ctx context.Context, f *mirrorFile, fh *os.File, info transcript.FileInfo) ([]transcript.Output, bool, error) {
-	if _, pi := transcript.ParsePiThreadID(f.src.ThreadID); pi {
-		out, err := f.tracker.ReadPi(ctx, f.src.Path, mirrorChunk)
-		return out, f.tracker.Offset() < info.Size, err
+func (e *Engine) readPiMirrorBatch(ctx context.Context, f *mirrorFile, info transcript.FileInfo) ([]transcript.Output, error) {
+	before, _ := f.tracker.PiReadOffset()
+	out, err := f.tracker.ReadPi(ctx, f.src.Path, mirrorPassMax)
+	if err != nil {
+		return nil, err
 	}
-	var outs []transcript.Output
-	var read int64
-	records := 0
-	for read < mirrorPassMax && records < mirrorRecordsMax {
-		lines, next, err := transcript.ReadLimited(fh, f.tracker.Offset(), mirrorChunk, mirrorRecordsMax-records)
-		if err != nil {
-			return nil, false, err
-		}
-		if len(lines) == 0 {
-			f.tracker.Advance(next)
-			break
-		}
-		records += len(lines)
-		outs = append(outs, f.tracker.Feed(lines)...)
-		f.tracker.Advance(next)
-		read += next - lines[0].Off
+	after, _ := f.tracker.PiReadOffset()
+	if before == after && info == f.info {
+		// A read of the same snapshot that completed no line consumed its
+		// byte budget or reached EOF. Keep a lower bound on the scan position.
+		f.piScanEnd = min(info.Size, max(after, f.piScanEnd)+mirrorPassMax)
+	} else {
+		f.piScanEnd = after
 	}
-	more := f.tracker.Offset() < info.Size && (read >= mirrorPassMax || records >= mirrorRecordsMax)
-	return outs, more, nil
+	if f.historyKind == importFork && f.historyEnd > 0 && after >= f.historyEnd {
+		out = append(out, f.tracker.FinishPiFork(f.historyEnd)...)
+	}
+	if after >= info.Size && info.MTime.Before(e.mirror.startedAt) {
+		out = append(out, f.tracker.Settle()...)
+	}
+	return out, nil
 }
 
 func findPiAnchor(ctx context.Context, path string, size int64, id string) (int64, int64, error) {

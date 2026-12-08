@@ -2,10 +2,7 @@ package engine
 
 import (
 	"context"
-	"os"
 	"path/filepath"
-	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -25,190 +22,12 @@ const (
 	firstWalkClassify = firstWalkBudget / 2
 )
 
-// startFirstWalk lists every rollout once at start (a stat each, cheap) and
-// queues them newest first for classification. Their sizes and times are
-// the ones at start: a fresh install baselines what existed then, and a
-// session continued while the queue drains is promoted from that size.
-func (e *Engine) startFirstWalk() {
-	m := e.mirror
-	found, err := transcript.Walk(e.cfg.SessionsDir)
-	if err != nil {
-		e.logf("mirror walk: %v", err)
-	}
-	slices.Reverse(found)
-	m.firstFound, m.firstPending = found, true
-	m.firstAt = make(map[string]transcript.FileInfo, len(found))
-	for _, f := range found {
-		m.firstAt[f.Path] = f.Info
-	}
-}
-
-// discoverFirst classifies the next batch of the start-up walk (reading a
-// rollout's first record is what costs). When it is done, the
-// older-directory cycle starts and a fresh store is marked as initialised.
-func (e *Engine) discoverFirst(ctx context.Context) {
-	m := e.mirror
-	if !m.firstPending {
+func (e *Engine) discover(ctx context.Context) {
+	if e.fixtureDiscovery != nil {
+		e.fixtureDiscovery.find(ctx)
 		return
 	}
-	n := min(firstWalkFiles, len(m.firstFound))
-	n = e.considerFor(ctx, m.firstFound[:n:n], firstWalkClassify)
-	m.firstFound = m.firstFound[n:]
-	if ctx.Err() != nil || len(m.firstFound) > 0 {
-		return
-	}
-	m.firstPending, m.firstFound, m.firstAt = false, nil, nil
-	m.lastCycle = e.now()
-	if m.first {
-		if err := e.update(func(tx *store.Tx) error { return tx.SetMeta(metaMirrorInit, "1") }); err != nil {
-			e.logf("mirror: %v", err)
-		}
-	}
-}
-
-// discoverOld walks the older day directories a few at a time: a session
-// started long ago may have been resumed. One cycle over every directory
-// starts at most every FullWalk. A tick stats about oldWalkFiles rollouts
-// and considers what it listed for at most firstWalkClassify; the rest
-// waits for the next tick, which lists nothing new until it is done. So a
-// large sessions tree, walked whole with no age cut, never costs one long
-// tick.
-func (e *Engine) discoverOld(ctx context.Context) {
-	m := e.mirror
-	if m.firstPending {
-		return // the start-up walk covers every directory
-	}
-	if len(m.oldFound) == 0 {
-		now := e.now()
-		if len(m.oldDirs) == 0 {
-			if now.Sub(m.lastCycle) < e.t.FullWalk {
-				return
-			}
-			m.lastCycle = now
-			dirs, err := transcript.DayDirs(e.cfg.SessionsDir)
-			if err != nil {
-				e.logf("mirror walk: %v", err)
-			}
-			recent := now.Add(-48 * time.Hour)
-			for _, d := range dirs {
-				if d.Day.Before(recent.Truncate(24*time.Hour).AddDate(0, 0, -1)) {
-					m.oldDirs = append(m.oldDirs, d.Path)
-				}
-			}
-		}
-		for len(m.oldDirs) > 0 && len(m.oldFound) < oldWalkFiles {
-			dir := m.oldDirs[0]
-			m.oldDirs = m.oldDirs[1:]
-			f, err := transcript.Walk(dir)
-			if err != nil {
-				e.logf("mirror walk: %v", err)
-			}
-			m.oldFound = append(m.oldFound, f...)
-		}
-	}
-	n := e.considerFor(ctx, m.oldFound, firstWalkClassify)
-	m.oldFound = m.oldFound[n:]
-	if len(m.oldFound) == 0 {
-		m.oldFound = nil
-	}
-}
-
-// discover walks the recent day directories for rollouts not seen yet.
-func (e *Engine) discover(ctx context.Context) { e.discoverRecent(ctx, e.now()) }
-
-// discoverRecent walks the recent day directories (the last 48 h, with a
-// day of margin either side for time zones). A directory whose mtime did
-// not change since its last walk is not listed again (B3): a new rollout
-// changes it. Only its pending rollouts are stat'ed then; appends to
-// tracked rollouts are mirrorPoll's.
-func (e *Engine) discoverRecent(ctx context.Context, now time.Time) {
-	m := e.mirror
-	if m.recent == nil {
-		m.recent = map[string]*recentDir{}
-	}
-	dirs := recentDayDirs(e.cfg.SessionsDir, now)
-	var found []transcript.Found
-	walked := map[string][]string{}
-	for _, dir := range dirs {
-		fi, err := os.Stat(dir)
-		if err != nil {
-			delete(m.recent, dir)
-			continue
-		}
-		if rd := m.recent[dir]; rd != nil && rd.settled && fi.ModTime().Equal(rd.mtime) {
-			for _, p := range rd.pending {
-				if info, err := e.statFile(p); err == nil {
-					found = append(found, transcript.Found{Path: p, Info: info})
-				}
-			}
-			continue
-		}
-		f, err := transcript.Walk(dir)
-		if err != nil {
-			e.logf("mirror walk: %v", err)
-			delete(m.recent, dir)
-		} else {
-			m.recent[dir] = &recentDir{mtime: fi.ModTime(), settled: now.Sub(fi.ModTime()) >= dirSettle}
-		}
-		paths := make([]string, len(f))
-		for i, x := range f {
-			paths[i] = x.Path
-		}
-		walked[dir] = paths
-		found = append(found, f...)
-	}
-	sort.SliceStable(found, func(i, j int) bool { return found[i].Info.MTime.Before(found[j].Info.MTime) })
-	e.consider(ctx, found)
-	// What stays pending after this pass.
-	keep := make(map[string]bool, len(dirs))
-	for _, dir := range dirs {
-		keep[dir] = true
-		rd := m.recent[dir]
-		if rd == nil {
-			continue
-		}
-		paths, ok := walked[dir]
-		if !ok {
-			paths = rd.pending
-		}
-		rd.pending = e.mirrorPending(paths)
-	}
-	for dir := range m.recent {
-		if !keep[dir] {
-			delete(m.recent, dir)
-		}
-	}
-}
-
-// mirrorPending keeps the rollouts discovery must stat again (see
-// recentDir.pending).
-func (e *Engine) mirrorPending(paths []string) []string {
-	var out []string
-	e.mirror.mu.Lock()
-	defer e.mirror.mu.Unlock()
-	for _, p := range paths {
-		if _, tracked := e.mirror.files[p]; tracked {
-			continue
-		}
-		if state, known := e.mirror.known[p]; known && state != store.SrcBaseline {
-			continue
-		}
-		out = append(out, p)
-	}
-	return out
-}
-
-// recentDayDirs are the sessions/YYYY/MM/DD directories the recent walk
-// visits: from the day before now-48h to two days after now (UTC dates; a
-// local date is within a day of them).
-func recentDayDirs(sessionsDir string, now time.Time) []string {
-	from := now.UTC().Add(-48*time.Hour).Truncate(24*time.Hour).AddDate(0, 0, -1)
-	to := now.UTC().Truncate(24*time.Hour).AddDate(0, 0, 2)
-	var out []string
-	for d := from; !d.After(to); d = d.AddDate(0, 0, 1) {
-		out = append(out, filepath.Join(sessionsDir, d.Format("2006"), d.Format("01"), d.Format("02")))
-	}
-	return out
+	e.discoverPi(ctx)
 }
 
 // consider handles the rollouts a walk found: new ones are classified
@@ -255,7 +74,7 @@ func (e *Engine) considerFor(ctx context.Context, found []transcript.Found, budg
 			e.promoteBaseline(ctx, f, atStart)
 			continue
 		}
-		if b, ok := e.newRollout(ctx, f, atStart); ok {
+		if b, ok := e.newSession(ctx, f, atStart); ok {
 			baseline = append(baseline, b)
 		}
 	}
@@ -284,10 +103,10 @@ func (e *Engine) recordBaseline(baseline []store.TranscriptSource) {
 	e.mirror.mu.Unlock()
 }
 
-// newRollout decides what to do with a rollout seen for the first time. It
+// newSession decides what to do with a rollout seen for the first time. It
 // returns a source row to record in bulk (baseline/ignored), or tracks the
 // file itself.
-func (e *Engine) newRollout(ctx context.Context, f transcript.Found, atStart bool) (store.TranscriptSource, bool) {
+func (e *Engine) newSession(ctx context.Context, f transcript.Found, atStart bool) (store.TranscriptSource, bool) {
 	meta, err := e.readMeta(f.Path)
 	if err != nil {
 		// Being written, or not a session: read again once it changes.
@@ -298,46 +117,24 @@ func (e *Engine) newRollout(ctx context.Context, f transcript.Found, atStart boo
 	}
 	e.mirror.mu.Lock()
 	delete(e.mirror.unreadable, f.Path)
+	if meta.Path != "" {
+		f.Path = meta.Path
+	}
 	e.mirror.mu.Unlock()
 	src := store.TranscriptSource{Path: f.Path, ThreadID: meta.ID, Size: f.Info.Size, MTime: ms(f.Info.MTime), Inode: f.Info.Inode}
 	e.mu.Lock()
 	conv, bound := e.byThread[meta.ID]
-	var closed, forked bool
-	if cs := e.convs[conv]; bound && cs != nil {
-		closed = (cs.state == store.ConvClosed && !cs.transcriptOpen) || cs.kind == store.KindControl // batch B: control Q&A
-		forked = cs.forkParent != 0
-	}
 	delegated := e.delegThreads[meta.ID]
 	e.mu.Unlock()
-	if delegated {
-		// A delegated task's thread: its result goes to the requester,
-		// it is not a local session (no chat of its own).
-		src.State = store.SrcIgnored
-		return src, true
-	}
-	if !bound && meta.Subagent() {
-		src.State = store.SrcIgnored
-		return src, true
-	}
-	if !bound && e.imp.forking.Load() > 0 {
-		// Perhaps the child of a fork not bound yet: look again on the
-		// next pass (fork.go).
-		return store.TranscriptSource{}, false
-	}
 	switch {
-	case bound && closed:
+	case delegated, !bound && meta.Subagent():
 		src.State = store.SrcIgnored
 		return src, true
 	case bound:
-		src.State, src.ConvID = store.SrcTracking, conv
-		if forked && !isForkChild(e.st.Meta, conv) {
-			// A fork made before this core (converted): its rollout may
-			// start with a copy of the parent's history, which is already
-			// in the parent chat. A fork of this core recorded where its
-			// rollout starts (fork.go), or it starts with its own records.
-			src.Offset = f.Info.Size
-		}
-		e.track(src, catchUpFrom(f.Info, atStart || meta.Time.Before(e.mirror.startedAt)))
+		catchUp := catchUpFrom(f.Info, atStart || meta.Time.Before(e.mirror.startedAt))
+		return e.trackBoundSession(src, conv, catchUp)
+	case e.imp.forking.Load() > 0:
+		// The fork may finish binding this session before the next pass.
 		return store.TranscriptSource{}, false
 	case e.mirror.first && f.Info.MTime.Before(e.mirror.startedAt):
 		src.State, src.Offset = store.SrcBaseline, f.Info.Size
@@ -347,6 +144,25 @@ func (e *Engine) newRollout(ctx context.Context, f transcript.Found, atStart boo
 		return src, true
 	}
 	e.mirrorSession(ctx, src, meta, 0, catchUpFrom(f.Info, atStart || meta.Time.Before(e.mirror.startedAt)))
+	return store.TranscriptSource{}, false
+}
+
+func (e *Engine) trackBoundSession(src store.TranscriptSource, conv, catchUp int64) (store.TranscriptSource, bool) {
+	e.mu.Lock()
+	cs := e.convs[conv]
+	closed := cs != nil && ((cs.state == store.ConvClosed && !cs.transcriptOpen) || cs.kind == store.KindControl)
+	forked := cs != nil && cs.forkParent != 0
+	e.mu.Unlock()
+	if closed {
+		src.State = store.SrcIgnored
+		return src, true
+	}
+	src.State, src.ConvID = store.SrcTracking, conv
+	if forked && !isForkChild(e.st.Meta, conv) {
+		// A converted fork may start with a copy already published in the parent chat.
+		src.Offset = src.Size
+	}
+	e.track(src, catchUp)
 	return store.TranscriptSource{}, false
 }
 
@@ -403,6 +219,9 @@ func (e *Engine) promoteBaseline(ctx context.Context, f transcript.Found, atStar
 		e.track(src, catchUpFrom(f.Info, atStart))
 		return
 	}
+	if src.ThreadID != meta.ID {
+		src.ThreadID, src.Offset, src.Line = meta.ID, 0, 0
+	}
 	e.mirrorSession(ctx, src, meta, src.Offset, catchUpFrom(f.Info, atStart))
 }
 
@@ -435,7 +254,7 @@ func (e *Engine) track(src store.TranscriptSource, catchUp int64) {
 // mirrorSession creates a work conversation for a local session and tracks
 // its rollout from offset.
 func (e *Engine) mirrorSession(ctx context.Context, src store.TranscriptSource, meta transcript.SessionMeta, offset, catchUp int64) {
-	first := transcript.FirstPrompt(src.Path, firstPromptMax)
+	first := e.firstSessionPrompt(src.Path)
 	machine := e.machineLabel() // reads the store: not inside the transaction
 	var id, bound int64
 	var label string

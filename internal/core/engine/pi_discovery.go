@@ -63,6 +63,14 @@ func (e *Engine) discoverPi(ctx context.Context) {
 	}
 }
 
+func (e *Engine) closePiDiscovery() {
+	if d := e.mirror.piDiscovery; d != nil {
+		if err := d.scan.Close(); err != nil {
+			e.logf("Pi session discovery close: %v", err)
+		}
+	}
+}
+
 func (d *piDiscovery) collect(e *Engine, path string) {
 	e.mirror.mu.Lock()
 	_, tracking := e.mirror.files[path]

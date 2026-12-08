@@ -1,65 +1,51 @@
-# M07a engine
+# Engine
 
-The engine runs the Teams receive, admission, command, turn, send,
-reconciliation, notification, maintenance and update loops.
+The engine runs the receive, admission, command, turn, send,
+reconciliation, notification, maintenance and update loops. The store owns
+admission, outbox state and recovery. The engine reconciles possibly accepted
+turns before further delivery and resolves unknown sends by read-back.
 
-Use `New(Config)` with a store, an M04 channel and an `Agent`.
-`QuestionAgent` adds interactive questions. The engine uses the M06
-command grammar and message catalog. Goal reserves its command and
-storage fields and replies with the catalog message for unavailable features.
+Use `New(Config)` with a store, a channel and an `Agent`. `QuestionAgent`
+adds interactive questions. The engine uses the M06 command grammar and
+message catalog. Goal reserves its command and storage fields.
+`Config.SessionsDir` points to the Pi session root.
 
-<<<<<<< HEAD
 ## Pi sessions
-=======
-- The store owns admission, outbox state and recovery.
-- A possibly accepted turn is reconciled before further delivery.
-- A send with an unknown result is resolved by read-back.
-- The receiver, mirror and sender wake when a transaction produces work.
-- The engine uses the cxp transcript record contract for mirror parity.
-  M07b supplies the Pi transcript and host adapters.
-- The mirror schedules tracked sources by deadline. Linux local file events
-  bring affected sources forward. Cold sources have a staggered safety check
-  after at most five minutes with production timing. Shared and unsupported
-  filesystems use the existing stat cadences.
-- Each poll checks at most 64 sources and reads one source, up to 256 KiB of
-  transcript data and 32 records. An incomplete record stays in memory.
-  Only complete records advance the read cursor. The durable checkpoint
-  still preserves the open turn and its delivery keys.
->>>>>>> mod/F4
 
-- A complete receive walks every page before admitting messages. A
-  multi-page receive sets the next eligible start for that chat from the
-  number of pages read. Activity scans keep their priority and honor
-  that start time.
-- Model commands that only return usage do not start Pi model discovery.
+- Discovery scans project directories in bounded batches. A session binding
+  uses the canonical file path and Pi header ID. The dashboard displays the
+  header ID. Use the numbered list when several sessions share an ID.
+- The live mirror uses `pih.input` to filter Teams inputs and answers from
+  Teams-initiated runs. A managed final requires a completed `pih.run`.
+  Native sessions use a tool-free assistant `stop` as the final.
+- Mirror and history import share stable delivery keys. Explicit replay and
+  new bindings use a separate namespace. Cursor and outbox records commit
+  together. Startup catch-up suppresses completion notifications.
 
-Run `go test -race -count=1 ./internal/core/engine/...`.
-Engine tests use local fixtures and a fake channel and agent.
-- `Config.SessionsDir` is the Pi sessions root. M08 discovers project
-  directories and reads complete JSONL entries incrementally.
-- A binding uses the canonical path and the Pi header ID. The dashboard
-  displays the header ID. If it is shared, use the numbered list to select
-  the session.
-- M07b decodes message content and provenance. The live mirror filters
-  Teams inputs and answers from Teams-initiated runs. A managed final
-  requires a completed `pih.run` boundary. Native sessions use the
-  tool-free assistant `stop` as their final.
-- The mirror and history import share stable entry delivery keys. An
-  explicit replay or a new binding uses a separate namespace. The cursor
-  and its outbox records commit together. Catch-up suppresses notifications.
-- The store owns admission, outbox state and recovery. A possibly accepted
-  turn is reconciled before further delivery. Unknown sends use read-back.
+## Scheduling
+
+- The mirror checks tracked sources when they are due. Local Linux file
+  events advance the matching deadline. Idle watched sources use a staggered
+  safety check with a five-minute production interval. Shared or unsupported
+  filesystems use the configured stat intervals.
+- One poll checks at most 64 sources and reads at most one batch of 256 KiB
+  of transcript data. The Pi reader caps a batch at 1,024 complete lines.
+  The reader used by rollout parity tests caps a batch at 32 records.
+  Readers retain incomplete lines in memory and advance the cursor only
+  across complete records.
+- A receive walks all pages before admitting messages. A multi-page receive
+  sets the chat's next eligible start from the page count. Activity scans
+  keep their priority and honor that start. Model usage replies require no
+  Pi model discovery.
 
 ## Tests
 
 ```sh
-go test -race -count=1 ./internal/core/engine/...
-go test -run '^$' -bench '^BenchmarkPi' -benchmem ./internal/core/engine/transcript
+go test -race -count=1 ./internal/core/engine/... ./internal/app/...
+go test -run '^$' -bench 'BenchmarkHotMirrorNotDue|BenchmarkPi' -benchmem ./internal/core/engine/...
 ./scripts/check.sh
 ```
 
-Engine tests use local fixtures and a fake channel and agent. See
-`e2e/scenarios/README.md` for the offline container commands.
-
-The companion packages `internal/core/voice` and `internal/core/skillcmd`
-have separate race tests.
+Engine tests use local fixtures, a fake channel and a fake agent.
+See [the scenario README](../../../e2e/scenarios/README.md) for offline
+container tests.

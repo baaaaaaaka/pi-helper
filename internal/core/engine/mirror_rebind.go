@@ -315,20 +315,7 @@ func (e *Engine) applyMirrorRebind(r rebindResult) {
 		r.err = errors.New("replacement moved the boundary of an active history import")
 	}
 	if r.err != nil {
-<<<<<<< HEAD
-		// A growing copy or a changed target gets a new attempt; unchanged
-		// unprovable files do not repeatedly scan the same bytes.
-		if !f.rebindTried || !sameMirrorIdentity(f.rebindAt, r.job.info) {
-			f.rebindDelay = e.t.MirrorStat
-		} else {
-			f.rebindDelay = min(f.rebindDelay*2, time.Minute)
-		}
-		f.rebindNext = e.now().Add(f.rebindDelay)
-		f.rebindTried, f.rebindAt, f.rebindRetry = true, r.job.info, r.retry
-		e.logf("mirror: %s awaiting history verification (chat %d): %v; restore the original session file or review before running helper publish-history full", filepath.Base(f.src.Path), f.src.ConvID, r.err)
-=======
 		e.backoffMirrorRebind(f, r)
->>>>>>> mod/F4
 		return
 	}
 	if !e.replacementStillCurrent(r) {
@@ -366,7 +353,7 @@ func (e *Engine) backoffMirrorRebind(f *mirrorFile, r rebindResult) {
 	}
 	f.rebindNext = e.now().Add(f.rebindDelay)
 	f.rebindTried, f.rebindAt, f.rebindRetry = true, r.job.info, r.retry
-	e.logf("mirror: %s awaiting history verification (chat %d): %v; restore the original rollout or review before running helper publish-history full", filepath.Base(f.src.Path), f.src.ConvID, r.err)
+	e.logf("mirror: %s awaiting history verification (chat %d): %v; restore the original session file or review before running helper publish-history full", filepath.Base(f.src.Path), f.src.ConvID, r.err)
 }
 
 func commitMirrorRebind(tx *store.Tx, r rebindResult, kind mirrorRebindKind) error {
@@ -399,14 +386,10 @@ func (e *Engine) finishMirrorRebind(f *mirrorFile, r rebindResult, kind mirrorRe
 	if !f.catchUpSet {
 		f.catchUpEnd, f.catchUpSet = r.info.Size, true
 	}
-<<<<<<< HEAD
 	if _, pi := transcript.ParsePiThreadID(f.src.ThreadID); pi {
-		f.proof.Anchor = nil // re-read the verified prefix if the stored entry proof no longer matches
+		f.proof.Anchor = nil // Re-read the verified prefix if the stored entry proof no longer matches.
 	}
-	f.tracker = e.mirrorTracker(f)
-=======
 	e.resetMirrorReader(f)
->>>>>>> mod/F4
 	f.rebindTried = false
 	e.mirror.mu.Lock()
 	e.setMirrorBlocked(f, false)
