@@ -19,3 +19,5 @@
   `cxp run -- codex exec -m gpt-6.2-sol -c model_reasoning_effort=xhigh -s workspace-write --skip-git-repo-check -C ../wt-<ID> -o /tmp/pih-research/work/<ID>.md "$(cat task)"`，后台运行。
 - [x] W1 第一批已派发：M02 M04 M06 M08 M12（2026-12-07）。worktree 在 ../wt-<ID>，日志在 /tmp/pih-research/work/<ID>.log，结果在 <ID>.out.md
 - [x] W1 第二批已派发：M01 M20 M21
+- 2026-12-07：第一次派发因沙箱只读失败；dispatch.sh 改为 cxp run --aaa + --add-dir 主仓库 .git，8 个模块全部重派
+- [x] M04 验收通过并合并（check.sh、race 测试通过）
