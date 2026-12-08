@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/baaaaaaaka/pi-helper/internal/agent/session"
 	"github.com/baaaaaaaka/pi-helper/internal/core/engine"
@@ -40,15 +41,19 @@ type Config struct {
 }
 
 type Adapter struct {
-	cfg    Config
-	mu     sync.Mutex
-	active map[int64]*attempt
-	title  *titleRequest
-	closed bool
-	models modelLookup
+	cfg       Config
+	mu        sync.Mutex
+	active    map[int64]*attempt
+	title     *titleRequest
+	closed    bool
+	models    modelLookup
+	inventory modelInventory
 }
 
 func New(cfg Config) *Adapter {
+	if cfg.Pi.Now == nil {
+		cfg.Pi.Now = time.Now
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Adapter{cfg: cfg, active: make(map[int64]*attempt),
 		models: modelLookup{lifetime: ctx, cancel: cancel}}

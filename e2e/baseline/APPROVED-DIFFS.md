@@ -745,21 +745,25 @@ K1	internal/e2e/scenarios/entry/testdata/AUTH-SCOPES.golden	13	"   stdout| Saved
 K1	internal/e2e/scenarios/entry/testdata/AUTH-SCOPES.golden	14	"   stdout| Not ready: unexpected Teams Graph scope(s): Mail.Read, Sites.FullControl.All; set CODEX_HELPER_TEAMS_ALLOW_UNSAFE_SCOPES=1 to override\n"	"   stdout| Not ready: unexpected Teams Graph scope(s): Mail.Read, Sites.FullControl.All; set PIH_TEAMS_ALLOW_UNSAFE_SCOPES=1 to override\n"
 K1	internal/e2e/scenarios/entry/testdata/AUTH-SCOPES.golden	17	"   stdout| Teams auth config: <root>/home/.config/codex-helper/teams-auth.sqlite\n"	"   stdout| Teams auth config: <root>/home/.config/pih/teams-auth.sqlite\n"
 K1	internal/e2e/scenarios/entry/testdata/AUTH-SCOPES.golden	24	"   stdout| Saved Teams auth config: <root>/home/.config/codex-helper/teams-auth.sqlite\n"	"   stdout| Saved Teams auth config: <root>/home/.config/pih/teams-auth.sqlite\n"
+C5	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT.golden	33	"   | Configured selector: <code>default</code><br>\n"	"   | Configured selector: <code>fake/probe</code><br>\n"
 C1	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT.golden	34	"   | Effective for new chats: <code>gpt-5-codex</code><br>\n"	"   | Effective for new chats: <code>fake/probe</code><br>\n"
 A2	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT.golden	35	"   | Provider: <code>Codex Official</code><br>\n"	"   | Provider: <code>Pi Official</code><br>\n"
-A2	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT.golden	36	"   | Source: Codex account default<br>\n"	"   | Source: Pi account default<br>\n"
+C5	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT.golden	36	"   | Source: Codex account default<br>\n"	"   | Source: global override<br>\n"
+C5	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT.golden	39	"   | Configured: <code>unset</code><br>\n"	"   | Configured: <code>medium</code><br>\n"
 R2	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT.golden	40	"   | Effective for new chats: <code>runtime fallback</code><br>\n"	"   | Effective for new chats: <code>medium</code><br>\n"
 C1	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT.golden	41	"   | Model: <code>gpt-5-codex</code><br>\n"	"   | Model: <code>fake/probe</code><br>\n"
-R2	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT.golden	42	"   | Source: Codex runtime fallback<br>\n"	"   | Source: model-advertised default<br>\n"
+C5	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT.golden	42	"   | Source: Codex runtime fallback<br>\n"	"   | Source: global override<br>\n"
 C1	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT.golden	55	"   | &nbsp;&nbsp;global default: GPT-5-Codex (<code>gpt-5-codex</code>)<br>\n"	"   | &nbsp;&nbsp;global default: Probe (<code>fake/probe</code>)<br>\n"
 C1	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT.golden	56	"   | &nbsp;&nbsp;Codex account default: GPT-5-Codex (<code>gpt-5-codex</code>)</p>\n"	"   | &nbsp;&nbsp;Pi account default: Probe (<code>fake/probe</code>)</p>\n"
 A2	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT.golden	57	"   | <p>Official Codex models</p>\n"	"   | <p>Official Pi models</p>\n"
 C1	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT.golden	58	"   | <ul><li>GPT-5-Codex (<code>gpt-5-codex</code>) [account default] effort=medium</li>\n"	"   | <ul><li>Probe (<code>fake/probe</code>) [account default] effort=medium</li>\n"
 C1	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT.golden	59	"   | <li>GPT-5-Mini (<code>gpt-5-mini</code>) effort=low</li>\n"	"   | <li>Quick (<code>fake/quick</code>) effort=low</li>\n"
 A2	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT.golden	69	"   | <p>Unknown model &#34;no-such-model&#34;. Send <code>default model list</code> to see the models of this Codex account.</p>\n"	"   | <p>Unknown model &#34;no-such-model&#34;. Send <code>default model list</code> to see the models of this Pi account.</p>\n"
+C5	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT.golden	79	"   | Previous configured effort: <code>unset</code><br>\n"	"   | Previous configured effort: <code>medium</code><br>\n"
 C2	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT.golden	83	"   | <p>default model set gpt-5-mini</p>\n"	"   | <p>default model set fake/quick</p>\n"
 C2	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT.golden	86	"   | <p>default model set gpt-5-mini</p>\n"	"   | <p>default model set fake/quick</p>\n"
 C5	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT.golden	89	"   | <p>Global default model: <code>official:gpt-5-mini</code><br>\n"	"   | <p>Global default model: <code>fake/quick</code><br>\n"
+C5	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT.golden	90	"   | Previous selector: <code>default</code><br>\n"	"   | Previous selector: <code>fake/probe</code><br>\n"
 C1	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT.golden	91	"   | Effective value for new chats: <code>gpt-5-mini</code><br>\n"	"   | Effective value for new chats: <code>fake/quick</code><br>\n"
 C1	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT.golden	102	"   | <p>Global default effort choices for <code>gpt-5-mini</code><br>\n"	"   | <p>Global default effort choices for <code>fake/quick</code><br>\n"
 R2	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT.golden	104	"   | <ul><li><code>low</code> (global override, model-advertised default)</li>\n"	"   | <ul><li><code>off</code></li>\n   | <li><code>minimal</code></li>\n   | <li><code>low</code> (global override, model-advertised default)</li>\n"
@@ -772,7 +776,7 @@ C5	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT.golden	226	"   | <p>Glob
 C1	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT.golden	249	"   | Effective for new chats: <code>gpt-5-codex</code><br>\n"	"   | Effective for new chats: <code>fake/probe</code><br>\n"
 A2	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT.golden	250	"   | Provider: <code>Codex Official</code><br>\n"	"   | Provider: <code>Pi Official</code><br>\n"
 A2	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT.golden	251	"   | Source: Codex account default<br>\n"	"   | Source: Pi account default<br>\n"
-R2	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT.golden	255	"   | Effective for new chats: <code>runtime fallback</code><br>\n"	"   | Effective for new chats: <code>medium</code><br>\n"
+R2	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT.golden	255	"   | Effective for new chats: <code>runtime fallback</code><br>\n"	"   | Effective for new chats: <code>off</code><br>\n"
 C1	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT.golden	256	"   | Model: <code>gpt-5-codex</code><br>\n"	"   | Model: <code>fake/probe</code><br>\n"
 R2	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT.golden	257	"   | Source: Codex runtime fallback<br>\n"	"   | Source: model-advertised default<br>\n"
 C1	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT.golden	284	"   | Model: gpt-5-mini<br>\n"	"   | Model: fake/quick<br>\n"
@@ -794,6 +798,29 @@ H3	internal/e2e/scenarios/turns/testdata/RETRY-STATUS.golden	61	"   | <p>Reconne
 A2	internal/e2e/scenarios/turns/testdata/RETRY-STATUS.golden	65	"   | <p>Connection dropped. Codex is reconnecting.</p>\n"	"   | <p>Connection dropped. Pi is reconnecting.</p>\n"
 H3	internal/e2e/scenarios/turns/testdata/RETRY-STATUS.golden	66	"   | <p>Reconnecting... 3/5<br>\n   | Reason: responseStreamDisconnected</p>\n"	"   | <p>Reconnecting... 3/3: stream disconnected before completion: http://127.0.0.1:<port:1>…</p>\n"
 H5	internal/e2e/scenarios/turns/testdata/RETRY-STATUS.golden	72	"   | <p><strong>🔧 Helper:</strong> model - gpt-5-codex, effort - medium, tier - standard</p>\n"	"   | <p><strong>🔧 Helper:</strong> model - fake/probe</p>\n"
+K1	internal/e2e/scenarios/sharedhome/testdata/STOP-RESTART.golden	141	"   stdout| Stopping the Teams helper on all machines (created <root>/home/.local/state/codex-helper/teams/DISABLED).\n"	"   stdout| Stopping the Teams helper on all machines (created <root>/home/.local/state/pih/teams/<hex:1>/DISABLED).\n"
+K1	internal/e2e/scenarios/sharedhome/testdata/STOP-RESTART.golden	148	"   stdout| Started the Teams helper again on all machines (it was: Stopped on all machines by `cxp teams stop` (host-a, <time:1>); removed <root>/home/.local/state/codex-helper/teams/DISABLED).\n"	"   stdout| Started the Teams helper again on all machines (it was: Stopped on all machines by `pih teams stop` (host-a, <time:1>); removed <root>/home/.local/state/pih/teams/<hex:1>/DISABLED).\n"
+K1	internal/e2e/scenarios/sharedhome/testdata/STOP-SHARED.golden	144	"   stdout| Stopping the Teams helper on all machines (created <root>/home/.local/state/codex-helper/teams/DISABLED).\n"	"   stdout| Stopping the Teams helper on all machines (created <root>/home/.local/state/pih/teams/<hex:1>/DISABLED).\n"
+K1	internal/e2e/scenarios/sharedhome/testdata/STOP-SHARED.golden	151	"   stdout| Started the Teams helper again on all machines (it was: Stopped on all machines by `cxp teams stop` (host-a, <time:1>); removed <root>/home/.local/state/codex-helper/teams/DISABLED).\n"	"   stdout| Started the Teams helper again on all machines (it was: Stopped on all machines by `pih teams stop` (host-a, <time:1>); removed <root>/home/.local/state/pih/teams/<hex:1>/DISABLED).\n"
+C5	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT-CONFIG.golden	21	"   | Configured selector: <code>official:gpt-5-mini</code><br>\n"	"   | Configured selector: <code>fake/quick</code><br>\n"
+C1	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT-CONFIG.golden	22	"   | Effective for new chats: <code>gpt-5-mini</code><br>\n"	"   | Effective for new chats: <code>fake/quick</code><br>\n"
+A2	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT-CONFIG.golden	23	"   | Provider: <code>Codex Official</code><br>\n"	"   | Provider: <code>Pi Official</code><br>\n"
+C1	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT-CONFIG.golden	29	"   | Model: <code>gpt-5-mini</code><br>\n"	"   | Model: <code>fake/quick</code><br>\n"
+C6	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT-CONFIG.golden	80	"   | Model: gpt-5-mini<br>\n"	"   | Model: Pi default<br>\n"
+C6	internal/e2e/scenarios/commands/testdata/CMD-DEFAULT-CONFIG.golden	81	"   | Reasoning effort: medium</p>\n"	"   | Reasoning effort: model default</p>\n"
+K3	internal/e2e/scenarios/cost/testdata/INBOX.golden	4	"== chat <chat:1> \"CXP Machine Inbox e2ehost\"\n"	"== chat <chat:1> \"PIH Machine Inbox e2ehost\"\n"
+K3	internal/e2e/scenarios/cost/testdata/INBOX.golden	7	"== chat <chat:2> \"CXP Machine Registry\"\n"	"== chat <chat:2> \"PIH Machine Registry\"\n"
+K3	internal/e2e/scenarios/cost/testdata/INBOX.golden	10	"   | <p>CXP_REGISTRY_CARD_V1 <b64:1></p>\n"	"   | <p>PIH_REGISTRY_CARD_V1 <b64:1></p>\n"
+K3	internal/e2e/scenarios/cost/testdata/INBOX.golden	11	"   record CXP_REGISTRY_CARD_V1:\n"	"   record PIH_REGISTRY_CARD_V1:\n"
+K3	internal/e2e/scenarios/cost/testdata/INBOX.golden	18	"   record|     \"cxp\",\n"	"   record|     \"pih\",\n"
+K3	internal/e2e/scenarios/cost/testdata/INBOX.golden	19	"   record|     \"codex\",\n"	"   record|     \"pi\",\n"
+K3	internal/e2e/scenarios/cost/testdata/INBOX.golden	24	"   record|   \"cxp_version\": \"v0.1.24\",\n"	""
+K3	internal/e2e/scenarios/cost/testdata/INBOX.golden	30	"   record|   \"inbox_ref\": \"cxp-inbox-<id:1>\",\n"	"   record|   \"inbox_ref\": \"pih-inbox-<id:1>\",\n"
+K3	internal/e2e/scenarios/cost/testdata/INBOX.golden	32	"   record|   \"kind\": \"cxp.machine-card.v1\",\n"	"   record|   \"kind\": \"pih.machine-card.v1\",\n"
+K3	internal/e2e/scenarios/cost/testdata/INBOX.golden	35	"   record|   \"machine_label\": \"e2ehost\",\n"	"   record|   \"machine_label\": \"e2ehost\",\n   record|   \"pih_version\": \"dev\",\n"
+K3	internal/e2e/scenarios/cost/testdata/INBOX.golden	41	"   record|     \"cxp-delegation-v1\"\n"	"   record|     \"pih-delegation-v1\"\n"
+K3	internal/e2e/scenarios/cost/testdata/INBOX.golden	44	"   record|   \"registry_key\": \"cxp-registry-<id:3>\",\n"	"   record|   \"registry_key\": \"pih-registry-<id:3>\",\n"
+K3	internal/e2e/scenarios/cost/testdata/INBOX.golden	48	"   record|     \"cxp\"\n"	"   record|     \"pih\"\n"
 ```
 
 H2 的逐行登记依据如下。
@@ -907,3 +934,13 @@ G5 逐行核对了 M25c 的 46 个场景。232 条登记从第一条 BREAKER 记
 - **C2、C5** “另外接受 pi 自己的模型写法”及“同样的命令，写入 pi 自己的默认设置”。用于默认模型命令和保存的选择器。
 - **R2** “每个模型实际支持哪些级别，由 pi 的 `thinkingLevelMap` 决定”。用于默认 effort 的有效值、来源和可选级别。
 - **H3、H5** “pi 自己会自动重试”及“重试期间显示同样格式的 `Pi is reconnecting`，频率限制不变”。用于原生重连序号与经过脱敏的 Pi 诊断。Pi 事件没有独立的 Codex 原因码。回答附行按 H5 的“模型写成 `provider/model`”。
+
+## J4 核对依据
+
+- **K1** “两者完全独立”。停用开关位于 pih 自己的 Teams 账号及 profile 状态目录。同一行引用的命令改名依据 **A4** “全部换成对应的 `pih ...` 命令”。
+
+- **K3** “只有 pih 的机器之间能互相委派；cxp 的机器和 pih 的机器互相看不见。” 收件箱、注册聊天、卡片、协议和标识使用 pih 命名空间。卡片公布同一测试二进制的 pih 版本和技能。
+
+- **C5** “同样的命令，写入 pi 自己的默认设置（`defaultModel`、`defaultThinkingLevel`）。” 夹具从 Pi 原生设置读取默认选择器。**C1** “模型名写成 `provider/model`。” **A2** “只换指代 agent 的词，其余一字不改。” **C6** “`Model: Pi default`、`Reasoning effort: model default`。” 原生默认选择使用就绪消息的默认字段。
+
+- **C5、R2** 全局默认命令场景从 Pi 原生设置读取预设的 `fake/probe` 和 `medium`。重置后，思考级别显示 Pi 模型报告的 `off`。

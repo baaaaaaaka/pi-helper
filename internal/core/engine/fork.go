@@ -447,12 +447,20 @@ func (e *Engine) forkSettled(tx *store.Tx, r store.Outbox) error {
 	return nil
 }
 
-// A fork import can resume from read-back after an accepted POST lost its
-// response. Give the resolver the same opportunity it has for final answers.
+// When final delivery was still pending at the crash, warn before read-back
+// as cxp did. Recovery of an already announced final requires no new warning.
 func (e *Engine) reportInterruptedSend(tx *store.Tx, row store.Outbox) error {
 	switch row.Kind {
 	case store.OutFinal:
-		return nil
+		const prefix = "turn:"
+		rest, ok := strings.CutPrefix(row.DeliveryKey, prefix)
+		turn, _, hasSuffix := strings.Cut(rest, ":")
+		if !ok || !hasSuffix {
+			return nil
+		}
+		if _, pending, err := tx.Notification(prefix + turn); err != nil || !pending {
+			return err
+		}
 	case store.OutMirror:
 		kind, _, err := tx.Meta(forkChildKey(row.ConvID))
 		if err != nil || kind == "1" {

@@ -171,12 +171,12 @@ func BenchmarkPiModelDiscovery(b *testing.B) {
 		}
 	})
 	b.Run("reused process", func(b *testing.B) {
-		if _, err := f.agent.Models(b.Context()); err != nil {
+		if _, err := f.agent.models.list(b.Context(), f.agent.cfg.Pi); err != nil {
 			b.Fatal(err)
 		}
 		b.ReportAllocs()
 		for b.Loop() {
-			if _, err := f.agent.Models(b.Context()); err != nil {
+			if _, err := f.agent.models.list(b.Context(), f.agent.cfg.Pi); err != nil {
 				b.Fatal(err)
 			}
 		}

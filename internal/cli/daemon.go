@@ -71,6 +71,10 @@ func (o *rootOptions) runTeams(cmd *cobra.Command, _ []string) error {
 	if cmd.Flags().Changed("interval") {
 		cfg.Teams.Interval = interval
 	}
+	cfg.Teams.Registry, err = cmd.Flags().GetBool("machine-registry")
+	if err != nil {
+		return err
+	}
 	cfg.TeamsStart = app.TeamsForeground
 	once, err := cmd.Flags().GetBool("once")
 	if err != nil {

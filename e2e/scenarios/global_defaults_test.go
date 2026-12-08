@@ -20,11 +20,11 @@ func TestGlobalDefaults(t *testing.T) {
 	old, _ := newWorkChat(s, control, "old")
 
 	expectCommand(s, control.ID, "default", "Global defaults (Control chat only)", "Does not change: this Control chat or existing Work chats.",
-		"Configured selector: `default`", "Source: Pi account default", "Configured: `unset`", "Effective for new chats: `medium`")
+		"Configured selector: `fake/probe`", "Source: global override", "Configured: `medium`", "Effective for new chats: `medium`")
 	expectCommand(s, control.ID, "default model list", "Global default model choices", "Verified models", "- Quick (`fake/quick`)")
 	expectCommand(s, control.ID, "default model set no-such-model", "Unknown model")
-	expectCommand(s, control.ID, "default effort set high", "Global default effort: `high`", "Previous configured effort: `unset`")
-	expectCommand(s, control.ID, "default model set fake/quick", "Global default model:", "fake/quick", "Previous selector: `default`",
+	expectCommand(s, control.ID, "default effort set high", "Global default effort: `high`", "Previous configured effort: `medium`")
+	expectCommand(s, control.ID, "default model set fake/quick", "Global default model:", "fake/quick", "Previous selector: `fake/probe`",
 		"Effective value for new chats: `fake/quick`",
 		"Global default effort `high` is not supported by the selected model and was reset to `low`.")
 	expectCommand(s, control.ID, "default effort list", "Global default effort choices for `fake/quick`", "- `low` (global override, model-advertised default)")

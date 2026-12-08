@@ -196,6 +196,14 @@ func (s *Store) Threads() ([]Thread, error) {
 	return collect(scanThread)(s.r.QueryContext(context.Background(), `SELECT `+threadCols+` FROM threads ORDER BY conv_id`))
 }
 
+// InheritedModelBindings lists bindings that can still use Pi's live defaults.
+func (t *Tx) InheritedModelBindings(modelSource, effortSource string, limit int) ([]Thread, error) {
+	return collect(scanThread)(t.rows(`SELECT `+threadCols+` FROM threads
+WHERE (model_source = ? AND model IS NULL)
+   OR ((model_source = ? OR effort_source = ?) AND effort IS NULL)
+ORDER BY conv_id LIMIT ?`, modelSource, modelSource, effortSource, limit))
+}
+
 // SetAutoPark changes only the policy, never the activity timestamp or state.
 // Repeating the same setting does not write a row.
 func (t *Tx) SetAutoPark(id int64, enabled bool) error {

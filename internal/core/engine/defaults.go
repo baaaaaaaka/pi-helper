@@ -10,13 +10,9 @@ import (
 // Global defaults (gap batch B, F-CTL-15): the model and reasoning effort
 // newly created chats start with, managed from the control chat with
 // v0.1.20's `default …` grammar (default_commands.go) and texts
-// (cli/teams_defaults.go). They live where the helper kept them before
-// the rebuild: the cxp config's `defaults.model` and
-// `defaults.reasoningEffort` (Config.Defaults), so the settings made
-// with an older release still apply. Without a config (engine tests)
-// they are kept in the store. A chat takes them when it is created
-// (`new`, `model fork`, the control chat's first question); existing
-// chats are unchanged.
+// (cli/teams_defaults.go). They live in Pi's native settings file.
+// Store the Teams settings for new bindings. Keeping the selected effort
+// on the binding gives it precedence over Pi's model-specific preferences.
 const (
 	metaDefaultModel  = "engine_default_model"  // "" unset, "default" the account default, else a model id
 	metaDefaultEffort = "engine_default_effort" // "" unset
@@ -34,10 +30,6 @@ type globalDefaults struct{ Model, Effort string }
 func (e *Engine) readGlobalDefaults(tx *store.Tx) (globalDefaults, error) {
 	var d globalDefaults
 	var err error
-	if f := e.cfg.Defaults; f != nil {
-		d.Model, d.Effort, err = f.ReadDefaults()
-		return d, err
-	}
 	if d.Model, _, err = tx.Meta(metaDefaultModel); err != nil {
 		return d, err
 	}
@@ -46,9 +38,6 @@ func (e *Engine) readGlobalDefaults(tx *store.Tx) (globalDefaults, error) {
 }
 
 func (e *Engine) writeGlobalDefaults(tx *store.Tx, d globalDefaults) error {
-	if f := e.cfg.Defaults; f != nil {
-		return f.WriteDefaults(d.Model, d.Effort)
-	}
 	if err := tx.SetMeta(metaDefaultModel, d.Model); err != nil {
 		return err
 	}
@@ -170,12 +159,8 @@ func (e *Engine) cmdDefaultControl(ctx context.Context, j cmdJob, arg string) {
 		e.reply(j, catalogText("defaults.cmd-default-control.codex-did-not-list-its-models", userError(err.Error())), nil)
 		return
 	}
-	var d globalDefaults
-	if err := e.update(func(tx *store.Tx) error {
-		var err error
-		d, err = e.readGlobalDefaults(tx)
-		return err
-	}); err != nil {
+	d, err := e.commandDefaults()
+	if err != nil {
 		e.reply(j, catalogText("defaults.cmd-default-control.could-not-read-the-global-defaults", userError(err.Error())), nil)
 		return
 	}
@@ -228,11 +213,11 @@ func (e *Engine) cmdDefaultControl(ctx context.Context, j cmdJob, arg string) {
 				value, firstNonEmpty(m.ID, d.Model), strings.Join(m.Efforts, ", ")), nil)
 			return
 		}
-		e.reply(j, catalogText("defaults.cmd-default-control.global-default-effort-previous-configured-effort", eff, firstNonEmpty(d.Effort, "unset"), textDefaultScope),
-			func(tx *store.Tx) error { return e.writeGlobalDefaults(tx, globalDefaults{d.Model, eff}) })
+		e.saveDefaults(j, d, globalDefaults{d.Model, eff},
+			catalogText("defaults.cmd-default-control.global-default-effort-previous-configured-effort", eff, firstNonEmpty(d.Effort, "unset"), textDefaultScope))
 	case "effort reset":
-		e.reply(j, catalogText("defaults.cmd-default-control.global-default-effort-reset-previous-configured", firstNonEmpty(d.Effort, "unset")),
-			func(tx *store.Tx) error { return e.writeGlobalDefaults(tx, globalDefaults{d.Model, ""}) })
+		e.saveDefaults(j, d, globalDefaults{d.Model, ""},
+			catalogText("defaults.cmd-default-control.global-default-effort-reset-previous-configured", firstNonEmpty(d.Effort, "unset")))
 	}
 }
 
@@ -332,5 +317,5 @@ func (e *Engine) defaultModelSet(j cmdJob, models []Model, d globalDefaults, val
 		}
 		text = strings.Join(lines, "\n")
 	}
-	e.reply(j, text, func(tx *store.Tx) error { return e.writeGlobalDefaults(tx, globalDefaults{stored, effort}) })
+	e.saveDefaults(j, d, globalDefaults{stored, effort}, text)
 }

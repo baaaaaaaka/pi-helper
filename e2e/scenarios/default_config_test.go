@@ -32,13 +32,14 @@ func TestGlobalDefaultsFromTheConfig(t *testing.T) {
 
 	s.StartSUT()
 	control := readyControlChat(s)
-	expectCommand(s, control.ID, "default status", "Global defaults", "fake/quick", "medium")
+	expectCommand(s, control.ID, "default status", "Global defaults", "Configured selector: `fake/quick`", "Configured: `medium`")
 	fresh, _ := newWorkChat(s, control, "fresh")
 	askWork(s, control.ID, fresh.ID, "fresh")
 	checkModelProfile(s, 1, "quick", "medium")
-	expectCommand(s, control.ID, "default effort set low", "Global default effort", "low")
+	expectCommand(s, control.ID, "default effort set low", "Global default effort: `low`", "Previous configured effort: `medium`")
 	settings = readSettings(t, path)
-	if settings["defaultModel"] != "quick" || settings["quietStartup"] != true {
+	if settings["defaultProvider"] != "fake" || settings["defaultModel"] != "quick" ||
+		settings["defaultThinkingLevel"] != "low" || settings["quietStartup"] != true {
 		t.Errorf("updating defaults changed unrelated Pi settings: %v", settings)
 	}
 }
