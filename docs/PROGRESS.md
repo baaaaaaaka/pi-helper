@@ -78,3 +78,4 @@
 - 00:21 P1（平台可移植性修复）拣选到改写后的 master（作者改为 baaaaaaaka），推送并重跑 CI
 - 00:45 CI 第 2 轮：Windows 原生检查**通过**；6 平台交叉编译通过；Linux 离线集成失败（egress 测试对 file: URL 的处理）；Ubuntu 一个代理栈测试偶发；macOS job 被取消；ASR 资产：linux-x64/arm64、macos-x64、windows-arm64、media 通过，windows-x64 因 MSVC STL 与 clang 版本不匹配失败，macos-arm64 被取消 → 派发 P2
 - 01:15 P2 合并并推送（file: URL 入口、代理栈测试改 synctest、macOS runner 容量不足改用 macos-15-intel / macos-26、ASR Windows x64 固定 LLVM 22.1.0）；重跑 CI 与 ASR 发布。注：本机是 WSL，可直接运行 Windows 测试二进制
+- 01:36 CI 第 3 轮：Windows、Ubuntu 原生检查通过；macOS 失败（安装测试的 /private/var 别名；engine 包 10 分钟超时）；ASR 资产只剩 windows-x64（LLVM 22 下 ggml 的指针类型诊断成为错误）→ 派发 P3
