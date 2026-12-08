@@ -1,5 +1,9 @@
 # pih 状态（每小时更新，最新在上）
 
+## 2026-12-09 02:17
+- CI 第 4 轮：Windows、Ubuntu 原生检查通过；macOS 运行中。Linux 离线集成里 29 个场景只因场景 CPU 预算失败（GitHub runner 上 5.0–8.95 s，预算 5 s；本机全部通过）。P4 在做 Node 编译缓存等启动开销优化，不放宽预算。
+- ASR 资产：除 windows-x64（构建中）外 6 个平台全部构建成功，publish 在全部平台通过后执行。
+
 ## 2026-12-09 01:36
 - CI 第 3 轮：Windows、Ubuntu 原生检查通过；6 平台交叉编译通过；macOS 失败（安装测试的 /private/var 路径别名；engine 包在 macOS Intel runner 上 10 分钟超时）。
 - ASR 资产：linux-x64/arm64、macos-x64/arm64、windows-arm64 构建成功；windows-x64 在 LLVM 22 下有一个 ggml 编译诊断变成错误。
