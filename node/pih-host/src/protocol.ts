@@ -26,12 +26,25 @@ export type Request = { id: string } & (
     | { type: "set_model"; target: SessionTarget; provider: string; model: string }
     | { type: "set_thinking"; target: SessionTarget; level: Thinking }
     | { type: "fork_point"; target: SessionTarget }
+    | { type: "idle_check" }
+    | { type: "save_and_stop"; token: string }
     | { type: "attach"; columns: number; rows: number }
     | { type: "detach" }
     | { type: "terminal_input"; data: string }
     | { type: "terminal_reply"; queryId: number; data: string }
     | { type: "resize"; columns: number; rows: number }
 );
+
+export interface IdleStatus {
+    idle: boolean;
+    token?: string;
+    lastUsed: number;
+    running: boolean;
+    pendingInput: boolean;
+    question: boolean;
+    shell: boolean;
+    attached: boolean;
+}
 
 export type HostEvent =
     | { type: "ready"; target: SessionTarget }
@@ -124,6 +137,8 @@ function deliver(q: Record<string, unknown>) {
 function valid(q: Record<string, unknown>) {
     switch (q.type) {
         case "hello": return typeof q.token === "string" && q.token.length > 0;
+        case "save_and_stop": return typeof q.token === "string" && q.token.length > 0;
+        case "idle_check": return true;
         case "deliver": return deliver(q);
         case "fork_point": return target(q.target);
         case "cancel": return target(q.target) && typeof q.selector === "string";

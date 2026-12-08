@@ -1,7 +1,6 @@
 package provider
 
 import (
-	"bytes"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -12,7 +11,10 @@ import (
 
 func TestVersionedUnsupportedThinkingLevels(t *testing.T) {
 	m := fixture(t).Models[0]
-	db, err := store.OpenWith(filepath.Join(t.TempDir(), "core.sqlite"), store.Options{Now: func() time.Time { return time.Unix(1, 0) }, Entropy: bytes.NewReader(make([]byte, 32)), PIDAlive: func(int) bool { return true }})
+	db, err := store.OpenWith(filepath.Join(t.TempDir(), "core.sqlite"), store.Options{
+		Now:      func() time.Time { return time.Unix(1, 0) },
+		PIDAlive: func(int) bool { return true },
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

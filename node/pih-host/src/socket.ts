@@ -14,6 +14,7 @@ const MAX_BUFFERED = 2 * 1024 * 1024;
 const PRIVATE = 0o077;
 
 type Host = Awaited<ReturnType<typeof createHost>>;
+type Stop = (flushed: Promise<void>) => void;
 
 function equalToken(expected: Buffer, offered: string) {
     const candidate = Buffer.from(offered);
@@ -26,11 +27,13 @@ class Peer {
     private readonly socket: Socket;
     private readonly host: Host;
     private readonly token: Buffer;
+    private readonly stop?: Stop;
 
-    constructor(socket: Socket, host: Host, token: Buffer) {
+    constructor(socket: Socket, host: Host, token: Buffer, stop?: Stop) {
         this.socket = socket;
         this.host = host;
         this.token = token;
+        this.stop = stop;
         const frames = new Frames((value) => this.onRequest(parseRequest(value)));
         socket.on("data", (data) => {
             try {
@@ -47,19 +50,31 @@ class Peer {
 
     readonly terminal: TerminalClient = (event) => this.send(event);
 
-    send(event: WireEvent) {
+    send(event: WireEvent, flushed?: () => void) {
         if (this.socket.destroyed) return false;
         if (this.socket.writableLength > MAX_BUFFERED) {
             this.socket.destroy(new Error("Host socket output exceeded buffer limit"));
             return false;
         }
         try {
-            this.socket.write(encodeFrame(event));
+            this.socket.write(encodeFrame(event), flushed);
             return true;
         } catch (error) {
             this.socket.destroy(error as Error);
             return false;
         }
+    }
+
+    private respond(q: Request, result: unknown) {
+        const response = { type: "response", id: q.id, result } as const;
+        if (q.type !== "save_and_stop" || (result as { status: string }).status !== "stopping" || !this.stop) {
+            this.send(response);
+            return;
+        }
+        const flushed = new Promise<void>((resolve) => {
+            if (!this.send(response, resolve)) resolve();
+        });
+        this.stop(flushed);
     }
 
     private onRequest(q: Request) {
@@ -73,13 +88,13 @@ class Peer {
         if (this.pending >= MAX_PENDING) throw new Error("Too many host socket requests");
         this.pending++;
         void this.host.command(q, this.terminal).then(
-            (result) => this.send({ type: "response", id: q.id, result }),
+            (result) => this.respond(q, result),
             (error) => this.send({ type: "response", id: q.id, error: String(error) }),
         ).finally(() => { this.pending--; });
     }
 }
 
-export async function listen(path: string, token: string, host: Host) {
+export async function listen(path: string, token: string, host: Host, stop?: Stop) {
     if (!token) throw new Error("Host capability token is required");
     const directory = await lstat(dirname(path));
     if (!directory.isDirectory() || directory.mode & PRIVATE || directory.uid !== process.getuid?.()) {
@@ -92,7 +107,7 @@ export async function listen(path: string, token: string, host: Host) {
             socket.destroy();
             return;
         }
-        peers.set(socket, new Peer(socket, host, secret));
+        peers.set(socket, new Peer(socket, host, secret, stop));
         socket.on("close", () => { peers.delete(socket); });
     });
     await new Promise<void>((resolve, reject) => {
@@ -110,7 +125,7 @@ export async function listen(path: string, token: string, host: Host) {
             }
         },
         close() {
-            for (const socket of peers.keys()) socket.end();
+            for (const socket of peers.keys()) socket.destroy();
             return new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
         },
     };
