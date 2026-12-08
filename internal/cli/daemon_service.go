@@ -3,10 +3,7 @@ package cli
 import (
 	"errors"
 	"os"
-	"path/filepath"
-	"time"
 
-	"github.com/baaaaaaaka/pi-helper/internal/core/store"
 	"github.com/baaaaaaaka/pi-helper/internal/service"
 	"github.com/spf13/cobra"
 )
@@ -64,40 +61,4 @@ func (o *rootOptions) installDaemon(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	return writeLine(cmd, "Teams service: %s", backend)
-}
-
-func teamsStop(cmd *cobra.Command, _ []string) error {
-	_, cfg, err := teamsStatusPaths()
-	if err != nil {
-		return err
-	}
-	if cfg == nil {
-		return errors.New("Teams is not configured")
-	}
-	host, _, err := daemonIdentity()
-	if err != nil {
-		return err
-	}
-	dir := filepath.Dir(cfg.Anchor)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	if _, err := store.WriteStop(dir, store.StopRecord{Source: store.StopByCLI, Host: host, At: time.Now()}); err != nil {
-		return err
-	}
-	return writeLine(cmd, "Teams is stopped.")
-}
-
-func teamsStart(cmd *cobra.Command, _ []string) error {
-	_, cfg, err := teamsStatusPaths()
-	if err != nil {
-		return err
-	}
-	if cfg == nil {
-		return errors.New("Teams is not configured")
-	}
-	if _, err := store.RemoveStop(filepath.Dir(cfg.Anchor)); err != nil {
-		return err
-	}
-	return writeLine(cmd, "Teams is enabled.")
 }

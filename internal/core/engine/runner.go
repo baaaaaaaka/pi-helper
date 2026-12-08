@@ -834,7 +834,7 @@ func (e *Engine) finish(ctx context.Context, cs *convState, tr store.Turn, out T
 		out.Final = final
 		if final != "" {
 			doc := answerDoc(final)
-			doc.Notes = modelNotes(e.turnInfo(cs.id))
+			doc.Notes = e.finalModelNotes(cs.id, out.Model)
 			// Batch B: a control-chat answer mentions the owner itself
 			// (v0.1.20 outboxAlreadyMentionedControlOwner); finalMention
 			// adds no second mention.

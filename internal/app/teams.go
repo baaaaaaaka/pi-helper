@@ -178,9 +178,14 @@ func (r teamsRuntime) owned(ctx context.Context, holder *lease.Holder, st *store
 	if err != nil {
 		return err
 	}
-	e, err := engine.New(r.engineConfig(st, ch, ag, tr, holder.Plan()))
+	config := r.engineConfig(st, ch, ag, tr, holder.Plan())
+	config.Notifier = teamsWorkflowNotifier{st: st, client: fenced, log: r.log}
+	e, err := engine.New(config)
 	if err != nil {
 		return err
+	}
+	if err := applyWorkflowRequest(st, mail); err != nil {
+		r.log.failure("Teams Workflow request")
 	}
 	r.observe(Owner, holder.Gen())
 	r.log.event("Teams lease: owner")
@@ -292,6 +297,10 @@ func (r teamsRuntime) publishTeamsStatus(ctx context.Context, st *store.Store, g
 func (r teamsRuntime) teamsStatus(st *store.Store, gen int64, now time.Time) (Status, error) {
 	status := Status{Mode: Owner, Domain: r.cfg.Domain, Host: r.self.Host, PID: r.self.PID, Generation: gen}
 	counts, err := st.OpenTurnCounts()
+	if err != nil {
+		return status, err
+	}
+	status.Workflow, err = readWorkflow(st)
 	if err != nil {
 		return status, err
 	}

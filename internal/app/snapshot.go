@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/baaaaaaaka/pi-helper/internal/core/exchange"
 )
 
 const (
@@ -35,6 +37,7 @@ type Status struct {
 	Queued                        int
 	ReadGateUntil, WriteGateUntil time.Time
 	LastRead, LastWrite           time.Time
+	Workflow                      exchange.WorkflowRequest
 }
 
 type Snapshot struct {

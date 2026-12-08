@@ -22,13 +22,24 @@ SSH 模式和 provider 出站验证使用 `PIH_EGRESS_DIR` 中的 M16 脚本。
 仓库内默认使用 `node/pih-control/src`。子进程继承 `PIH_CONFIG`，
 使 Pi 调用 `pih secret get` 时使用相同的状态域。
 
-当前分支的历史 TUI、skills、delegate、daemon、Teams mailbox 与 detached
-proxy 生命周期入口返回不可用。服务安装等待 daemon 入口。
-SSH profile 走已有 SSH 认证。OAuth 代理模式打印链接供代理浏览器打开。
+## F2 Teams CLI
+
+- `teams service park <session> <on|off|status>` 通过 SQLite mailbox 交给
+  owner。CLI 在收到结果后确认，owner 可以在另一个主机上运行。
+- `teams workflow enable|disable|status|test` 管理通知设置。启用引用私有
+  Webhook URL 文件。owner 必须能读取该文件，状态输出只显示文件校验结果。
+- `teams path mode|explicit|shell|status` 管理与当前配置相邻的 PATH 策略库。
+  策略在启动 Teams 会话宿主时解析，状态默认只显示条目数和指纹。
+- `teams stop` 与控制聊天的 `shutdown` 共享停用记录。`teams start`
+  清除记录。重复执行时保留第一条停用记录并报告现状。
+- 读取、搜索、下载、设备码登录和实时诊断使用与 daemon 相同的
+  `PIH_TEST_ONLY_SEAM`。常规请求继续使用已配置的代理。
 
 ```sh
-go test -race -count=1 ./internal/cli/... ./internal/setup/... ./cmd/pih/...
+go test -race -count=1 ./internal/cli/... ./internal/app/... ./internal/service/...
+go test -race -count=1 ./internal/core/{commands,engine,piagent}/... ./internal/agent/pitranscript/...
 ./scripts/check.sh
 ```
 
-真实终端脚本见 [setup](../setup/README.md)。
+真实终端脚本见 [setup](../setup/README.md)。离线 Teams 场景见
+[e2e/scenarios](../../e2e/scenarios/README.md)。

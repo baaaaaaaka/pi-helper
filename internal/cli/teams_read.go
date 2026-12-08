@@ -21,7 +21,7 @@ func (o *rootOptions) withTeamsReader(ctx context.Context, work func(*chteams.Re
 	if err != nil {
 		return err
 	}
-	return o.withRoutedHTTP(ctx, func(client *http.Client) (err error) {
+	return o.withTeamsHTTP(ctx, func(client *http.Client) (err error) {
 		// The read and fetch commands have their own end-to-end budgets.
 		client.Timeout = 0
 		auth := chteams.NewDelegatedAuth(cfg, client)

@@ -55,6 +55,7 @@ func outcome(run pitranscript.Run) engine.TurnOutcome {
 		out.Status = engine.StatusInProgress
 	}
 	out.Error = run.Final.Error
+	out.Model = run.Final.Model
 	out.Usage = engine.Usage{Input: run.Final.Input + run.Final.Cached, Cached: run.Final.Cached,
 		Output: run.Final.Output, Total: run.Final.Total}
 	return out
