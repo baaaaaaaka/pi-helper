@@ -46,3 +46,5 @@
 - [x] M26b（B-IO-1 业务库空闲 0 写；B-THR-1 1 万积压按比例换算 2h24m47s ≤ 门槛）、F3（接管 EBUSY、中断提示、控制模型场景 CPU、分页读频）、F2（H5、park/workflow/read/path、stop/start 原文、前缀裁定）合并。
 - CPU 预算未达标（空闲 0.55%/峰值 14%/mirror tick 42 ms/追加时 998 ms）→ 派发 F4。
 - [x] F1 合并（引擎会话来源改为 pi；master 上 engine race 测试通过 269.9 s）
+- [x] F4 合并：空闲峰值 14%→5–7%（达标），mirror tick 42→1.3 ms、追加时 998→4.6 ms（单独运行达标）；空闲平均 0.55%→0.33%（未达标，门槛 0.2%）→ 派发 F5
+- 注意：合并 F4 时出现冲突，owner 误把带冲突标记的状态提交进 master（12606a0）。已派发 F4merge 在新提交中解决（不改写历史）；F5 待 F4merge 完成后重新派发

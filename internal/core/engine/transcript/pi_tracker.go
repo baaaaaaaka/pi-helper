@@ -31,6 +31,16 @@ type piTracker struct {
 	floor, floorLine  int64
 }
 
+// PiReadOffset reports the last complete Pi line, including during replay
+// below the delivery cursor. A Pi reader starts at zero without a proof.
+func (t *Tracker) PiReadOffset() (int64, bool) {
+	if t.pi != nil {
+		return t.pi.read.Offset, true
+	}
+	_, pi := ParsePiThreadID(t.threadID)
+	return 0, pi
+}
+
 func (t *Tracker) ReadPi(ctx context.Context, path string, budget int64) ([]Output, error) {
 	id, ok := ParsePiThreadID(t.threadID)
 	if !ok {
