@@ -1,7 +1,6 @@
 package piagent
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -135,16 +134,53 @@ func TestRealPiInterruptAndCrash(t *testing.T) {
 
 func TestRealPiModels(t *testing.T) {
 	f := realFixture(t)
-	models, err := f.agent.Models(context.Background())
+	checkRealPiModel(t, f.agent, "low")
+	settings := filepath.Join(f.hosts.dir, "settings.json")
+	body := []byte(`{"defaultProvider":"fake","defaultModel":"probe","defaultThinkingLevel":"high"}`)
+	if err := os.WriteFile(settings, body, 0600); err != nil {
+		t.Fatal(err)
+	}
+	checkRealPiModel(t, f.agent, "high")
+}
+
+func checkRealPiModel(t *testing.T, a *Adapter, effort string) {
+	t.Helper()
+	models, err := a.Models(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, model := range models {
-		if model.ID == "fake/probe" && model.Default && model.Effort == "low" && len(model.Efforts) > 1 {
+		if model.ID == "fake/probe" && model.Default && model.Effort == effort && len(model.Efforts) > 1 {
 			return
 		}
 	}
-	t.Fatalf("fake/probe was missing its configured default and thinking levels: %+v", models)
+	t.Fatalf("fake/probe did not report default effort %s: %+v", effort, models)
+}
+
+func BenchmarkPiModelDiscovery(b *testing.B) {
+	f := realFixture(b)
+	b.Run("fresh process", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			a := New(f.agent.cfg)
+			_, err := a.Models(b.Context())
+			a.Close()
+			if err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("reused process", func(b *testing.B) {
+		if _, err := f.agent.Models(b.Context()); err != nil {
+			b.Fatal(err)
+		}
+		b.ReportAllocs()
+		for b.Loop() {
+			if _, err := f.agent.Models(b.Context()); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
 }
 
 func awaitThread(t *testing.T, threads <-chan string, result <-chan runResult) string {

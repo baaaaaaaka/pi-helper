@@ -23,6 +23,7 @@ function equalToken(expected: Buffer, offered: string) {
 
 class Peer {
     authenticated = false;
+    private readonly lifetime = new AbortController();
     private pending = 0;
     private readonly socket: Socket;
     private readonly host: Host;
@@ -44,6 +45,7 @@ class Peer {
         });
         socket.on("error", (error) => console.error(error.message));
         socket.on("close", () => {
+            this.lifetime.abort();
             if (host.terminal.isAttached(this.terminal)) host.terminal.detach("detach");
         });
     }
@@ -87,7 +89,7 @@ class Peer {
         if (!this.authenticated) throw new Error("Host authentication required");
         if (this.pending >= MAX_PENDING) throw new Error("Too many host socket requests");
         this.pending++;
-        void this.host.command(q, this.terminal).then(
+        void this.host.command(q, this.terminal, this.lifetime.signal).then(
             (result) => this.respond(q, result),
             (error) => this.send({ type: "response", id: q.id, error: String(error) }),
         ).finally(() => { this.pending--; });

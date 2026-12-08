@@ -203,9 +203,6 @@ func (c modelChat) effort() (string, string) {
 func (c modelChat) summary() []string {
 	eff, src := c.effort()
 	defaultLabel := officialLabel(c.models, selector(c.defs.Model))
-	if sel := selector(c.defs.Model); strings.Contains(sel, "/") {
-		defaultLabel = sel
-	}
 	return []string{
 		catalogText("modelcmds.summary.current-chat-model", c.kind),
 		catalogText("modelcmds.summary.session", c.label),

@@ -1,8 +1,10 @@
 package scenarios
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -18,10 +20,12 @@ func TestVoiceExternalCommand(t *testing.T) {
 	dir := t.TempDir()
 	mode := filepath.Join(dir, "mode")
 	script := filepath.Join(dir, "asr.sh")
+	gate := filepath.Join(dir, "release")
 	// The recognizer reads its mode for each clip so a failure can be removed without a restart.
 	body := `#!/bin/sh
 case "$(cat "$(dirname "$0")/mode")" in
-ok) printf 'transcribed: %s\n' "$(cat "$1")" ;;
+ok) read -r line < "$(dirname "$0")/release"
+    printf 'transcribed: %s\n' "$(cat "$1")" ;;
 empty) exit 0 ;;
 native) echo "asr: error while loading shared libraries: libggml.so: cannot open shared object file: No such file or directory" >&2; exit 127 ;;
 crash) echo "asr: recogniser crashed" >&2; exit 3 ;;
@@ -35,31 +39,42 @@ esac
 		Budget:     150 * time.Second,
 		UserEnv:    map[string]string{"PIH_TEAMS_ASR_COMMAND": script},
 	})
+	testOK(t, exec.CommandContext(t.Context(), "mkfifo", gate).Run())
 	modelCount(s, 2)
 	control := readyControlChat(s)
 	work, _ := newWorkChat(s, control, "voice")
-	checkVoiceAnswer(s, work.ID, 1, "voice.ogg", "please list the files ", s.Token("voiceok"))
+	checkVoiceAnswer(s, work.ID, 1, "voice.ogg", "please list the files ", s.Token("voiceok"), gate)
 	checkVoiceFailures(s, work.ID, mode, script)
 	testOK(t, os.WriteFile(mode, []byte("ok"), 0o600))
-	checkVoiceAnswer(s, work.ID, 2, "again.ogg", "and again ", s.Token("again"))
+	checkVoiceAnswer(s, work.ID, 2, "again.ogg", "and again ", s.Token("again"), gate)
 }
 
-func checkVoiceAnswer(s *scenario, chat string, seq int, name, text, token string) {
+func checkVoiceAnswer(s *scenario, chat string, seq int, name, text, token, gate string) {
 	s.T.Helper()
 	enqueue(s, fakemodel.Text(answerFor(token)))
 	msg, err := s.Graph.PostVoiceAsUser(chat, name, []byte(text+token))
 	testOK(s.T, err)
+	s.Require("the original audio message has an ACK while recognition is pending", commandLimit, func() (bool, string) {
+		edited := voiceMessage(s, chat, msg.ID)
+		return strings.Contains(edited, "Request accepted.") && len(s.Model.RequestTimes()) == seq-1, edited
+	})
+	ctx, cancel := context.WithTimeout(s.T.Context(), commandLimit)
+	defer cancel()
+	testOK(s.T, exec.CommandContext(ctx, "sh", "-c", `printf '\n' > "$1"`, "asr", gate).Run())
 	checkModelPrompt(s, seq, "transcribed: "+text+token)
 	checkModelPrompt(s, seq, "Automatic local ASR transcript from Microsoft Teams media.")
 	awaitMessage(s, chat, answerFor(token))
-	var edited string
+	edited := voiceMessage(s, chat, msg.ID)
+	s.Check("the original audio message keeps its transcript and receipt", inOrder(edited, "transcribed:", "Request accepted."), "transcript and ACK", edited)
+}
+
+func voiceMessage(s *scenario, chat, id string) string {
 	for _, m := range s.Graph.Messages(chat) {
-		if m.ID == msg.ID {
-			edited = m.PlainText()
-			break
+		if m.ID == id {
+			return m.PlainText()
 		}
 	}
-	s.Check("the original audio message keeps its transcript and receipt", inOrder(edited, "transcribed:", "Request accepted."), "transcript and ACK", edited)
+	return ""
 }
 
 func checkVoiceFailures(s *scenario, chat, mode, script string) {

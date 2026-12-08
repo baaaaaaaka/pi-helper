@@ -37,6 +37,7 @@ func (a *Adapter) Lookup(ctx context.Context, _ int64, threadID, turnKey string)
 		return engine.TurnOutcome{}, found, err
 	}
 	out := outcome(run)
+	out.JoinedNativeRun = run.RunID != "" && run.RunID != turnKey
 	return out, true, nil
 }
 
