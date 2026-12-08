@@ -45,3 +45,4 @@
 - owner 裁定：①cxp golden 里的调用诊断段属于 harness 内部记录，差分排除，改为直接断言 fake 模型请求；②`pi` 前缀对 `cx` 已知短名照 `cx`，未知词照 `codex` 交给 agent；③依赖 cxp 旧版状态迁移的 ENTRY-MIGRATE* 等场景撤销（pih 不做 legacy 迁移）。
 - [x] M26b（B-IO-1 业务库空闲 0 写；B-THR-1 1 万积压按比例换算 2h24m47s ≤ 门槛）、F3（接管 EBUSY、中断提示、控制模型场景 CPU、分页读频）、F2（H5、park/workflow/read/path、stop/start 原文、前缀裁定）合并。
 - CPU 预算未达标（空闲 0.55%/峰值 14%/mirror tick 42 ms/追加时 998 ms）→ 派发 F4。
+- [x] F1 合并（引擎会话来源改为 pi；master 上 engine race 测试通过 269.9 s）
