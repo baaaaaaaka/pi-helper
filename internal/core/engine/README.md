@@ -55,6 +55,6 @@ go test -run '^$' -bench 'BenchmarkHotMirrorNotDue|BenchmarkPi|BenchmarkQuietBin
 ./scripts/check.sh
 ```
 Engine tests use local fixtures, a fake channel and a fake agent.
-Waits for asynchronous results use the Go test deadline.
-See [the scenario README](../../../e2e/scenarios/README.md) for offline
-container tests.
+The expired-steer and failed-shutdown tests use virtual time and require
+delivery before the maintenance fallback. Other waits use the Go test deadline.
+See [the scenario README](../../../e2e/scenarios/README.md) for offline tests.
