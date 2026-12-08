@@ -87,3 +87,4 @@
 - 03:59 **CI 全绿**（run 48142651425）：macOS/Windows/Ubuntu 原生检查、6 平台交叉编译、Linux 离线集成（E2E、终端矩阵、安装旅程、性能）全部通过
 - 04:01 ASR windows-x64 在 LLVM 22 下编译卡死 2 小时（[842/874]），已取消 → P6：改用 runner 自带 Clang 20 + 兼容的旧 MSVC 工具集，并给构建 job 加超时
 - 04:11 P6 合并（Windows x64：Clang 20.1.8 + MSVC 14.44；构建 job 超时 Linux 15 / macOS、Windows 30 分钟）；重新触发 ASR 发布
+- 04:32 ASR 资产 7 个平台全部构建成功（Windows x64 用 Clang 20 + MSVC 14.44）；verify 因 pins 仍是 cxp 的旧值而失败（按工作流设计，先把本次 run 的 pins 写回 internal/asr/pins.go）。已更新 pins 并重新触发 publish
