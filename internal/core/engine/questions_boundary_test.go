@@ -472,7 +472,7 @@ func TestQuestionRenderingDoesNotBlockNativeEventsOrOtherChats(t *testing.T) {
 	go func() { emitted <- a.emit(g) }()
 	select {
 	case <-entered:
-	case <-time.After(5 * time.Second):
+	case <-testDeadline(t):
 		t.Fatal("question renderer did not start")
 	}
 	select {
@@ -480,7 +480,7 @@ func TestQuestionRenderingDoesNotBlockNativeEventsOrOtherChats(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(time.Second):
+	case <-testDeadline(t):
 		t.Fatal("native event reader waited for question rendering")
 	}
 	if err := r.e.questionEvent(QuestionEvent{ThreadID: g.ThreadID, TurnID: g.TurnID, Finished: true, Interrupted: true}); err != nil {
@@ -521,7 +521,7 @@ func TestQuestionUnknownDeliveryBeforePublicationNeverReplays(t *testing.T) {
 	}
 	select {
 	case <-entered:
-	case <-time.After(5 * time.Second):
+	case <-testDeadline(t):
 		t.Fatal("question renderer did not start")
 	}
 	r.ch.PostUser(work, "helper answer Q1 A")

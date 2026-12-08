@@ -182,7 +182,7 @@ func TestEveryWriteIsPacedIncludingChatCreation(t *testing.T) {
 	want := (active + creating) * rows
 	// Race-instrumented CI runs many shards at once on a shared runner.
 	// The wait only bounds completion; pacing is checked independently below.
-	r.waitFor("catch-up delivered", 90*time.Second, func() bool {
+	r.wait("catch-up delivered", func() bool {
 		n, c := w.count("catch-up backlog")
 		return n == want && c >= creating
 	})
@@ -223,7 +223,7 @@ func TestRepliesBeforeCatchUpChatCreation(t *testing.T) {
 	}, 0, creating, 1)
 	ctl := r.control()
 	r.ch.PostUser(ctl, "new "+dir)
-	r.waitFor("work chat", 20*time.Second, func() bool { return w.createdBefore("livework") >= 0 })
+	r.wait("work chat", func() bool { return w.createdBefore("livework") >= 0 })
 	// Count from delivery to the helper: it cannot prioritize a command
 	// still waiting on the fake server. Allow the configured worker count
 	// for concurrent writes and command processing. This is a responsiveness
@@ -244,7 +244,7 @@ func TestRepliesBeforeCatchUpChatCreation(t *testing.T) {
 		}
 	}
 	r.ch.PostUser(work, "live turn")
-	r.waitFor("answer", 20*time.Second, func() bool { return len(r.own(work, "ANSWER to live turn")) == 1 })
+	r.wait("answer", func() bool { return len(r.own(work, "ANSWER to live turn")) == 1 })
 	if n, _ := w.count("catch-up backlog"); n > creating/2 {
 		t.Fatalf("%d of %d catch-up messages went before the live answer", n, creating)
 	}
@@ -303,7 +303,7 @@ func TestNewChatsAnnouncedInCommandOrder(t *testing.T) {
 	for i := 0; i < n; i++ {
 		r.ch.PostUser(ctl, "new "+t.TempDir())
 	}
-	r.waitFor("work chats", 30*time.Second, func() bool { return len(r.own(ctl, "Work chat created")) == n })
+	r.wait("work chats", func() bool { return len(r.own(ctl, "Work chat created")) == n })
 	for i, m := range r.own(ctl, "Work chat created") {
 		if want := fmt.Sprintf("Work chat created: s%03d", i+1); !strings.Contains(m.Text, want) {
 			t.Fatalf("notice %d is %q, want %q", i+1, m.Text, want)

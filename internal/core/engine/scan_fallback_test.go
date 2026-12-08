@@ -82,7 +82,7 @@ func TestScanFailuresFallBackToDirectReads(t *testing.T) {
 	posted := time.Now()
 	r.ch.PostUser(work, "prompt during the scan outage")
 	// The fallback interval is 600 ms (12 scan intervals).
-	r.waitFor("prompt answered while the scan fails", 5*time.Second, func() bool {
+	r.wait("prompt answered while the scan fails", func() bool {
 		return len(r.own(work, "ANSWER to prompt during the scan outage")) == 1
 	})
 	if d := time.Since(posted); d > 3*time.Second {

@@ -69,7 +69,7 @@ func TestRegistryCardPublishedOnceTheInboxExists(t *testing.T) {
 	var inbox string
 	r.wait("inbox chat", func() bool { inbox = r.chatOf("inbox"); return inbox != "" })
 	created := time.Now()
-	r.waitFor("card", 5*time.Second, func() bool { return len(reg.all()) >= 1 })
+	r.wait("card", func() bool { return len(reg.all()) >= 1 })
 	if lag := time.Since(created); lag > 2*time.Second {
 		t.Fatalf("card published %v after the inbox chat was created", lag)
 	}

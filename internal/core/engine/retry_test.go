@@ -34,7 +34,7 @@ func TestOwnershipLossStopsEngine(t *testing.T) {
 	var runErr error
 	select {
 	case runErr = <-r.done:
-	case <-time.After(5 * time.Second):
+	case <-testDeadline(t):
 		t.Fatal("engine kept running after losing ownership")
 	}
 	if !errors.Is(runErr, store.ErrFenced) && !errors.Is(runErr, store.ErrNotAcquired) {
@@ -61,7 +61,7 @@ func TestKillSwitchStopsRunningEngine(t *testing.T) {
 	var runErr error
 	select {
 	case runErr = <-r.done:
-	case <-time.After(5 * time.Second):
+	case <-testDeadline(t):
 		t.Fatal("engine kept running after the kill-switch file appeared")
 	}
 	if !errors.Is(runErr, store.ErrDisabled) {

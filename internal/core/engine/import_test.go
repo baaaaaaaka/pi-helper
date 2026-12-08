@@ -48,7 +48,7 @@ func TestImportStoppedMidwayFinishesOnceAfterRestart(t *testing.T) {
 	r.ch.PostUser(ctl, "continue "+thread)
 	info, _ := os.Stat(path)
 	stoppedMidway := false
-	r.waitFor("import under way", 20*time.Second, func() bool {
+	r.wait("import under way", func() bool {
 		srcs, err := r.st.Sources()
 		if err != nil {
 			return false
@@ -68,7 +68,7 @@ func TestImportStoppedMidwayFinishesOnceAfterRestart(t *testing.T) {
 	r.start()
 	r.wait("restarted", func() bool { return r.chatOf("s001") != "" })
 	work := r.chatOf("s001")
-	r.waitFor("import complete", 20*time.Second, func() bool { return len(r.own(work, "Import complete")) > 0 })
+	r.wait("import complete", func() bool { return len(r.own(work, "Import complete")) > 0 })
 	r.wait("published", func() bool { return len(r.own(ctl, "Published local Pi session as s001")) > 0 })
 	time.Sleep(time.Second)
 	// The import title names the session by its first prompt, so "early

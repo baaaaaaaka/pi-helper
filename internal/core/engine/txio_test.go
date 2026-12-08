@@ -5,7 +5,6 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/baaaaaaaka/pi-helper/internal/channel"
 	"github.com/baaaaaaaka/pi-helper/internal/channel/channeltest"
@@ -19,7 +18,7 @@ import (
 
 // writerFree tries a real store write. The timeout bounds a regression that
 // deadlocks on the caller's transaction; it is not a latency assertion.
-func writerFree(st *store.Store) error {
+func writerFree(st *store.Store, deadline <-chan struct{}) error {
 	done := make(chan error, 1)
 	go func() {
 		done <- st.Update(func(*store.Tx) error { return nil })
@@ -27,7 +26,7 @@ func writerFree(st *store.Store) error {
 	select {
 	case err := <-done:
 		return err
-	case <-time.After(5 * time.Second):
+	case <-deadline:
 		return errors.New("store write blocked while probing an external call")
 	}
 }
@@ -36,6 +35,7 @@ func writerFree(st *store.Store) error {
 // applies a pending Workflow change there).
 type probeNotifier struct {
 	st        *store.Store
+	deadline  <-chan struct{}
 	available int
 	cards     int
 	err       error
@@ -43,7 +43,7 @@ type probeNotifier struct {
 
 func (n *probeNotifier) Available() bool {
 	n.available++
-	n.err = errors.Join(n.err, writerFree(n.st))
+	n.err = errors.Join(n.err, writerFree(n.st, n.deadline))
 	return true
 }
 
@@ -64,7 +64,7 @@ func TestNotifierAvailabilityIsCheckedOutsideTheWriteTransaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Release()
-	n := &probeNotifier{st: st}
+	n := &probeNotifier{st: st, deadline: testDeadline(t)}
 	e, err := New(Config{Store: st, Channel: channeltest.New(), Agent: newAgent(), Notifier: n})
 	if err != nil {
 		t.Fatal(err)

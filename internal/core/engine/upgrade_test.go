@@ -84,7 +84,7 @@ func (r *rig) exited() error {
 		r.st.Close()
 		r.cancel = nil
 		return err
-	case <-time.After(10 * time.Second):
+	case <-testDeadline(r.t):
 		r.t.Fatal("the engine did not exit")
 		return nil
 	}
