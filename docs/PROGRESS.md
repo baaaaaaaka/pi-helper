@@ -72,3 +72,4 @@
 - 用户批准（22:5x）：①推送前把 本机全局 git 身份 的提交作者改写为 noreply 身份；②仓库可以公开；③可以在 pi-helper 仓库发布 ASR 资产。计划：等 F8 结束并合并后，对所有分支统一改写（没有执行者在跑时进行），再推送、公开、跑 CI、发布 ASR 资产
 - [x] 23:40 作者改写完成（master 上 jawei 提交改为 Devin noreply；树与改写前逐字节一致，标签 pre-author-rewrite 保留在本地）；推送到 github.com/baaaaaaaka/pi-helper（main）并设为公开。CI 已触发。所有 worktree 已移除（对应分支均已合并）
 - CI 第 1 轮：6 平台交叉编译通过；macOS 检查失败于 BSD paste 参数（已修，未推送，等其余 job 结果一起修）
+- 23:59 推送 paste 修复；触发 llama-asr-assets（publish=true，run 48100240204）。发布后需把 run summary 里的 pins 写回 internal/asr/pins.go。P1（平台修复）在跑
