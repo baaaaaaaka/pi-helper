@@ -2,3 +2,4 @@
 # changing the frozen message formats (PLAN §4.1-5), so only new code is held to the limits.
 # Each line is a path prefix. New files in these directories still follow AGENTS.md.
 internal/channel/teams/
+internal/core/delegate/
