@@ -1,0 +1,9 @@
+{"type":"session","version":3,"id":"fixture","timestamp":"2026-12-07T12:00:00.000Z","cwd":"/project"}
+{"type":"message","id":"u","parentId":null,"message":{"role":"user","content":"first"}}
+{"type":"custom","id":"m","parentId":"u","customType":"pih.input","data":{"inputId":"turn-one","entryId":"u","source":"teams"}}
+{"type":"message","id":"a","parentId":"m","message":{"role":"assistant","stopReason":"toolUse","content":[{"type":"text","text":"Working"},{"type":"toolCall","name":"read","id":"call"}]}}
+{"type":"compaction","id":"c","parentId":"a","summary":"Internal context","firstKeptEntryId":"a"}
+{"type":"message","id":"f","parentId":"c","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"First answer"}]}}
+{"type":"custom","id":"r","parentId":"f","customType":"pih.run","data":{"runId":"turn-one","entryId":"f","outcome":"completed"}}
+{"type":"message","id":"sibling","parentId":"m","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"Sibling answer"}]}}
+{"type":"message","id":"next","parentId":"r","message":{"role":"user","content":[{"type":"text","text":"Unfinished"}]}}

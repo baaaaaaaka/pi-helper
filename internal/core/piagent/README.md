@@ -1,0 +1,30 @@
+# Pi engine adapter
+
+`Adapter` implements the local copies of the cxp `Agent` and
+`QuestionAgent` contracts. `ThreadID` encodes the canonical path and Pi
+header ID together. The owner can replace the contract types when M07a merges.
+
+- `HostControl` supplies lifetime leases and owns startup, fencing, child
+  hosts, shutdown and idle reaping. `ForkSnapshot.Write` publishes the chosen
+  ancestor chain to a new path while the controller holds its write lease.
+- The socket client authenticates with `hello`. One `deliver` submits a turn
+  key. The host selects idle prompt or boundary injection. `Queue` explicitly
+  requests follow-up after settle.
+- A queued response confirms admission. `pih.input` confirms delivery.
+  `pih.run` supplies the terminal status and points to the final assistant
+  entry. A connection loss after possible admission returns
+  `ErrUnknownOutcome`. The adapter never resends. A live handled event can
+  complete an input without a run.
+- `Interrupt` targets a known native run or an exact queued input. For
+  a mid-run connection, it tries delivered ancestor keys. The host still
+  checks the exact current run ID. A run with no recoverable key cannot be
+  targeted through this protocol.
+- `Models` reads availability, names and thinking levels from the selected
+  Pi installation. The host does not yet expose Teams questions. An optional
+  `QuestionAgent` supplies delivery and answering when wired by the owner.
+
+Run unit tests with `go test -race -count=1 ./internal/core/piagent/...`.
+In an offline disposable container with Node 22 on PATH, set
+`PIH_M07B_REAL=1`, `PIH_PI_ENTRY` to Pi 1.8.0's `dist/index.js`,
+`PI_OFFLINE=1` and a writable `TMPDIR`. The same command then runs the
+socket round trips against the real host and the repository fake model.

@@ -9,6 +9,7 @@ import { test } from "node:test";
 import { processIdentity } from "../../pih-control/src/identity.ts";
 import { createHost } from "../src/host.ts";
 import { DEADLINE, fixture } from "./fixture.ts";
+import { piEntry } from "./paths.ts";
 
 test("P1-4 and P1-6 first prompt survives host death before run settlement", { timeout: DEADLINE }, async (t) => {
     const f = await fixture(t);
@@ -35,7 +36,7 @@ test("P1-4 and P1-6 first prompt survives host death before run settlement", { t
     assert.equal(entries.some((entry) => entry.customType === "pih.run"), false);
     const host = await createHost({
         ...processIdentity("pih-test", process.pid), now: Date.now, nonce: randomUUID,
-        piEntry: process.env.PIH_PI_ENTRY!, cwd: f.cwd, agentDir: f.agentDir,
+        piEntry, cwd: f.cwd, agentDir: f.agentDir,
         sessionRoot: dirname(f.path), sessionFile: f.path, report() {},
     });
     f.cleanup(() => host.close());

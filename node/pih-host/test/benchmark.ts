@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { processIdentity } from "../../pih-control/src/identity.ts";
 import { createHost } from "../src/host.ts";
 import { DEADLINE, fixture } from "./fixture.ts";
+import { piEntry } from "./paths.ts";
 
 const SUBMISSIONS = 64;
 const PERCENTILE = 0.95;
@@ -16,7 +17,7 @@ test("P1-4 measure admission during a paused Pi tool", { timeout: DEADLINE }, as
     const release = Promise.withResolvers<void>();
     const host = await createHost({
         ...processIdentity("pih-test", process.pid), now: Date.now, nonce: randomUUID,
-        piEntry: process.env.PIH_PI_ENTRY!, cwd: f.cwd, agentDir: f.agentDir,
+        piEntry, cwd: f.cwd, agentDir: f.agentDir,
         sessionRoot: dirname(f.path), sessionFile: f.path, report() {},
         extensionFactories: [(pi) => {
             pi.on("tool_call", async () => {

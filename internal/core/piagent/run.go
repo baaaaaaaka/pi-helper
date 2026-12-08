@@ -1,0 +1,156 @@
+package piagent
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+)
+
+func (a *Adapter) Run(ctx context.Context, req TurnRequest, hooks TurnHooks) (TurnOutcome, error) {
+	q, err := delivery(req)
+	if err != nil {
+		return notStarted(ctx, err)
+	}
+	id, err := ParseThreadID(req.ThreadID)
+	if err != nil {
+		return notStarted(ctx, err)
+	}
+	lease, err := a.cfg.Hosts.Acquire(ctx, req.ConvID, id, req.Cwd)
+	if err != nil {
+		return notStarted(ctx, err)
+	}
+	defer lease.Release()
+	w, t, err := dial(ctx, lease.Endpoint())
+	if err != nil {
+		return notStarted(ctx, err)
+	}
+	defer w.close()
+	if req.ThreadID != "" && t.session() != id {
+		return notStarted(ctx, errors.New("Pi host is bound to another session"))
+	}
+	run := newAttempt(t, req.TurnKey, lease.Endpoint())
+	defer run.stopWait()
+	if err := a.register(req.ConvID, run); err != nil {
+		return notStarted(ctx, err)
+	}
+	defer a.remove(req.ConvID, run)
+	if req.ThreadID == "" && hooks.ThreadStarted != nil {
+		if err := hooks.ThreadStarted(ThreadID(t.session())); err != nil {
+			return notStarted(ctx, err)
+		}
+	}
+	return a.submit(ctx, w, req, hooks, run, q)
+}
+
+func (a *Adapter) submit(ctx context.Context, w *wire, req TurnRequest, hooks TurnHooks, r *attempt, q request) (TurnOutcome, error) {
+	if err := configure(w, r, req); err != nil {
+		return notStarted(ctx, err)
+	}
+	if (hooks.Cancelled != nil && hooks.Cancelled()) || !r.begin() {
+		return cancelledBeforeStart(), nil
+	}
+	q.Target = &r.target
+	var result struct{ Status string }
+	err := w.call(q, &result, r.track)
+	close(r.admission)
+	switch {
+	case err != nil:
+		var rejected *replyError
+		if errors.As(err, &rejected) && !strings.Contains(rejected.message, "already admitted") {
+			return notStarted(ctx, err)
+		}
+		return uncertain(ctx, r.runID(), err)
+	case result.Status == "wrong_target":
+		return notStarted(ctx, errors.New("Pi host session changed before admission"))
+	case result.Status != "queued":
+		return uncertain(ctx, r.runID(), fmt.Errorf("unexpected Pi admission status %q", result.Status))
+	}
+	if hooks.Ready != nil {
+		hooks.Ready()
+	}
+	stop := context.AfterFunc(r.cancelWait, w.close)
+	defer stop()
+	return a.awaitRun(ctx, w, r, hooks)
+}
+
+func configure(w *wire, r *attempt, req TurnRequest) error {
+	if req.Model != "" && req.Model != "default" {
+		provider, model, ok := strings.Cut(req.Model, "/")
+		if !ok || provider == "" || model == "" {
+			return errors.New("Pi model must use provider/model")
+		}
+		q := request{Type: "set_model", Target: &r.target, Provider: provider, Model: model}
+		if err := w.call(q, new(struct{}), r.track); err != nil {
+			return err
+		}
+	}
+	if req.Effort != "" {
+		q := request{Type: "set_thinking", Target: &r.target, Level: req.Effort}
+		return w.call(q, new(struct{}), r.track)
+	}
+	return nil
+}
+
+func cancelledBeforeStart() TurnOutcome {
+	return TurnOutcome{Status: StatusInterrupted, NotStarted: true, Error: "cancelled before Pi started the turn"}
+}
+
+func (a *Adapter) awaitRun(ctx context.Context, w *wire, r *attempt, hooks TurnHooks) (TurnOutcome, error) {
+	for i := 0; i < maxWireEvents; i++ {
+		ev, err := readFrame(w.conn)
+		if err != nil {
+			if r.cancelWait.Err() != nil && ctx.Err() == nil {
+				return cancelledBeforeStart(), nil
+			}
+			return uncertain(ctx, r.runID(), err)
+		}
+		if !r.matches(ev) {
+			continue
+		}
+		r.track(ev)
+		r.notify(hooks, ev)
+		switch ev.Type {
+		case "input":
+			if ev.InputID != r.key {
+				continue
+			}
+			if out, done, err := inputOutcome(ctx, r, ev.Status); done {
+				return out, err
+			}
+		case "run_end":
+			if ev.RunID == r.runID() || r.delivered() {
+				return a.settled(ctx, r, ev, hooks)
+			}
+		}
+	}
+	return uncertain(ctx, r.runID(), errors.New("Pi run exceeded host event limit"))
+}
+
+func inputOutcome(ctx context.Context, r *attempt, status string) (TurnOutcome, bool, error) {
+	var out TurnOutcome
+	var err error
+	switch status {
+	case "handled":
+		out.Status = StatusCompleted
+	case "wrong_target":
+		out, err = notStarted(ctx, errors.New("Pi host session changed before submission"))
+	case "failed":
+		out, err = uncertain(ctx, r.runID(), errors.New("Pi input did not produce a settled run"))
+	default:
+		return out, false, nil
+	}
+	return out, true, err
+}
+
+func (a *Adapter) settled(ctx context.Context, r *attempt, ev event, hooks TurnHooks) (TurnOutcome, error) {
+	out, found, err := a.Lookup(ctx, 0, ThreadID(r.target.session()), r.key)
+	if err == nil && found && out.CodexTurnID == ev.RunID && out.Status != StatusUnknown {
+		r.started(hooks, out.CodexTurnID)
+		return out, nil
+	}
+	if err == nil {
+		err = errors.New("Pi run ended without a matching durable boundary")
+	}
+	return uncertain(ctx, ev.RunID, err)
+}
