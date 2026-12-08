@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { createConnection } from "node:net";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
 import { test } from "node:test";
@@ -8,8 +9,7 @@ import { Frames, encodeFrame, parseRequest } from "../src/protocol.ts";
 import { listen } from "../src/socket.ts";
 
 test("socket authenticates and exchanges framed commands and events", async (t) => {
-    if (!process.env.TMPDIR) throw new Error("Use isolated TMPDIR for socket tests");
-    const root = await mkdtemp(join(process.env.TMPDIR, "pih-wire-"));
+    const root = await mkdtemp(join(tmpdir(), "pih-wire-"));
     const dir = join(root, "run");
     await mkdir(dir, { mode: 0o700 });
     const path = join(dir, "s");
