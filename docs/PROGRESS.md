@@ -51,3 +51,4 @@
 - [x] F4merge（解决 owner 误提交的冲突）、M25b/M25c（E2E 移植完成：冻结场景 154/154、UX 条目 74/74 映射）合并。离线全量：167 场景 38 通过、129 失败（83 生产缺陷、46 未登记的批准差异）。
 - 已派发 G1（CLI）、G2（运行语义：进度文本、容量续上、写权排队）、G3（引擎其余）、G4（daemon 组装、child guard）、G5（登记批准差异，owner 复核）。F5（空闲 CPU）在 G 轮之后重派。合并一律用 scripts/accept.sh。
 - [x] G1–G5 合并（只有 PORT-STATUS.md 冲突，取 master 版本，稍后由全量运行重新生成）。新增 scripts/e2e-container.sh；master 全量 E2E 运行中（/tmp/pih-research/e2e-run1.jsonl）；F5 已重新派发
+- master 全量 E2E（run1）：59 通过、115 失败（按场景文件分成 6 组）→ 派发 H1–H6
