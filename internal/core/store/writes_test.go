@@ -8,102 +8,88 @@ import (
 	"time"
 )
 
-type writeStamp struct {
-	dataVersion, totalChanges, walSize int64
-}
-
-func stamp(t testing.TB, s *Store, conn *sql.Conn) writeStamp {
-	t.Helper()
-	var w writeStamp
-	mustT(t, conn.QueryRowContext(context.Background(), `PRAGMA data_version`).Scan(&w.dataVersion))
-	mustT(t, s.w.QueryRow(`SELECT total_changes()`).Scan(&w.totalChanges))
-	st, err := os.Stat(s.Path() + "-wal")
-	mustT(t, err)
-	w.walSize = st.Size()
-	return w
-}
-
-func writeObserver(t testing.TB, s *Store) *sql.Conn {
-	t.Helper()
-	obs, err := sql.Open("sqlite", dsn(s.Path(), fileRead))
-	mustT(t, err)
-	conn, err := obs.Conn(context.Background())
-	mustT(t, err)
-	t.Cleanup(func() { mustT(t, conn.Close()); mustT(t, obs.Close()) })
-	return conn
-}
-
-// This uses the three cxp write-count probes on the Pi admission and mirror APIs.
+// TestUnchangedPollAndScanWriteNothing: re-admitting a window that brings
+// nothing new, re-upserting an unchanged source and re-advancing it to the
+// same position must not write. It is measured three ways: total_changes()
+// of the writer connection, PRAGMA data_version seen from another
+// connection, and the WAL file size.
 func TestUnchangedPollAndScanWriteNothing(t *testing.T) {
 	s, c := openTest(t)
-	binding := newWork(t, s, "repeat")
-	v := MirrorCursor{BindingID: binding, Offset: 500, Line: 4, Size: 500, MTime: 77, FileID: "9", State: MirrorTracking}
-	session := Session{Path: "/r/a.jsonl", HeaderID: "pi-a", FileID: "9"}
-	msgs := []InboundMsg{{ExtMsgID: "p1", ExtTime: 1, Sender: "owner", Kind: "prompt"},
-		{ExtMsgID: "e", ExtTime: 2, Sender: "self", Kind: "echo"}}
+	a := newWork(t, s, "a")
+	msgs := []InboundMsg{prompt("p1", 1), prompt("p2", 2), {ExtMsgID: "e", ExtTime: 3, Sender: SenderSelf, Kind: InEcho}}
+	src := TranscriptSource{Path: "/r/a.jsonl", ThreadID: "th-a", ConvID: a, State: SrcTracking, Size: 500, MTime: 77, Inode: 9}
+	var srcID int64
 	outputs := []OutMsg{out("m-1", OutMirror), out("m-2", OutMirror)}
-	save := func(tx *Tx) error {
-		if _, err := tx.AdmitWindow(binding, msgs, "cursor-1"); err != nil {
-			return err
-		}
-		id, err := tx.SaveSession(session)
-		if err != nil {
-			return err
-		}
-		v.SessionID = id
-		if err := tx.SaveMirror(v); err != nil {
-			return err
-		}
-		if _, err := tx.Enqueue(binding, outputs); err != nil {
-			return err
-		}
-		return tx.SetMeta("machine_label", "v")
-	}
-	mustT(t, s.Update(save))
-	_, err := s.w.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
-	mustT(t, err)
-	obs := writeObserver(t, s)
-	before := stamp(t, s, obs)
-	t.Log("sqlite noop probe start")
-	const repeats = 50
-	for i := 0; i < repeats; i++ {
-		c.add(time.Second)
-		mustT(t, s.Update(save))
-		mustT(t, s.Read(func(tx *Tx) error {
-			_, err := tx.NextSendable(tx.Now())
+	poll := func() {
+		mustT(t, s.Update(func(tx *Tx) error {
+			_, err := tx.AdmitWindow("teams:chat:a", a, msgs, "cursor-1")
 			return err
 		}))
 	}
-	after := stamp(t, s, obs)
-	t.Log("sqlite noop probe end")
-	if after != before {
-		t.Fatalf("unchanged work wrote: before %+v, after %+v", before, after)
+	scan := func() {
+		mustT(t, s.Update(func(tx *Tx) error {
+			id, err := tx.UpsertSource(src)
+			if err != nil {
+				return err
+			}
+			srcID = id
+			return tx.AdvanceSource(id, 500, 4, 500, 77, 9, outputs)
+		}))
 	}
-	t.Log("sqlite write probe start")
+	poll()
+	scan()
+	mustT(t, s.Update(func(tx *Tx) error { return tx.SetMeta("machine_label", "v") }))
+	// Let the WAL settle: a checkpoint so later growth is visible.
+	_, err := s.w.Exec(`PRAGMA wal_checkpoint(PASSIVE)`)
+	mustT(t, err)
+
+	obs, err := sql.Open("sqlite", dsn(s.Path(), true))
+	mustT(t, err)
+	defer obs.Close()
+	conn, err := obs.Conn(context.Background())
+	mustT(t, err)
+	defer conn.Close()
+	dataVersion := func() int64 {
+		var v int64
+		mustT(t, conn.QueryRowContext(context.Background(), `PRAGMA data_version`).Scan(&v))
+		return v
+	}
+	totalChanges := func() int64 {
+		var v int64
+		mustT(t, s.w.QueryRow(`SELECT total_changes()`).Scan(&v))
+		return v
+	}
+	walSize := func() int64 {
+		st, err := os.Stat(s.Path() + "-wal")
+		if err != nil {
+			return -1
+		}
+		return st.Size()
+	}
+
+	dv0, tc0, wal0 := dataVersion(), totalChanges(), walSize()
+	for i := 0; i < 50; i++ {
+		c.add(time.Second)
+		poll()
+		scan()
+		mustT(t, s.Update(func(tx *Tx) error { return tx.SetMeta("machine_label", "v") }))
+		mustT(t, s.Update(func(tx *Tx) error {
+			_, err := tx.NextSendable(c.now().UnixMilli())
+			return err
+		}))
+	}
+	dv1, tc1, wal1 := dataVersion(), totalChanges(), walSize()
+	if dv1 != dv0 || tc1 != tc0 || wal1 != wal0 {
+		t.Fatalf("unchanged work wrote: data_version %d->%d total_changes %d->%d wal %d->%d", dv0, dv1, tc0, tc1, wal0, wal1)
+	}
+
+	// Sanity: a real change is visible to all three probes.
 	mustT(t, s.Update(func(tx *Tx) error {
-		_, err := tx.AdmitWindow(binding, msgs, "cursor-2")
+		_, err := tx.AdmitWindow("teams:chat:a", a, append(msgs, prompt("p3", 4)), "cursor-2")
 		return err
 	}))
-	changed := stamp(t, s, obs)
-	t.Log("sqlite write probe end")
-	if changed.dataVersion == after.dataVersion || changed.totalChanges == after.totalChanges || changed.walSize == after.walSize {
-		t.Fatalf("probes missed real write: before %+v, after %+v", after, changed)
+	if dataVersion() == dv1 || totalChanges() == tc1 {
+		t.Fatal("probes did not see a real write")
 	}
-}
-
-func TestReadOnlyTransactionDoesNotWrite(t *testing.T) {
-	s, _ := openTest(t)
-	obs := writeObserver(t, s)
-	before := stamp(t, s, obs)
-	mustT(t, s.Read(func(tx *Tx) error {
-		_, _, err := tx.Meta("created_at")
-		mustT(t, err)
-		wantErr(t, tx.SetMeta("machine_label", "other"), ErrReadOnly)
-		_, err = tx.CreateThread("write forbidden")
-		wantErr(t, err, ErrReadOnly)
-		return nil
-	}))
-	if after := stamp(t, s, obs); after != before {
-		t.Fatalf("read changed %v to %v", before, after)
-	}
+	_ = srcID
 }

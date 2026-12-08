@@ -10,9 +10,9 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { test, type TestContext } from "node:test";
 import { installEgress } from "../src/egress.ts";
+import { piEntry } from "../../pih-host/test/paths.ts";
 
-const entry = process.env.PIH_PI_ENTRY;
-if (!entry) throw new Error("P1-15 requires PIH_PI_ENTRY");
+const entry = piEntry;
 const require = createRequire(entry);
 const undici = require("undici");
 
@@ -200,7 +200,7 @@ test("P1-15 generation probe uses the same guarded Pi transports", async (t) => 
     const probe = fileURLToPath(new URL("../src/egress-probe.ts", import.meta.url));
     for (const api of ["openai-completions", "bedrock-converse-stream"]) {
         const child = spawn(process.execPath, [probe], {
-            env: { ...process.env, PIH_CONNECT_PROXY: proxy.url, AWS_REGION: "us-east-1" },
+            env: { ...process.env, PIH_PI_ENTRY: piEntry, PIH_CONNECT_PROXY: proxy.url, AWS_REGION: "us-east-1" },
             stdio: ["pipe", "ignore", "inherit"],
         });
         const exit = once(child, "close");

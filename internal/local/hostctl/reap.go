@@ -55,24 +55,30 @@ func (s *session) observe() Activity {
 	return a
 }
 
-func (s *session) recoverable() (Activity, bool) {
+func (s *session) recoverable(ctx context.Context) (Activity, bool, error) {
 	if s.host == nil {
-		return Activity{}, false
+		return Activity{}, false, nil
 	}
 	select {
 	case <-s.host.Done():
-		return Activity{}, false
+		return Activity{}, false, nil
 	default:
 	}
-	a := s.observe()
 	if s.window != nil {
 		select {
 		case <-s.window.Done():
 			s.window.release()
 		default:
+			return Activity{}, false, nil
 		}
 	}
-	return a, s.state == idle && s.window == nil
+	if host, ok := s.host.Host.(*processHost); ok {
+		if err := host.refresh(ctx); err != nil {
+			return Activity{}, false, fmt.Errorf("check idle %s: %w", s.key, err)
+		}
+	}
+	a := s.observe()
+	return a, s.state == idle, nil
 }
 
 func (c *Controller) live() []*session {
@@ -94,11 +100,16 @@ type candidate struct {
 
 func (c *Controller) reserveAfterReap(ctx context.Context, requesting *session) error {
 	var candidates []candidate
+	var errs []error
 	for _, s := range c.live() {
 		if s == requesting || !s.mu.TryLock() {
 			continue
 		}
-		if _, ok := s.recoverable(); ok {
+		_, ok, err := s.recoverable(ctx)
+		if err != nil {
+			errs = append(errs, err)
+		}
+		if ok {
 			candidates = append(candidates, candidate{s: s, last: s.last})
 		}
 		s.mu.Unlock()
@@ -121,7 +132,10 @@ func (c *Controller) reserveAfterReap(ctx context.Context, requesting *session) 
 	if c.reserve(requesting) {
 		return nil
 	}
-	return ErrCapacity
+	if len(errs) == 0 {
+		return ErrCapacity
+	}
+	return errors.Join(append(errs, ErrCapacity)...)
 }
 
 // Reap is called by the daemon scheduler. An in-flight session operation
@@ -150,13 +164,19 @@ func (c *Controller) tryReap(ctx context.Context, s *session, deadline time.Time
 		return false, nil
 	}
 	defer s.mu.Unlock()
-	a, ok := s.recoverable()
+	if s.last.After(deadline) {
+		return false, nil
+	}
+	a, ok, err := s.recoverable(ctx)
+	if err != nil {
+		return false, err
+	}
 	if !ok || s.last.After(deadline) {
 		return false, nil
 	}
 	s.move(stopping)
 	h := s.host
-	err := h.StopIfIdle(ctx, a)
+	err = h.StopIfIdle(ctx, a)
 	if err == nil {
 		select {
 		case <-h.Done():
