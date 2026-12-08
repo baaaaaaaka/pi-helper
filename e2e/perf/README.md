@@ -4,12 +4,12 @@
 
 ## 接口
 
-在仓库根目录执行。使用本地 Go 模块缓存和可写的专用 `TMPDIR`。
-
 ```sh
 export GOPROXY=off GOTOOLCHAIN=local
 go test -race -short -count=1 ./e2e/perf/...
 go test -race -count=1 ./e2e/perf/...
+go test -count=1 -p=1 -parallel=1 -v ./e2e/perf \
+  -run '^(TestHistoryAtScale|TestTUIReplay)$' -args -history-budgets
 go test -run '^$' -bench '^BenchmarkTeamsLongLine$' -benchmem ./e2e/perf
 go test -run '^$' -bench '^BenchmarkQuietBindingsDispatch$' -benchmem ./internal/core/engine
 go test -run '^$' -bench '^BenchmarkReceiveOverlapConversion$' -benchmem ./internal/channel/teams
@@ -36,6 +36,16 @@ go test -run '^$' -bench '^(BenchmarkHotSenderQueue|BenchmarkSendableLargeHeads)
   存储组件的写入追踪需要 strace。
 - `PIH_PERF_NODE` 指定可运行 TypeScript 的 Node 22，以启用 ENOSPC 测试。
   运行环境需支持非特权用户命名空间内的 tmpfs。
+
+## F8 历史与镜像测试
+
+CI 在 Linux 上专门串行运行 `-history-budgets`。该入口检查冷、热首帧均 ≤100 ms、
+按键 P95 ≤5 ms，以及最近页恢复 ≤1 s。常规测试仍检查索引重建、缓存和原始文件。
+
+镜像替换场景在 fake Graph 的未读标记请求处暂停发送，待 SQLite 确认第二次替换后恢复，
+再按 Graph POST 完成事件核对通知标题。Dashboard 场景用导入通知和后续回答验证会话可用。
+
+用可写的专用 `$scratch` 连续运行三次 `./scripts/e2e-container.sh "$scratch" -timeout=30m -parallel=8 -json`。
 
 ## 不变量
 

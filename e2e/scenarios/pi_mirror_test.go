@@ -2,6 +2,7 @@ package scenarios
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"fmt"
 	"net/url"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/baaaaaaaka/pi-helper/e2e/fakegraph"
 	"github.com/baaaaaaaka/pi-helper/e2e/harness"
 )
 
@@ -144,7 +146,7 @@ func TestMirrorFollowsReplacedPiSession(t *testing.T) {
 		Title:      "Codex replaces a mirrored rollout (shorter, then longer, new inode): only new turns are posted, once",
 		Budget:     120 * time.Second,
 	})
-	store := readyMirror(s)
+	readyMirror(s)
 	control := readyControlChat(s)
 	var turns []string
 	for _, label := range []string{"one", "two", "three", "four"} {
@@ -157,9 +159,8 @@ func TestMirrorFollowsReplacedPiSession(t *testing.T) {
 	testOK(t, err)
 	testOK(t, os.Chtimes(local.path, at, at))
 	work := waitNewWorkChat(s, before, "the session is mirrored into a work chat")
-	awaitMessage(s, work.ID, turns[3])
-	waitMirrorTitleNotice(s, control.ID, turns[0], 3)
-	waitOutboxSettled(s, store)
+	waitMirrorPost(s, work.ID, turns[3])
+	waitMirrorTitleNotice(s, control.ID, work.ID, 3, turns[0])
 	db, err := openMirrorStore(s)
 	testOK(t, err)
 	defer func() { testOK(t, db.Close()) }()
@@ -167,26 +168,7 @@ func TestMirrorFollowsReplacedPiSession(t *testing.T) {
 	r.inode, _, err = r.checkpoint()
 	testOK(t, err)
 
-	r.replace(func(lines [][]byte) [][]byte {
-		// Keep the original first prompt through the first replacement and final notice.
-		return append([][]byte{lines[0], lines[1], bytes.Replace(lines[3], []byte(`"parentId":"00000002"`), []byte(`"parentId":"00000001"`), 1)}, lines[4:]...)
-	})
-	r.appendTurn(4, turns[4], turns[5])
-	awaitMessage(s, work.ID, turns[5])
-	waitMirrorTitleNotice(s, control.ID, turns[0], 4)
-	waitOutboxSettled(s, store)
-	r.replace(func(lines [][]byte) [][]byte {
-		lines[2] = bytes.Replace(lines[2], []byte(`"parentId":"00000001"`), []byte(`"parentId":null`), 1)
-		lines = append(lines[:1], lines[2:]...)
-		padding := bytes.Repeat([]byte{' '}, len(r.expected)/len(lines)+1)
-		for i, line := range lines[:len(lines)-1] {
-			lines[i] = append(append([]byte(nil), line...), padding...)
-		}
-		return lines
-	})
-	r.appendTurn(6, turns[6], turns[7])
-	awaitMessage(s, work.ID, turns[7])
-	waitMirrorTitleNotice(s, control.ID, turns[2], 1)
+	r.rewriteTurns(control.ID, work.ID, turns)
 	r.checkFile()
 	pollAfter(s, control.ID)
 	assertLocalTurns(s, work.ID, turns)
@@ -200,10 +182,89 @@ func TestMirrorFollowsReplacedPiSession(t *testing.T) {
 	modelCount(s, 0)
 }
 
-func waitMirrorTitleNotice(s *scenario, control, title string, want int) {
+func (r *mirrorRewrite) rewriteTurns(control, work string, turns []string) {
+	s := r.s
 	s.T.Helper()
-	s.Require("control notices name the mirrored chat "+title, commandLimit, func() (bool, string) {
-		got := countIn(s, control, title)
-		return got == want, fmt.Sprintf("%d of %d notices", got, want)
+	r.replace(func(lines [][]byte) [][]byte {
+		// Keep the original first prompt for the third answer's notice.
+		return append([][]byte{lines[0], lines[1], bytes.Replace(lines[3], []byte(`"parentId":"00000002"`), []byte(`"parentId":"00000001"`), 1)}, lines[4:]...)
 	})
+	const unread = "POST /chats/{chat}/markChatUnreadForUser"
+	waitMirrorRequest(s, "both initial unread marks", 2, func(req fakegraph.Request) bool {
+		return req.ChatID == work && req.Route == unread && req.Status == 204
+	})
+
+	// The sender computes the title after the unread mark. Pause that mark
+	// until the longer replacement is committed so the title reads that file.
+	reached, resume := make(chan struct{}), make(chan struct{})
+	s.Graph.AddFault(fakegraph.Fault{Kind: fakegraph.FaultLatency, Route: unread, ChatID: work, Times: 1,
+		Pause: func(ctx context.Context) {
+			close(reached)
+			select {
+			case <-resume:
+			case <-ctx.Done():
+			}
+		},
+	})
+	func() {
+		defer close(resume)
+		r.appendTurn(4, turns[4], turns[5])
+		ctx, cancel := context.WithTimeout(s.T.Context(), commandLimit)
+		defer cancel()
+		select {
+		case <-reached:
+		case <-ctx.Done():
+			s.T.Fatalf("third unread mark did not reach fake Graph: %v", ctx.Err())
+		}
+		r.replace(r.longer)
+	}()
+
+	waitMirrorPost(s, work, turns[5])
+	waitMirrorTitleNotice(s, control, work, 4, turns[0])
+	r.appendTurn(6, turns[6], turns[7])
+	waitMirrorPost(s, work, turns[7])
+	waitMirrorTitleNotice(s, control, work, 5, turns[2])
+}
+
+func (r *mirrorRewrite) longer(lines [][]byte) [][]byte {
+	lines[2] = bytes.Replace(lines[2], []byte(`"parentId":"00000001"`), []byte(`"parentId":null`), 1)
+	lines = append(lines[:1], lines[2:]...)
+	padding := bytes.Repeat([]byte{' '}, len(r.expected)/len(lines)+1)
+	for i, line := range lines[:len(lines)-1] {
+		lines[i] = append(append([]byte(nil), line...), padding...)
+	}
+	return lines
+}
+
+func waitMirrorPost(s *scenario, chat, text string) {
+	s.T.Helper()
+	waitMirrorRequest(s, text, 1, func(req fakegraph.Request) bool {
+		return mirrorPost(req, chat) && strings.Contains(req.Body, text)
+	})
+}
+
+func waitMirrorTitleNotice(s *scenario, control, work string, n int, want string) {
+	s.T.Helper()
+	link := teamsChatURL(work)
+	req := waitMirrorRequest(s, "mirror notices linking to "+work, n, func(req fakegraph.Request) bool {
+		return mirrorPost(req, control) && strings.Contains(req.Body, link)
+	})
+	if !strings.Contains(req.Body, want) {
+		s.T.Fatalf("mirror notice %d: want chat title %q, got %s", n, want, req.Body)
+	}
+}
+
+func mirrorPost(req fakegraph.Request, chat string) bool {
+	return req.ChatID == chat && req.Route == "POST /chats/{chat}/messages" && req.Status == 201
+}
+
+func waitMirrorRequest(s *scenario, label string, n int, match func(fakegraph.Request) bool) fakegraph.Request {
+	s.T.Helper()
+	ctx, cancel := context.WithTimeout(s.T.Context(), commandLimit)
+	defer cancel()
+	req, ok := s.Graph.WaitRequest(ctx, n, match)
+	if !ok {
+		s.T.Fatalf("waiting for Graph request %d for %s: %v", n, label, ctx.Err())
+	}
+	return req
 }

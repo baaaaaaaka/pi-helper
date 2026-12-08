@@ -1,6 +1,7 @@
 package fakegraph
 
 import (
+	"context"
 	"fmt"
 	"html"
 	"sort"
@@ -85,6 +86,41 @@ func (s *Server) Requests(f RequestFilter) []Request {
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Seq < out[j].Seq })
 	return out
+}
+
+// WaitRequest returns the nth completed request matching match, in completion order.
+func (s *Server) WaitRequest(ctx context.Context, n int, match func(Request) bool) (Request, bool) {
+	if n < 1 || n > maxGraphRequests {
+		return Request{}, false
+	}
+	for seen := 0; seen < maxGraphRequests; {
+		s.mu.Lock()
+		// Recorded entries are immutable. Capture the signal under the same
+		// lock as the entries so a completion cannot be missed.
+		if s.requestChanged == nil {
+			s.requestChanged = make(chan struct{})
+		}
+		requests, changed := s.requests[seen:], s.requestChanged
+		s.mu.Unlock()
+		seen += len(requests)
+		for _, request := range requests {
+			if match(request) {
+				n--
+				if n == 0 {
+					return request, true
+				}
+			}
+		}
+		if seen == maxGraphRequests {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return Request{}, false
+		case <-changed:
+		}
+	}
+	return Request{}, false
 }
 
 // LastSeq returns the sequence number of the most recent request.

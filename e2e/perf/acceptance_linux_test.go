@@ -1,6 +1,7 @@
 package perf
 
 import (
+	"flag"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,6 +10,10 @@ import (
 )
 
 const sourceRoot = "../.."
+
+const historyBudgetsFlag = "history-budgets"
+
+var historyBudgets = flag.Bool(historyBudgetsFlag, false, "check history latency budgets in a dedicated test run")
 
 func check(t testing.TB, err error) {
 	t.Helper()
@@ -62,6 +67,9 @@ func longTest(t *testing.T) {
 
 func TestTUIReplay(t *testing.T) {
 	longTest(t)
+	if !*historyBudgets {
+		t.Skip("run separately with -args -" + historyBudgetsFlag)
+	}
 	cmd := exec.CommandContext(t.Context(), "go", "test", "-run", "^$", "-bench", "^BenchmarkReplayKeyP95$", "-benchtime=4096x", "-benchmem", "-count=1", "./internal/tui")
 	cmd.Dir = sourceRoot
 	cmd.Env = append(os.Environ(), "GOPROXY=off", "GOTOOLCHAIN=local")

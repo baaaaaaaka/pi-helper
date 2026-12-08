@@ -79,6 +79,7 @@ type Server struct {
 	seq            int64
 	idCounter      int
 	requests       []Request
+	requestChanged chan struct{}
 	violations     []Violation
 	blocked        []BlockedRequest
 	faults         []*FaultHandle
@@ -300,6 +301,9 @@ func (s *Server) serveFault(w http.ResponseWriter, r *http.Request, rec Request,
 		case <-r.Context().Done():
 		}
 	}
+	if f.Pause != nil {
+		f.Pause(r.Context())
+	}
 	rec.Fault = f.Name
 	switch f.Kind {
 	case FaultStatus:
@@ -451,6 +455,10 @@ func (s *Server) record(rec Request, start time.Time) {
 	rec.Duration = s.opts.Now().Sub(start)
 	s.mu.Lock()
 	s.requests = append(s.requests, rec)
+	if s.requestChanged != nil {
+		close(s.requestChanged)
+		s.requestChanged = nil
+	}
 	s.mu.Unlock()
 }
 
