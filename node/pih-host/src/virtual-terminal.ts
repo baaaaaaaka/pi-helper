@@ -25,6 +25,10 @@ export class VirtualTerminal {
     private progress = false;
     private title = "";
 
+    private readonly changed: () => void;
+
+    constructor(changed = () => {}) { this.changed = changed; }
+
     start(input: (data: string) => void, resize: () => void) {
         this.input = input;
         this.resizeInput = resize;
@@ -42,6 +46,7 @@ export class VirtualTerminal {
     attach(client: TerminalClient, columns: number, rows: number) {
         this.detach("replaced");
         this.client = client;
+        this.changed();
         this.columns = columns;
         this.rows = rows;
         const altScreen = this.modes.get("1049");
@@ -59,6 +64,7 @@ export class VirtualTerminal {
         this.queries.clear();
         this.kittyProtocolActive = false;
         if (!client) return;
+        this.changed();
         client({ type: "terminal_output", data: RESET + (this.progress ? "\x1b]9;4;0\x07" : "") });
         client({ type: "terminal_closed", reason });
     }
@@ -94,6 +100,7 @@ export class VirtualTerminal {
     }
 
     isAttached(client: TerminalClient) { return this.client === client; }
+    get attached() { return this.client !== undefined; }
 
     private send(event: TerminalEvent) {
         const client = this.client;

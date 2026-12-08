@@ -4,3 +4,5 @@
 internal/channel/teams/
 internal/core/engine/
 internal/core/store/
+internal/skills/
+internal/core/delegate/

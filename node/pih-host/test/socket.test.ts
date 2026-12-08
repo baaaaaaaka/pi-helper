@@ -58,4 +58,6 @@ test("socket parser rejects oversized frames and invalid dimensions", () => {
     const decoder = new Frames(() => assert.fail("oversized frame was delivered"));
     assert.throws(() => decoder.push(header), /Invalid host frame size/);
     assert.throws(() => parseRequest({ type: "attach", id: "1", rows: 0, columns: 10 }), /Invalid host request/);
+    assert.deepEqual(parseRequest({ type: "idle_check", id: "idle" }), { type: "idle_check", id: "idle" });
+    assert.throws(() => parseRequest({ type: "save_and_stop", id: "1", token: "" }), /Invalid host request/);
 });

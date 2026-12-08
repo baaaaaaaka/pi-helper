@@ -8,6 +8,26 @@ type Pi18Tui = {
     shutdown(options?: { fromSignal?: boolean }): Promise<void>;
 };
 
+type Editor = { getText(): string; getExpandedText?(): string; setText(text: string): void };
+type Pi18Input = {
+    editor: Editor;
+    defaultEditor: { onSubmit(text: string): unknown };
+    pendingUserInputs: string[];
+    activeSelectorToken?: object;
+};
+
+export function interactiveInput(mode: object, track: <T>(run: () => T) => Promise<Awaited<T>>) {
+    const input = mode as Pi18Input;
+    const submit = input.defaultEditor.onSubmit;
+    input.defaultEditor.onSubmit = (text) => track(() => submit.call(input.defaultEditor, text));
+    return {
+        draft: () => input.editor.getExpandedText?.() ?? input.editor.getText(),
+        restore: (text: string) => input.editor.setText(text),
+        pending: () => input.pendingUserInputs.length > 0,
+        question: () => Boolean(input.activeSelectorToken),
+    };
+}
+
 export function initialTuiMode(prototype: object): TuiMode {
     const { switchTuiMode, shutdown } = prototype as Partial<Pi18Tui>;
     return typeof switchTuiMode === "function" && typeof shutdown === "function" ? "fullscreen" : "regular";
