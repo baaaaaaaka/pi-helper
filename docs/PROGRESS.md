@@ -177,3 +177,4 @@
 - 00:13 CI 48339755863：Windows 原生 26 个失败 + 一次包超时（扫描修复引入：Windows 文件锁删除、8.3 短路径、ACL、S2A 远端系列）→ 派发 W1（本机交叉编译 .exe 原生验证）。macOS/Linux 离线结果待看
 - 00:18 macOS 原生也失败（provider 锁、S2A 远端、/private/var 别名、ASR 共享缓存），与 Windows 合并到 W1 重新派发
 - 00:38 W1 合并（Windows 原生 7 个受影响包通过；超时来自 TestTerminalRejectsHostThatSwitchedSessions；macOS 路径别名与 provider 重复取锁在 Linux 上以 symlink TMPDIR 复现并修复）。推送，等 CI
+- 01:09 CI 48351614504：Windows 只剩 TestInstallPowerShellRepairsMissingRuntimeEntry 卡 20 分钟；macOS 只剩 ssh 隧道优雅退出测试 → W2
