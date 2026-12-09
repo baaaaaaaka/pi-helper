@@ -22,6 +22,10 @@ type ForkSnapshot struct {
 }
 
 func (a *Adapter) Fork(ctx context.Context, _ int64, threadID, lastTurnID, cwd string) (engine.Forked, error) {
+	return a.ForkForCommand(ctx, threadID, lastTurnID, cwd, "")
+}
+
+func (a *Adapter) ForkForCommand(ctx context.Context, threadID, lastTurnID, cwd, command string) (engine.Forked, error) {
 	parent, err := ParseThreadID(threadID)
 	if err != nil {
 		return engine.Forked{}, err
@@ -37,7 +41,7 @@ func (a *Adapter) Fork(ctx context.Context, _ int64, threadID, lastTurnID, cwd s
 	if err != nil {
 		return engine.Forked{}, err
 	}
-	child, err := a.cfg.Hosts.Fork(ctx, snapshot)
+	child, err := a.publishFork(ctx, snapshot, command)
 	if err != nil {
 		return engine.Forked{}, err
 	}
@@ -45,6 +49,15 @@ func (a *Adapter) Fork(ctx context.Context, _ int64, threadID, lastTurnID, cwd s
 		return engine.Forked{}, errors.New("Pi fork did not create an independent session")
 	}
 	return engine.Forked{ThreadID: ThreadID(child), Path: child.Path}, nil
+}
+
+func (a *Adapter) publishFork(ctx context.Context, snapshot ForkSnapshot, command string) (session.SessionID, error) {
+	if hosts, ok := a.cfg.Hosts.(interface {
+		ForkForCommand(context.Context, ForkSnapshot, string) (session.SessionID, error)
+	}); ok && command != "" {
+		return hosts.ForkForCommand(ctx, snapshot, command)
+	}
+	return a.cfg.Hosts.Fork(ctx, snapshot)
 }
 
 func (a *Adapter) forkSnapshot(ctx context.Context, parent session.SessionID, runID, cwd string) (ForkSnapshot, error) {

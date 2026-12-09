@@ -24,6 +24,7 @@ header ID together.
 - When an unbridged Pi holds the write lease, host startup reports contention
   before input admission. The engine holds the original request in its queue,
   records the next check in SQLite, and enqueues one read-only notice for it.
+  A full local host pool also keeps the request queued and records a retry.
 - Updated Pi system-prompt files are loaded before the next idle Teams
   prompt. Existing runs continue with the resources they started with.
 - `Interrupt` targets a known native run or an exact queued input. For
@@ -34,7 +35,9 @@ header ID together.
   Pi installation. The host does not yet expose Teams questions. An optional
   `QuestionAgent` supplies delivery and answering when wired by the owner.
 
-Lookup reports a mapped input with no end record as in progress.
+Live model and effort commands verify the selected values with the host.
+Lookup can confirm recent runs in a large transcript without loading old
+history. A mapped input with no end record is in progress.
 An aborted end maps to the engine's interrupted result, with no final.
 The engine reconciles an unfinished run after restart using its
 existing interruption rules.

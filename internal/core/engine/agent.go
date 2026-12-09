@@ -148,6 +148,8 @@ type TurnOutcome struct {
 	Unconfirmed bool
 	// ActiveWriter: another Pi process holds the thread (e.g. the TUI).
 	ActiveWriter bool
+	// HostCapacity: every local Pi slot was busy before submission.
+	HostCapacity bool
 	Usage        Usage
 	// JoinedNativeRun means the input arrived inside a run opened by the native client.
 	JoinedNativeRun bool

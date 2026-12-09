@@ -30,7 +30,7 @@ func (o *rootOptions) serviceManager(state string) (*service.Manager, error) {
 	return service.New(service.Config{
 		GOOS: runtime.GOOS, Home: home, ConfigDir: base, StateDir: state, UID: fmt.Sprint(os.Getuid()),
 		WSLDistro: os.Getenv("WSL_DISTRO_NAME"), WSLUser: os.Getenv("USER"), WindowsUser: os.Getenv("USERNAME"),
-		ResolveRuntime: resolveServiceRuntime,
+		ResolveRuntime: resolveServiceRuntime, WatchRuntime: watchServiceRuntime,
 	})
 }
 
@@ -77,7 +77,8 @@ func (o *rootOptions) serviceDoctor(cmd *cobra.Command, _ []string) error {
 }
 
 func (o *rootOptions) serviceAction(action service.Action) *cobra.Command {
-	return &cobra.Command{Use: string(action), Short: serviceActionHelp(action), Args: cobra.NoArgs,
+	var state string
+	cmd := &cobra.Command{Use: string(action), Short: serviceActionHelp(action), Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if action == service.Start || action == service.Stop || action == service.Restart {
 				if err := rejectTeamsChildManagement(string(action)+" the Teams service", "helper restart now"); err != nil {
@@ -89,7 +90,7 @@ func (o *rootOptions) serviceAction(action service.Action) *cobra.Command {
 					return err
 				}
 			}
-			manager, err := o.serviceManager("")
+			manager, err := o.serviceManager(state)
 			if err != nil {
 				return err
 			}
@@ -101,6 +102,11 @@ func (o *rootOptions) serviceAction(action service.Action) *cobra.Command {
 			_, printErr := cmd.OutOrStdout().Write(out)
 			return errors.Join(err, printErr)
 		}}
+	if action == service.Start {
+		cmd.Flags().StringVar(&state, "state-dir", "", "Host-local service state directory")
+		cmd.Flags().Lookup("state-dir").Hidden = true
+	}
+	return cmd
 }
 
 func serviceActionHelp(action service.Action) string {

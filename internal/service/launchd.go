@@ -25,15 +25,17 @@ func (m *Manager) runLaunchctl(ctx context.Context, action Action) ([]byte, erro
 			return data, nil
 		}
 		return data, err
-	case Start, Restart:
+	case Start:
 		_, err := m.command(ctx, "launchctl", "print", target)
 		if launchAgentMissing(err) {
 			return m.command(ctx, "launchctl", "bootstrap", domain, m.launchPath())
 		}
-		if err == nil && action == Restart {
-			return m.command(ctx, "launchctl", "kickstart", "-k", target)
-		}
 		return nil, err
+	case Restart:
+		if data, err := m.runLaunchctl(ctx, Stop); err != nil {
+			return data, err
+		}
+		return m.command(ctx, "launchctl", "bootstrap", domain, m.launchPath())
 	default:
 		return nil, fmt.Errorf("unsupported Teams service action for LaunchAgent: %s", action)
 	}

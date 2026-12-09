@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 const maxPiSettings = 4 << 20
@@ -64,15 +65,17 @@ func setPiSetting(settings map[string]json.RawMessage, key, value string) {
 }
 
 // EditPiSettings uses the same lock directory as Pi's native settings writer.
-func EditPiSettings(agentDir string, update func(map[string]json.RawMessage)) (err error) {
+func EditPiSettings(agentDir string, update func(map[string]json.RawMessage)) error {
+	return editPiSettings(agentDir, time.Now, update)
+}
+
+func editPiSettings(agentDir string, now func() time.Time, update func(map[string]json.RawMessage)) (err error) {
 	if err := os.MkdirAll(agentDir, 0700); err != nil {
 		return err
 	}
 	path := filepath.Join(agentDir, "settings.json")
-	// Pi uses a directory lock for settings. Take the same lock so native
-	// settings writes cannot race with this read, merge and publication.
 	lock := path + ".lock"
-	if err := os.Mkdir(lock, 0700); err != nil {
+	if err := takePiSettingsLock(lock, now); err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, os.Remove(lock)) }()
@@ -96,11 +99,53 @@ func EditPiSettings(agentDir string, update func(map[string]json.RawMessage)) (e
 	case !errors.Is(err, os.ErrNotExist):
 		return err
 	}
+	return writePiSettings(path, settings)
+}
+
+func writePiSettings(path string, settings map[string]json.RawMessage) error {
 	body, err := json.MarshalIndent(settings, "", "  ")
 	if err != nil {
 		return err
 	}
 	return publishPiSettings(path, append(body, '\n'))
+}
+
+// Match the stale interval of Pi's proper-lockfile settings writer.
+const piSettingsLockStale = 10 * time.Second
+
+func takePiSettingsLock(path string, now func() time.Time) error {
+	err := os.Mkdir(path, 0700)
+	if !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	info, statErr := os.Lstat(path)
+	if errors.Is(statErr, os.ErrNotExist) {
+		return os.Mkdir(path, 0700)
+	}
+	if statErr != nil {
+		return statErr
+	}
+	if !info.IsDir() || now().Sub(info.ModTime()) <= piSettingsLockStale {
+		return err
+	}
+	return replaceStalePiSettingsLock(path, info)
+}
+
+func replaceStalePiSettingsLock(path string, observed os.FileInfo) error {
+	current, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return os.Mkdir(path, 0700)
+	}
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(observed, current) || !observed.ModTime().Equal(current.ModTime()) {
+		return &os.PathError{Op: "mkdir", Path: path, Err: os.ErrExist}
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return os.Mkdir(path, 0700)
 }
 
 func readPiSettings(path string) (_ map[string]json.RawMessage, err error) {

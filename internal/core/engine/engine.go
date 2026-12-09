@@ -350,13 +350,14 @@ type Engine struct {
 	// queued for a live mirrored record: the sender ranks its rows up to
 	// that one as live, not as the catch-up backlog (sendLive). In
 	// memory: after a restart every pending row is the backlog.
-	liveSeq      map[int64]int64
-	requeued     []cmdJob // commands to re-run when the command loop starts
-	unknown      map[int64]*unknownState
-	gates        map[string]time.Time
-	delegThreads map[string]bool // Pi threads of delegated turns: never mirrored
-	reminded     map[int64]int   // queued turn id -> queue reminders posted (R-35)
-	restart      restartConfirm  // confirmation owed for a `helper restart`
+	liveSeq       map[int64]int64
+	requeued      []cmdJob // commands to re-run when the command loop starts
+	unknown       map[int64]*unknownState
+	unknownLoaded bool // resolver loop only
+	gates         map[string]time.Time
+	delegThreads  map[string]bool // Pi threads of delegated turns: never mirrored
+	reminded      map[int64]int   // queued turn id -> queue reminders posted (R-35)
+	restart       restartConfirm  // confirmation owed for a `helper restart`
 	// chatWant are the creating conversations whose chat the sender is
 	// to create, with the send class the creation is ranked in (control.go
 	// requestChat; under mu).

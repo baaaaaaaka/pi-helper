@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"net"
 	"os"
@@ -10,7 +11,9 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/baaaaaaaka/pi-helper/internal/local/attach"
 	"github.com/baaaaaaaka/pi-helper/internal/proxy/config"
+	"github.com/baaaaaaaka/pi-helper/internal/tui"
 	"github.com/spf13/cobra"
 )
 
@@ -64,5 +67,31 @@ func TestHistoryTUISetupSkipsConfiguredPi(t *testing.T) {
 	}
 	if _, err := o.setupBeforeHistory(cmd, config.Config{}, agent, ""); err == nil {
 		t.Fatal("missing proxy preference should require interactive setup")
+	}
+}
+
+func TestHistoryProxyTogglePersistsAndBrowsesAgain(t *testing.T) {
+	o := rootOptions{configPath: filepath.Join(t.TempDir(), "config.sqlite")}
+	cmd := &cobra.Command{}
+	cmd.SetContext(t.Context())
+	var visits int
+	run := func(_ context.Context, opts tui.Options) (*tui.Selection, attach.Reason, error) {
+		visits++
+		if visits == 1 {
+			return nil, "", tui.ProxyToggleRequested{Enable: true}
+		}
+		if !opts.ProxyEnabled {
+			t.Fatal("second browse shows proxy disabled")
+		}
+		return nil, "", nil
+	}
+	err := browseHistory(t.Context(), tui.Options{ProxyConfigured: true}, run,
+		func(toggle tui.ProxyToggleRequested) error { return o.toggleHistoryProxy(cmd, toggle) })
+	if err != nil || visits != 2 {
+		t.Fatalf("browse visits=%d, error=%v", visits, err)
+	}
+	cfg, err := o.readConfig()
+	if err != nil || cfg.ProxyEnabled == nil || !*cfg.ProxyEnabled {
+		t.Fatalf("proxy preference = %v, %v", cfg.ProxyEnabled, err)
 	}
 }

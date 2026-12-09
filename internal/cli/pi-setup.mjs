@@ -22,6 +22,8 @@ if (action === "save") {
         await settingsManager.flush();
         reportSettingsError();
     }
+} else if (action === "probe-key") {
+    await probeKey(modelID, provider);
 } else if (action === "teams-inspect" && current.defaultModel) {
     process.stdout.write(JSON.stringify({ DefaultModel: true }));
 } else {
@@ -57,3 +59,21 @@ if (action === "save") {
 
 // Set the status before Node runs exit handlers, after SDK writes finish.
 process.exitCode ??= 0;
+
+async function probeKey(authPath, provider) {
+    const modelRuntime = await pi.ModelRuntime.create({
+        authPath, modelsPath: join(agentDir, "models.json"), refreshOnCreate: false,
+    });
+    const available = await modelRuntime.getAvailable();
+    const model = available.find(model => model.provider === provider && (model.kind ?? "chat") === "chat");
+    if (!model) throw new Error("Pi found no chat model for the selected provider");
+    try {
+        const result = await modelRuntime.completeSimple(model, {
+            messages: [{ role: "user", content: "Reply OK", timestamp: Date.now() }],
+        }, { maxTokens: 8, signal: AbortSignal.timeout(15_000) });
+        if (result.stopReason !== "error" && result.stopReason !== "aborted") return;
+    } catch {
+        // Provider error bodies can contain the key used for the probe.
+    }
+    throw new Error("Pi could not complete a request with the supplied API key");
+}

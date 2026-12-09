@@ -47,7 +47,10 @@ func exitCodeFor(err error) int {
 }
 
 func newRootCmd() *cobra.Command {
-	opts := &rootOptions{}
+	return (&rootOptions{}).command()
+}
+
+func (opts *rootOptions) command() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "pih [profile]",
 		Short:        "Browse Pi history in a terminal UI",
@@ -63,7 +66,7 @@ func newRootCmd() *cobra.Command {
 	cmd.AddCommand(
 		newInitCmd(opts), newSetupCmd(opts), newDoctorCmd(opts), newRunCmd(opts), newPiLaunchCmd(opts),
 		newProxyCmd(opts), newProviderCmd(opts), newSecretCmd(opts), newTeamsCmd(opts),
-		newUpgradeCmd(opts), newSelftestCmd(opts), newHistoryCmd(opts), newSkillsCmd(),
+		newUpgradeCmd(opts), newSelftestCmd(opts), newInstallBootstrapCmd(opts), newHistoryCmd(opts), newSkillsCmd(),
 		newDaemonCmd(opts), newOpenCmd(),
 		newTuiCmd(opts, "Browse Pi history in a terminal UI"),
 		newDelegateCmd(opts),

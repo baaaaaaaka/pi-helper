@@ -143,3 +143,34 @@ func expectVersion(t *testing.T, root, version string, present bool) {
 		t.Fatalf("version %s, want present=%t: %v", version, present, err)
 	}
 }
+
+func TestSameVersionRepairsMissingEntry(t *testing.T) {
+	npm := &fakeNPM{}
+	m := testManager(t.TempDir(), npm, &fakeGate{})
+	const version = "1.8.2"
+	publish(t, m, version)
+	if err := os.Remove(entryPath(m.versionDir(version))); err != nil {
+		t.Fatal(err)
+	}
+	publish(t, m, version)
+	if got := acquire(t, m); got.Version != version || len(npm.calls) != 2 {
+		t.Fatalf("active version %s, installs %v", got.Version, npm.calls)
+	}
+}
+
+func TestUpgradeCollectsUnusedVersionsAndCloseCollectsLastReference(t *testing.T) {
+	root := t.TempDir()
+	m := testManager(root, &fakeNPM{}, &fakeGate{})
+	publish(t, m, "1.8.0")
+	old := acquire(t, m)
+	publish(t, m, "1.8.1")
+	publish(t, m, "1.8.2")
+	publish(t, m, "1.8.3")
+	expectVersion(t, root, "1.8.0", true)
+	expectVersion(t, root, "1.8.1", false)
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	expectVersion(t, root, "1.8.0", false)
+	expectVersion(t, root, "1.8.3", true)
+}

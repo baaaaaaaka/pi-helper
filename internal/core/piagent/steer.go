@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/baaaaaaaka/pi-helper/internal/agent/session"
 	"github.com/baaaaaaaka/pi-helper/internal/core/engine"
 	"github.com/baaaaaaaka/pi-helper/internal/hostframe"
 )
@@ -18,7 +19,7 @@ func (a *Adapter) activeAttempt(convID int64) *attempt {
 
 func (a *Adapter) CurrentTurn(convID int64, thread string) string {
 	r := a.activeAttempt(convID)
-	if r == nil || ThreadID(r.target.session()) != thread {
+	if r == nil || !r.matchesThread(thread) {
 		return ""
 	}
 	r.mu.Lock()
@@ -28,7 +29,7 @@ func (a *Adapter) CurrentTurn(convID int64, thread string) string {
 
 func (a *Adapter) Steer(ctx context.Context, req engine.TurnRequest, expected string) error {
 	r := a.activeAttempt(req.ConvID)
-	if r == nil || ThreadID(r.target.session()) != req.ThreadID {
+	if r == nil || !r.matchesThread(req.ThreadID) {
 		return engine.ErrSteerExpired
 	}
 	q, err := delivery(req)
@@ -98,9 +99,22 @@ func (a *Adapter) ObserveSteer(ctx context.Context, _ int64, thread, key, expect
 	if err != nil || thread == "" {
 		return "", false, err
 	}
+	id, err = a.resolveSession(id)
+	if err != nil {
+		return "", false, err
+	}
+	stopped := false
+	if host, ok := a.cfg.Hosts.(interface {
+		WriterStopped(session.SessionID) (bool, error)
+	}); ok {
+		stopped, err = host.WriterStopped(id)
+		if err != nil {
+			return "", false, err
+		}
+	}
 	tree, err := readTarget(ctx, id)
 	if errors.Is(err, os.ErrNotExist) {
-		return "", false, nil
+		return "", stopped, nil
 	}
 	if err != nil {
 		return "", false, err
@@ -114,5 +128,5 @@ func (a *Adapter) ObserveSteer(ctx context.Context, _ int64, thread, key, expect
 		return expected, false, err
 	}
 	_, run, _, err = tree.Lookup(expected)
-	return "", run.Outcome != "", err
+	return "", stopped || run.Outcome != "", err
 }

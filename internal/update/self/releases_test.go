@@ -101,3 +101,15 @@ func TestDownloadChecksums(t *testing.T) {
 		})
 	}
 }
+
+func TestReleaseAssetNamesIncludeArm64(t *testing.T) {
+	for goos, want := range map[string]string{
+		"linux":   "pih_1.2.3_linux_arm64",
+		"windows": "pih_1.2.3_windows_arm64.exe",
+	} {
+		got, err := assetName("1.2.3", goos, "arm64")
+		if err != nil || got != want {
+			t.Errorf("%s arm64 asset = %q, %v; want %q", goos, got, err, want)
+		}
+	}
+}

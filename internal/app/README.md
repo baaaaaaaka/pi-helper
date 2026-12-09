@@ -17,10 +17,10 @@ local daemon. `pih history open <session-id>` uses the same entry point.
 
 ## Invariants
 
-- The local socket uses a private runtime directory and a capability token.
-  Its lock permits one daemon per runtime directory.
-- A managed Pi host serves one session. The terminal and Teams adapter share
-  the host pool. An active attachment or turn prevents idle reaping.
+- The local socket uses a capability token and a private runtime directory.
+  Windows uses a protected user ACL. The socket lock permits one daemon.
+- The terminal and Teams share the host pool. Terminal attach checks the
+  session path and header ID. A live attachment or turn prevents reaping.
   One worker processes reap requests, so host shutdown can wait without
   holding the local snapshot loop. Managed Node hosts limit V8 to one
   compaction per idle memory reduction cycle.
@@ -39,8 +39,8 @@ local daemon. `pih history open <session-id>` uses the same entry point.
   Teams turns get `PIH_TEAMS_CHILD` and `PIH_TEAMS_PARENT_PID`. The CLI entry
   comes from the launcher's `PIH_CLI_PATH` or the daemon executable. The host
   receives that path and its directory through `PIH_CLI_PATH` and `PIH_CLI_DIR`.
-- A failed terminal start checks the session write lease and gives an SSH
-  hint when a remote host holds it.
+- A failed terminal start checks the session write lease for an SSH hint.
+  A replayed Teams fork command reuses the child it already published.
 - Snapshot timestamps advance only when changed content is published.
   Writes are at least ten seconds apart. The Teams publisher refreshes its
   business projection after a store commit and checks gate expiry each tick.

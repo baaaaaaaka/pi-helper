@@ -625,10 +625,7 @@ func (e *Engine) send(ctx context.Context, r store.Outbox, chat, token string, f
 			if err := tx.Drop(r.ID, clipText(err.Error(), 200)); err != nil {
 				return err
 			}
-			if err := e.forkSettled(tx, r); err != nil {
-				return err
-			}
-			if r.Kind == store.OutProgress || r.Kind == store.OutMirror || r.Kind == store.OutFinal {
+			if requiresDeliveryEvidence(r) {
 				return e.enqueueNotice(tx, e.controlID, fmt.Sprintf("delivery-failed:%d", r.ID), catalogText("sender.send.message-delivery-failed-permanently-in-message", e.deliveryChatLabel(r.ConvID), r.ID, userError(err.Error())))
 			}
 			return nil
@@ -763,12 +760,7 @@ func (e *Engine) noteUnknown(id int64, at time.Time) {
 // unknown and is checked at MaxBackoff cadence; listing absence never causes
 // a blind resend or a silent drop. Other chats keep their normal send slots.
 func (e *Engine) resolverLoop(ctx context.Context) {
-	if rows, err := e.st.UnknownOutbox(); err == nil {
-		for _, r := range rows {
-			e.noteUnknown(r.ID, e.now())
-		}
-	}
-	timer := time.NewTimer(e.t.ResolveDelay)
+	timer := time.NewTimer(0)
 	defer timer.Stop()
 	for {
 		select {
@@ -793,8 +785,27 @@ func (e *Engine) resolverLoop(ctx context.Context) {
 	}
 }
 
+func (e *Engine) loadUnknownOutbox(now time.Time) error {
+	if e.unknownLoaded {
+		return nil
+	}
+	rows, err := e.st.UnknownOutbox()
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		e.noteUnknown(row.ID, now)
+	}
+	e.unknownLoaded = true
+	return nil
+}
+
 func (e *Engine) resolvePass(ctx context.Context) time.Duration {
 	now := e.now()
+	if err := e.loadUnknownOutbox(now); err != nil {
+		e.logf("load unknown outbox: %v", err)
+		return e.t.Tick
+	}
 	e.mu.Lock()
 	var due []int64
 	var wait time.Duration
@@ -1027,9 +1038,9 @@ func (e *Engine) resolveOneWithReadback(ctx context.Context, id int64, windows m
 	if tries < e.t.ResolveTries || now.Before(absentAt) {
 		return
 	}
-	// A listing can lag or be incomplete: absence is not proof of rejection.
-	// Keep content unknown and preserve its batch. Later messages continue.
-	if r.Kind == store.OutProgress || r.Kind == store.OutMirror || r.Kind == store.OutFinal {
+	// A listing can lag or be incomplete. Retain content and fork markers
+	// so late read-back can still confirm delivery and release the link.
+	if requiresDeliveryEvidence(r) {
 		if err := e.update(func(tx *store.Tx) error {
 			return e.reportUnknown(tx, r)
 		}); err != nil {
@@ -1054,9 +1065,6 @@ func (e *Engine) resolveOneWithReadback(ctx context.Context, id int64, windows m
 		if err := tx.Drop(r.ID, "not found by read-back"); err != nil {
 			return err
 		}
-		if err := e.forkSettled(tx, r); err != nil { // fork.go
-			return err
-		}
 		if r.Kind == store.OutAck || strings.HasPrefix(r.DeliveryKey, "unconfirmed:") {
 			return nil
 		}
@@ -1075,9 +1083,13 @@ func (e *Engine) resolveOneWithReadback(ctx context.Context, id int64, windows m
 	e.wakeSender()
 }
 
+func requiresDeliveryEvidence(r store.Outbox) bool {
+	return r.Kind == store.OutProgress || r.Kind == store.OutMirror || r.Kind == store.OutFinal || isForkMarker(r)
+}
+
 // reportUnknown uses the existing durable notice key, including across restart.
 func (e *Engine) reportUnknown(tx *store.Tx, r store.Outbox) error {
-	if r.Kind != store.OutProgress && r.Kind != store.OutMirror && r.Kind != store.OutFinal {
+	if !requiresDeliveryEvidence(r) {
 		return nil
 	}
 	return e.enqueueNotice(tx, e.controlID, fmt.Sprintf("delivery-unknown:%d", r.ID), catalogText("sender.report-unknown.delivery-unconfirmed-in-message-reference-the", e.deliveryChatLabel(r.ConvID), r.ID))

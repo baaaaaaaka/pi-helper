@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"debug/buildinfo"
 	"errors"
 	"fmt"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,7 +36,35 @@ func buildVersion() string {
 
 func (o *rootOptions) runtimeStore() (self.Store, error) {
 	path, err := o.path()
-	return self.Store{Root: filepath.Join(filepath.Dir(path), "runtime"), GOOS: runtime.GOOS}, err
+	return platformRuntimeStore(path, runtime.GOOS, runtime.GOARCH), err
+}
+
+func platformRuntimeStore(configPath, goos, goarch string) self.Store {
+	return self.Store{Root: filepath.Join(filepath.Dir(configPath), "runtime", goos+"-"+goarch), GOOS: goos}
+}
+
+func currentRuntime(ctx context.Context, store self.Store, goarch string) (self.Runtime, error) {
+	target, err := store.Current(ctx)
+	if !errors.Is(err, os.ErrNotExist) {
+		return target, err
+	}
+	legacy := self.Store{Root: filepath.Dir(store.Root), GOOS: store.GOOS}
+	target, err = legacy.Current(ctx)
+	if err != nil {
+		return self.Runtime{}, err
+	}
+	info, err := buildinfo.ReadFile(target.Path)
+	if err != nil {
+		return self.Runtime{}, fmt.Errorf("inspect legacy pih runtime: %w", err)
+	}
+	settings := make(map[string]string, len(info.Settings))
+	for _, setting := range info.Settings {
+		settings[setting.Key] = setting.Value
+	}
+	if settings["GOOS"] != store.GOOS || settings["GOARCH"] != goarch {
+		return self.Runtime{}, os.ErrNotExist
+	}
+	return target, nil
 }
 
 func resolveServiceRuntime(ctx context.Context, spec service.Spec) (string, error) {
@@ -43,11 +73,25 @@ func resolveServiceRuntime(ctx context.Context, spec service.Spec) (string, erro
 	if err != nil {
 		return "", err
 	}
-	target, err := store.Current(ctx)
+	target, err := currentRuntime(ctx, store, runtime.GOARCH)
 	if errors.Is(err, os.ErrNotExist) {
 		return spec.Executable, nil
 	}
 	return target.Path, err
+}
+
+func watchServiceRuntime(ctx context.Context, spec service.Spec) (string, error) {
+	o := rootOptions{configPath: spec.Environment["PIH_CONFIG"]}
+	store, err := o.runtimeStore()
+	if err != nil {
+		return "", err
+	}
+	// Platform-scoped installs take effect on the next service start. The
+	// supervisor must not cancel an active daemon after a manual update.
+	if _, err := store.Snapshot(ctx); !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	return resolveServiceRuntime(ctx, spec)
 }
 
 // StartInstalled forwards the stable launcher's invocation to the active runtime.
@@ -61,20 +105,25 @@ func StartInstalled(ctx context.Context, args []string) (handled bool, code int)
 		return false, 0
 	}
 	child := exec.CommandContext(ctx, target, args...)
+	if os.Getenv("PIH_STABLE_ENTRY") == "" {
+		if entry, err := os.Executable(); err == nil {
+			child.Env = append(child.Environ(), "PIH_STABLE_ENTRY="+entry)
+		}
+	}
 	child.Stdin, child.Stdout, child.Stderr = os.Stdin, os.Stdout, os.Stderr
 	return true, exitCodeFor(child.Run())
 }
 
 func activeExecutable(ctx context.Context, args []string) (string, error) {
-	// The readiness probe must check the candidate itself.
-	if skipRuntimeHandoff(args) {
+	opts, skip := runtimeHandoffOptions(args)
+	if skip {
 		return "", nil
 	}
-	store, err := (&rootOptions{}).runtimeStore()
+	store, err := opts.runtimeStore()
 	if err != nil {
 		return "", err
 	}
-	target, err := store.Current(ctx)
+	target, err := currentRuntime(ctx, store, runtime.GOARCH)
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	}
@@ -99,9 +148,29 @@ func activeExecutable(ctx context.Context, args []string) (string, error) {
 	return target.Path, nil
 }
 
-func skipRuntimeHandoff(args []string) bool {
-	return len(args) > 0 && args[0] == "selftest" ||
-		len(args) >= 3 && args[0] == "teams" && args[1] == "service" && args[2] == "supervise"
+func runtimeHandoffOptions(args []string) (rootOptions, bool) {
+	opts := rootOptions{}
+	if len(args) == 0 {
+		return opts, false
+	}
+	root := opts.command()
+	cmd, flags, err := root.Find(args)
+	if err != nil {
+		return opts, true
+	}
+	// Readiness and supervision must use the executable that was invoked.
+	if cmd.Name() == "selftest" || cmd.Name() == "supervise" || cmd.Name() == "install-bootstrap" {
+		return opts, true
+	}
+	if cmd.DisableFlagParsing {
+		if i := slices.Index(args, cmd.Name()); i >= 0 {
+			cmd, flags = root, args[:i]
+		}
+	}
+	cmd.InitDefaultHelpFlag()
+	cmd.InitDefaultVersionFlag()
+	err = cmd.ParseFlags(flags)
+	return opts, err != nil
 }
 
 func newSelftestCmd(o *rootOptions) *cobra.Command {
@@ -188,24 +257,49 @@ func (o upgradeOptions) selectRelease(releases []self.GitHubRelease, installed s
 	}).Candidate, nil
 }
 
-func (o *rootOptions) installRelease(ctx context.Context, cmd *cobra.Command, source self.ReleaseSource, release self.AutoUpdateCandidate) (err error) {
-	store, err := o.runtimeStore()
+func (o *rootOptions) installRelease(ctx context.Context, cmd *cobra.Command, source self.ReleaseSource, release self.AutoUpdateCandidate) error {
+	target, err := o.prepareRelease(ctx, source, release)
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(store.Root, 0700); err != nil {
-		return err
+	return writeLine(cmd, "Updated to %s.", target.Version)
+}
+
+func (o *rootOptions) prepareRelease(ctx context.Context, source self.ReleaseSource, release self.AutoUpdateCandidate) (target self.Runtime, err error) {
+	store, err := o.runtimeStore()
+	if err != nil {
+		return target, err
+	}
+	if err := os.MkdirAll(store.Root, 0o700); err != nil {
+		return target, err
 	}
 	binary, err := source.Download(ctx, release, store.Root)
 	if err != nil {
-		return err
+		return target, err
 	}
 	defer func() { err = errors.Join(err, os.Remove(binary.Path)) }()
+	bundle, err := source.DownloadBundle(ctx, release, store.Root)
+	if err != nil {
+		return target, err
+	}
+	defer func() { err = errors.Join(err, os.Remove(bundle.Path)) }()
+	if err := store.InstallBundle(ctx, release.Version, bundle.Path); err != nil {
+		return target, err
+	}
 	path, err := o.path()
 	if err != nil {
-		return err
+		return target, err
 	}
-	target, err := store.Install(ctx, binary.Path, release.Version, func(ctx context.Context, runtime self.Runtime) error {
+	return store.Install(ctx, binary.Path, release.Version, func(ctx context.Context, candidate self.Runtime) error {
+		if err := verifyRuntimeConfig(path)(ctx, candidate); err != nil {
+			return err
+		}
+		return refreshInstalledBridge(candidate)
+	})
+}
+
+func verifyRuntimeConfig(path string) self.Verify {
+	return func(ctx context.Context, runtime self.Runtime) error {
 		check := exec.CommandContext(ctx, runtime.Path, "selftest", "--config", path)
 		output := newPiOutput()
 		check.Stdout, check.Stderr = output, output
@@ -213,9 +307,5 @@ func (o *rootOptions) installRelease(ctx context.Context, cmd *cobra.Command, so
 			return fmt.Errorf("pih readiness check: %w: %s", err, output.String())
 		}
 		return nil
-	})
-	if err != nil {
-		return err
 	}
-	return writeLine(cmd, "Updated to %s.", target.Version)
 }

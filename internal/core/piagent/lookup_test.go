@@ -58,11 +58,57 @@ func TestLookupReturnsActualFinalModel(t *testing.T) {
 	}
 }
 
-func lookupTestThread(t *testing.T, path string) string {
+func lookupTestThread(t testing.TB, path string) string {
 	t.Helper()
 	reader, err := session.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return ThreadID(session.SessionID{Path: reader.SessionID().Path, HeaderID: "session"})
+}
+
+func TestLookupRecentRunAfterSnapshotLimit(t *testing.T) {
+	id := largeRunFixture(t)
+	out, found, err := (&Adapter{}).Lookup(t.Context(), 1, id, "turn")
+	if err != nil || !found || out.Status != engine.StatusCompleted || out.Final != "done" {
+		t.Fatalf("Lookup = (%+v, %t, %v)", out, found, err)
+	}
+}
+
+func BenchmarkLookupRecentRun(b *testing.B) {
+	id := largeRunFixture(b)
+	adapter := &Adapter{}
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, found, err := adapter.Lookup(b.Context(), 1, id, "turn"); err != nil || !found {
+			b.Fatalf("Lookup found=%t err=%v", found, err)
+		}
+	}
+}
+
+func largeRunFixture(t testing.TB) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "large.jsonl")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.WriteString(`{"type":"session","version":3,"id":"session","cwd":"/work"}` + "\n"); err != nil {
+		t.Fatal(err)
+	}
+	// Only the recent records need real blocks. The test reserves the offset
+	// of the old history without writing half a gigabyte of fixture data.
+	if _, err := f.Seek(512<<20, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(`
+{"type":"message","id":"prompt","parentId":"old","message":{"role":"user","content":"hello"}}
+{"type":"custom","customType":"pih.input","id":"input","parentId":"prompt","data":{"inputId":"turn","entryId":"prompt","source":"teams"}}
+{"type":"message","id":"final","parentId":"input","message":{"role":"assistant","content":"done","stopReason":"stop"}}
+{"type":"custom","customType":"pih.run","id":"settled","parentId":"final","data":{"runId":"turn","entryId":"final","outcome":"completed"}}
+`); err != nil {
+		t.Fatal(err)
+	}
+	return lookupTestThread(t, path)
 }

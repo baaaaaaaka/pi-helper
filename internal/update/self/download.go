@@ -22,20 +22,32 @@ type Download struct {
 
 // Download checks the release digest before returning the candidate path.
 // The caller removes the file after installing or staging it.
-func (s ReleaseSource) Download(ctx context.Context, candidate AutoUpdateCandidate, dir string) (artifact Download, err error) {
+func (s ReleaseSource) Download(ctx context.Context, candidate AutoUpdateCandidate, dir string) (Download, error) {
+	if err := validateDownload(candidate); err != nil {
+		return Download{}, err
+	}
+	return s.download(ctx, candidate.TagName, candidate.Asset, dir, maxBinaryBytes)
+}
+
+func (s ReleaseSource) DownloadBundle(ctx context.Context, candidate AutoUpdateCandidate, dir string) (Download, error) {
+	if err := validateDownload(candidate); err != nil {
+		return Download{}, err
+	}
+	name := "pih_runtime_" + normalizeVersion(candidate.TagName) + ".tar.gz"
+	return s.download(ctx, candidate.TagName, name, dir, maxBundleBytes)
+}
+
+func (s ReleaseSource) download(ctx context.Context, tag, asset, dir string, limit int64) (artifact Download, err error) {
 	repo, err := s.endpoints()
 	if err != nil {
 		return artifact, err
 	}
-	if err := validateDownload(candidate); err != nil {
-		return artifact, err
-	}
-	base := "https://github.com/" + repo + "/releases/download/" + url.PathEscape(candidate.TagName) + "/"
-	checksum, err := s.checksum(ctx, base, candidate.Asset)
+	base := "https://github.com/" + repo + "/releases/download/" + url.PathEscape(tag) + "/"
+	checksum, err := s.checksum(ctx, base, asset)
 	if err != nil {
 		return artifact, err
 	}
-	resp, err := s.request(ctx, base+url.PathEscape(candidate.Asset), "application/octet-stream")
+	resp, err := s.request(ctx, base+url.PathEscape(asset), "application/octet-stream")
 	if err != nil {
 		return artifact, err
 	}
@@ -52,11 +64,11 @@ func (s ReleaseSource) Download(ctx context.Context, candidate AutoUpdateCandida
 			err = errors.Join(err, os.Remove(file.Name()))
 		}
 	}()
-	n, copyErr := io.Copy(file, io.LimitReader(resp.Body, maxBinaryBytes+1))
+	n, copyErr := io.Copy(file, io.LimitReader(resp.Body, limit+1))
 	if err := errors.Join(copyErr, file.Close()); err != nil {
 		return artifact, err
 	}
-	if n == 0 || n > maxBinaryBytes {
+	if n == 0 || n > limit {
 		return artifact, errors.New("invalid pih release asset size")
 	}
 	if err := verifyDigest(file.Name(), checksum); err != nil {

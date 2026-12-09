@@ -24,16 +24,20 @@ func (m *Manager) runLocalChild(ctx context.Context, spec Spec, log io.Writer) e
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	childSpec := spec
 	childSpec.Executable = active
+	watch := m.cfg.WatchRuntime
+	if watch == nil {
+		return m.child(ctx, childSpec, log)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- m.child(ctx, childSpec, log) }()
 	ticker := time.NewTicker(localRuntimeCheck)
 	defer ticker.Stop()
 	return watchLocalRuntime(ctx, cancel, done, ticker.C, active, func() (string, error) {
-		return resolve(ctx, spec)
+		return watch(ctx, spec)
 	}, log)
 }
 
@@ -52,7 +56,7 @@ func watchLocalRuntime(ctx context.Context, cancel context.CancelFunc, done <-ch
 					cancel()
 					return errors.Join(writeErr, <-done)
 				}
-			} else if path != active {
+			} else if path != "" && path != active {
 				cancel()
 				return errors.Join(localRuntimeChanged{}, <-done)
 			}

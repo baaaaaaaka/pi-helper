@@ -12,6 +12,8 @@ import (
 	"github.com/baaaaaaaka/pi-helper/internal/hostframe"
 )
 
+var ErrHostCapacity = errors.New("all host slots are in use")
+
 func (a *Adapter) Run(ctx context.Context, req engine.TurnRequest, hooks engine.TurnHooks) (engine.TurnOutcome, error) {
 	q, err := delivery(req)
 	if err != nil {
@@ -39,6 +41,7 @@ func (a *Adapter) Run(ctx context.Context, req engine.TurnRequest, hooks engine.
 		return notStarted(ctx, errors.New("Pi host is bound to another session"))
 	}
 	run := newAttempt(t, req.TurnKey, lease.Endpoint())
+	run.thread = req.ThreadID
 	defer run.stopWait()
 	if err := a.register(req.ConvID, run); err != nil {
 		return notStarted(ctx, err)
@@ -62,6 +65,9 @@ func hostStartFailure(ctx context.Context, err error) (engine.TurnOutcome, error
 	}
 	if ctx.Err() == nil && (code == hostWriterBusyExit || errors.Is(err, sessionlease.ErrBusy) || errors.Is(err, engine.ErrActiveWriter)) {
 		return engine.TurnOutcome{Status: engine.StatusFailed, NotStarted: true, ActiveWriter: true, Error: engine.ErrActiveWriter.Error()}, nil
+	}
+	if ctx.Err() == nil && errors.Is(err, ErrHostCapacity) {
+		return engine.TurnOutcome{Status: engine.StatusFailed, NotStarted: true, HostCapacity: true, Error: err.Error()}, nil
 	}
 	if code == hostMissingNodeExit {
 		err = errors.New("/usr/bin/env: 'node': No such file or directory")
