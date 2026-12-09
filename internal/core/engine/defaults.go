@@ -247,7 +247,7 @@ func defaultModelStatus(models []Model, d globalDefaults) string {
 		provider = "unavailable"
 	}
 	return catalogText("defaults.default-model-status.global-default-model-configured-selector-effective",
-		configuredSelector(d.Model), firstNonEmpty(id, "Pi default"), provider, source, textDefaultScope)
+		configuredSelector(d.Model), firstNonEmpty(id, catalogText(modelDefaultUnavailableID)), provider, source, textDefaultScope)
 }
 
 func defaultEffortStatus(models []Model, d globalDefaults) string {
@@ -264,7 +264,7 @@ func defaultEffortStatus(models []Model, d globalDefaults) string {
 		"Global default effort",
 		"Configured: `" + firstNonEmpty(d.Effort, "unset") + "`",
 		"Effective for new chats: `" + effective + "`",
-		"Model: `" + firstNonEmpty(m.ID, selector(d.Model), "Pi default") + "`",
+		"Model: `" + firstNonEmpty(m.ID, selector(d.Model), catalogText(modelDefaultUnavailableID)) + "`",
 		catalogText("modelcmds.effort-status-text.source", source),
 		"Applies to: " + textDefaultScope,
 	}, "\n")
@@ -314,7 +314,7 @@ func (e *Engine) defaultModelSet(j cmdJob, models []Model, d globalDefaults, val
 		lines := []string{
 			catalogText("defaults.default-model-set.global-default-model", configuredSelector(stored)),
 			catalogText("defaults.default-model-set.previous-selector", configuredSelector(d.Model)),
-			catalogText("defaults.default-model-set.effective-value-for-new-chats", firstNonEmpty(m.ID, "Pi default")),
+			catalogText("defaults.default-model-set.effective-value-for-new-chats", firstNonEmpty(m.ID, catalogText(modelDefaultUnavailableID))),
 			catalogText("defaults.default-model-set.applies-to-newly-created-teams-chats"),
 		}
 		if notice != "" {

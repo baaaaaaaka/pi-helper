@@ -210,9 +210,9 @@
 {"id":"defaults.cmd-default-control.could-not-read-the-global-defaults","text":"Could not read the global defaults: %s","printf":true,"role":"helper","args":"s"}
 {"id":"defaults.cmd-default-control.global-default-effort-choices-for","text":"Global default effort choices for `%s`","printf":true,"args":"s"}
 {"id":"defaults.cmd-default-control.global-default-effort-previous-configured-effort","text":"Global default effort: `%s`\nPrevious configured effort: `%s`\nScope: %s","printf":true,"role":"helper","args":"sss"}
-{"id":"defaults.cmd-default-control.global-default-effort-reset-previous-configured","text":"Global default effort reset (previous configured effort: `%s`). Future Pi launches and new Teams chats will use the selected model's advertised default when available, otherwise the Pi runtime fallback. Existing chats are unchanged.","printf":true,"role":"helper","args":"s"}
+{"id":"defaults.cmd-default-control.global-default-effort-reset-previous-configured","text":"Global default effort reset (previous configured effort: `%s`). New chats will use the selected model's advertised default when available, otherwise the Pi runtime fallback. Existing chats are unchanged.","printf":true,"role":"helper","args":"s"}
 {"id":"defaults.cmd-default-control.global-default-model-choices-scope","text":"Global default model choices\nScope: %s\n\n%s","printf":true,"role":"helper","args":"ss"}
-{"id":"defaults.cmd-default-control.global-defaults-control-chat-only-scope","text":"Global defaults (Control chat only)\nScope: future Pi launches and new Teams chats.\nDoes not change: this Control chat or existing Work chats.\n\n%s\n\n%s","printf":true,"role":"helper","args":"ss"}
+{"id":"defaults.cmd-default-control.global-defaults-control-chat-only-scope","text":"Global defaults (Control chat only)\nScope: newly created Teams chats.\nDoes not change: this Control chat or existing Work chats.\n\n%s\n\n%s","printf":true,"role":"helper","args":"ss"}
 {"id":"defaults.cmd-default-control.global-override","text":"global override"}
 {"id":"defaults.cmd-default-control.model-advertised-default","text":"model-advertised default"}
 {"id":"defaults.cmd-default-control.model-did-not-advertise-reasoning-effort","text":"model %q did not advertise reasoning effort choices","printf":true,"role":"helper","args":"q"}
@@ -227,7 +227,7 @@
 {"id":"defaults.default-effort-status.codex-runtime-fallback","text":"Pi runtime fallback"}
 {"id":"defaults.default-effort-status.global-default-effort-configured-effective-for","text":"Global default effort\nConfigured: `%s`\nEffective for new chats: `%s`\nModel: `%s`\nSource: %s\nApplies to: %s","printf":true,"args":"sssss"}
 {"id":"defaults.default-effort-status.runtime-fallback","text":"runtime fallback"}
-{"id":"defaults.default-model-set.applies-to-newly-created-teams-chats","text":"Applies to future Pi launches and new Teams chats."}
+{"id":"defaults.default-model-set.applies-to-newly-created-teams-chats","text":"Applies to newly created Teams chats; this Control chat is unchanged."}
 {"id":"defaults.default-model-set.effective-value-for-new-chats","text":"Effective value for new chats: `%s`","printf":true,"args":"s"}
 {"id":"defaults.default-model-set.global-default-effort-is-not-supported","text":"Global default effort `%s` is not supported by the selected model and was reset to `%s`.","printf":true,"args":"ss"}
 {"id":"defaults.default-model-set.global-default-effort-was-cleared-because","text":"Global default effort `%s` was cleared because the selected model does not advertise reasoning effort.","printf":true,"args":"s"}
@@ -242,9 +242,9 @@
 {"id":"defaults.global-default-usage.default-status-show-every-registered-global","text":"- `default status` - show every registered global default"}
 {"id":"defaults.global-default-usage.global-default-commands-control-chat-only","text":"Global default commands (Control chat only):"}
 {"id":"defaults.global-default-usage.global-default-commands-default-status-default","text":"Global default `%s` commands:\n- `default %s status`\n- `default %s list`\n- `default %s set <value>`\n- `default %s reset`","printf":true,"args":"sssss"}
-{"id":"defaults.model-used-by-newly-created-teams","text":"model used by future Pi launches and new Teams chats"}
-{"id":"defaults.reasoning-effort-used-by-newly-created","text":"reasoning effort used by future Pi launches and new Teams chats"}
-{"id":"defaults.text-default-scope","text":"future Pi launches and new Teams chats. Existing chats keep their settings."}
+{"id":"defaults.model-used-by-newly-created-teams","text":"model used by newly created Teams chats"}
+{"id":"defaults.reasoning-effort-used-by-newly-created","text":"reasoning effort used by newly created Teams chats"}
+{"id":"defaults.text-default-scope","text":"newly created Teams chats; existing chats are unchanged."}
 {"id":"delegation.deleg-record.layout","text":"`%s`","printf":true,"args":"s"}
 {"id":"delegation.finish-delegation.cancelled-by-the-requester","text":"cancelled by the requester"}
 {"id":"delegation.finish-delegation.the-delegated-task-did-not-start","text":"The delegated task did not start: %s","printf":true,"args":"s"}
@@ -323,10 +323,10 @@
 {"id":"modelcmds.effort-list-text.use-effort-set-value-to-switch","text":"Use `effort set <value>` to switch this chat."}
 {"id":"modelcmds.effort-set.could-not-list-reasoning-efforts-model","text":"could not list reasoning efforts: model %q did not advertise any reasoning efforts","printf":true,"role":"helper","args":"q"}
 {"id":"modelcmds.effort-set.reasoning-effort-is-not-supported-by","text":"reasoning effort %q is not supported by model %q; available values: %s","printf":true,"role":"helper","args":"qqs"}
-{"id":"modelcmds.effort-set.reasoning-effort-updated-for-this-chat","text":"Reasoning effort updated for this %s chat\nPrevious: `%s`\nEffective for next turn: `%s`\nModel: `%s`\nSource: %s\nApplies to: this chat's next request to Pi.","printf":true,"args":"sssss"}
+{"id":"modelcmds.effort-set.reasoning-effort-updated-for-this-chat","text":"Reasoning effort updated for this %s chat\nPrevious: `%s`\nEffective for next turn: `%s`\nModel: `%s`\nSource: %s\nApplies to turns that start after this change in this chat.","printf":true,"args":"sssss"}
 {"id":"modelcmds.effort-source-label.codex-runtime-default","text":"Pi runtime default"}
 {"id":"modelcmds.effort-source-label.helper-fallback","text":"helper fallback"}
-{"id":"modelcmds.effort-status-text.applies-to-turns-that-start-after","text":"Applies to: this chat's next request to Pi."}
+{"id":"modelcmds.effort-status-text.applies-to-turns-that-start-after","text":"Applies to: turns that start after a change in this chat."}
 {"id":"modelcmds.effort-status-text.available","text":"Available: %s","printf":true,"args":"s"}
 {"id":"modelcmds.effort-status-text.current-chat-effort","text":"Current chat effort (%s)","printf":true,"args":"s"}
 {"id":"modelcmds.effort-status-text.dynamic-list-unavailable-codex-did-not","text":"Dynamic list unavailable: Pi did not list this chat's model"}
@@ -337,23 +337,23 @@
 {"id":"modelcmds.load-model-chat.codex-did-not-list-its-models","text":"Pi did not list its models (%s). Try again later.","printf":true,"args":"s"}
 {"id":"modelcmds.load-model-chat.could-not-read-this-chat-s","text":"Could not read this chat's model settings: %s","printf":true,"args":"s"}
 {"id":"modelcmds.model-and-effort.reasoning-effort-is-not-supported-by","text":"reasoning effort %q is not supported by model %q; available values: %s","printf":true,"args":"qqs"}
-{"id":"modelcmds.model-control-usage.model-commands-model-list-show-this","text":"Model commands:\n- `model list` - show this chat's effective model first, then available models (global default is labeled separately)\n- `model status` - show this Control chat's effective model, selection source, effort, and any active/queued model\n- `model use <model> [effort]` - switch this Control chat's model\n- `model switch <model>` - alias for `model use`\n- `model reset` - switch this Control chat to the global default\n- `default model set <model>` - set the global default\n- `new <directory> --model <model>` - create a chat pinned to a model\n- `effort list|status|set|reset` - inspect or change Control chat effort"}
+{"id":"modelcmds.model-control-usage.model-commands-model-list-show-this","text":"Model commands:\n- `model list` - show this chat's effective model first, then verified models (global default is labeled separately)\n- `model status` - show this Control chat's effective model, selection source, effort, and any active/queued model\n- `model use <model> [effort]` - switch this Control chat\n- `model switch <model>` - alias for `model use`\n- `model reset` - switch this Control chat to the global default\n- `default model set <model>` - set the global default\n- `new <directory> --model <model>` - create a chat pinned to a model\n- `effort list|status|set|reset` - inspect or change Control chat effort"}
 {"id":"modelcmds.model-source-label.chat-override","text":"chat override"}
 {"id":"modelcmds.model-source-label.global-default","text":"global default"}
 {"id":"modelcmds.model-source-label.selection-source-unavailable","text":"selection source unavailable"}
 {"id":"modelcmds.model-status-text.chat","text":"Chat: %s","printf":true,"args":"s"}
 {"id":"modelcmds.model-status-text.current-execution-model-effort","text":"Current execution model: %s; effort: %s","printf":true,"args":"ss"}
 {"id":"modelcmds.model-status-text.switch-pending-the-saved-target-is","text":"Switch: pending; the saved target is not yet confirmed active."}
-{"id":"modelcmds.model-status-text.switchable-yes-an-active-task-is","text":"Switchable: yes. The current Pi response continues with its original settings."}
+{"id":"modelcmds.model-status-text.switchable-yes-an-active-task-is","text":"Switchable: yes."}
 {"id":"modelcmds.model-status-text.switchable-yes-switching-preserves-the-existing","text":"Switchable: yes. Switching preserves the existing Pi thread and portable context, if present."}
 {"id":"modelcmds.model-switch.model-profile-already-selected-for-this","text":"Model profile already selected for this %s chat: %s\nSelection: %s","printf":true,"args":"sss"}
 {"id":"modelcmds.model-switch.model-profile-switched-for-this-chat","text":"Model profile switched for this %s chat\nTarget model: %s\nTarget effort: `%s`\nSelection: %s","printf":true,"args":"ssss"}
-{"id":"modelcmds.model-work-usage.work-chat-model-commands-model-status","text":"Work chat model commands:\n- `model status` - show this chat's pinned profile\n- `model use <model> [effort]` - switch this chat's model\n- `model switch <name>` - alias for `model use`\n- `model reset` - switch this chat to the global default\n- `model fork <name>` - create a new Work chat with another profile\n- `model list` - show this chat's effective model first, then available models\n- `effort list|status|set|reset` - inspect or change this chat's effort"}
+{"id":"modelcmds.model-work-usage.work-chat-model-commands-model-status","text":"Work chat model commands:\n- `model status` - show this chat's pinned profile\n- `model use <model> [effort]` - switch this chat\n- `model switch <name>` - alias for `model use`\n- `model reset` - switch this chat to the global default\n- `model fork <name>` - create a new Work chat with another profile\n- `model list` - show this chat's effective model first, then verified profiles\n- `effort list|status|set|reset` - inspect or change this chat's effort"}
 {"id":"modelcmds.official-label.codex-official","text":"%s (`%s`)","printf":true,"args":"ss"}
-{"id":"modelcmds.official-label.codex-official-account-default-exact-slug","text":"Pi default"}
-{"id":"modelcmds.reasoning-effort-usage.reasoning-effort-commands-effort-status-show","text":"Reasoning effort commands:\n- `effort status` - show this chat's current effort\n- `effort list` - list model-advertised choices\n- `effort set <value>` - change this chat's reasoning effort\n- `effort reset` - use the current model's advertised default"}
+{"id":"modelcmds.official-label.codex-official-account-default-exact-slug","text":"Pi default (exact slug unavailable)"}
+{"id":"modelcmds.reasoning-effort-usage.reasoning-effort-commands-effort-status-show","text":"Reasoning effort commands:\n- `effort status` - show this chat's current effort\n- `effort list` - list model-advertised choices\n- `effort set <value>` - switch this chat\n- `effort reset` - use the current model's advertised default"}
 {"id":"modelcmds.selector-label.default-dynamic-codex-account-default","text":"default (dynamic Pi default)"}
-{"id":"modelcmds.summary.applies-to-this-chat-active-work","text":"Applies to: this chat's next request to Pi."}
+{"id":"modelcmds.summary.applies-to-this-chat-active-work","text":"Applies to: this chat"}
 {"id":"modelcmds.summary.current-chat-model","text":"Current chat model (%s)","printf":true,"args":"s"}
 {"id":"modelcmds.summary.effective","text":"Effective: %s","printf":true,"args":"s"}
 {"id":"modelcmds.summary.effective-effort","text":"Effective effort: `%s` (%s)","printf":true,"args":"ss"}
@@ -366,8 +366,8 @@
 {"id":"modelcmds.verified-models.codex-account-default","text":"  Pi default: %s (`%s`)","printf":true,"args":"ss"}
 {"id":"modelcmds.verified-models.effort","text":" effort=%s","printf":true,"args":"s"}
 {"id":"modelcmds.verified-models.global-default","text":"  global default: %s (`%s`)","printf":true,"args":"ss"}
-{"id":"modelcmds.verified-models.official-codex-models","text":"Available models"}
-{"id":"modelcmds.verified-models.official-default-unavailable-codex-listed-no","text":"  Pi listed no available models"}
+{"id":"modelcmds.verified-models.official-codex-models","text":"Pi models"}
+{"id":"modelcmds.verified-models.official-default-unavailable-codex-listed-no","text":"  Pi listed no models"}
 {"id":"modelcmds.verified-models.verified-models","text":"Verified models"}
 {"id":"outbound.clean-manifest-path.no-path-given","text":"no path given"}
 {"id":"outbound.clean-manifest-path.the-path-must-be-relative-to","text":"the path must be relative to the output directory"}

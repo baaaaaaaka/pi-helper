@@ -31,6 +31,8 @@ const (
 // textModelRemoved answers the removed third-party model subcommands.
 const textModelRemoved = "Third-party model setup was removed from this helper; it uses the models configured in Pi."
 
+const modelDefaultUnavailableID = "modelcmds.official-label.codex-official-account-default-exact-slug"
+
 // modelChat is what a model or effort command knows about its chat.
 type modelChat struct {
 	cs                          *convState
@@ -126,7 +128,7 @@ func modelLabel(models []Model, sel string) string {
 		return catalogText("modelcmds.official-label.codex-official", displayName(m), m.ID)
 	}
 	if sel == "" {
-		return catalogText("modelcmds.official-label.codex-official-account-default-exact-slug")
+		return catalogText(modelDefaultUnavailableID)
 	}
 	return "`" + sel + "`"
 }
@@ -247,11 +249,7 @@ func verifiedModels(models []Model, defs globalDefaults) string {
 		if m.Effort != "" {
 			suffix += catalogText("modelcmds.verified-models.effort", m.Effort)
 		}
-		label := fmt.Sprintf("  - %s (`%s`)", displayName(m), m.ID)
-		if provider, _, ok := strings.Cut(m.ID, "/"); ok {
-			label += " (" + provider + ")"
-		}
-		lines = append(lines, label+suffix)
+		lines = append(lines, fmt.Sprintf("  - %s (`%s`)%s", displayName(m), m.ID, suffix))
 	}
 	return strings.Join(lines, "\n")
 }
