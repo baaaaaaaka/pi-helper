@@ -161,3 +161,4 @@
 - 21:42 第 2 轮扫描：C high 8/medium 16，D high 6/medium 15 已出；A、B 仍在运行（astra 进程存活）。恢复要点：A、B 出结果后，为 A–D 各写 tasks/S2{A,B,C,D}.md（照 tasks/S1A.md 的格式，清单换成 /tmp/pih-research/sweep2/out-X.md），dispatch 并行；监控时同时检查进程存活与日志错误；合并用 scripts/accept.sh（冲突用 merge-on-branch.sh）；之后打 v0.0.1-rc.4，本机用 release install.sh 重装、重启 daemon（pgrep -x pih + cmdline 含 daemon run），在 Teams 用 /tmp/pih-research/live/graph.py 回归。
 - 21:52 第 2 轮扫描：A critical 1/high 9/medium 12/low 2；B high 8/medium 8/low 2；C high 8/medium 16；D high 6/medium 15。S2C、S2D 在跑，派发 S2A、S2B
 - 21:52 第 2 轮 A 区有 1 条 critical：租约心跳槽原位写入不完整（校验和损坏）时，下一代接管会跳过该槽、从更早一代的库恢复，并删除最新一代的库和 WAL，导致已提交数据永久丢失。S2A 负责核实与修复；注意这是从 cxp 原样移植的 lease 代码，若 cxp 也有同样问题，需在汇报中告知用户（cxp 侧也受影响）。S2A–S2D 四个执行者并行中。
+- 22:02 S2D 完成并尝试合并（见上一行 accept 输出）；S2A、S2B、S2C 仍在运行
