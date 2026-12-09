@@ -1,5 +1,10 @@
 # pih 状态（每小时更新，最新在上）
 
+## 2026-12-09 15:10
+- **v0.0.1-rc.3 已发布**（rc.2 的 release 因 CI 失败没有发布，未移动已推送的 tag）。本机已用 release 的 install.sh 安装 rc.3 并重启 Teams 实测，工作正常。
+- 实测发现的 9 个问题已全部修复：setup 读取 cxp 代理配置、无进度输出、provider 本地路径与重试、成功后 exit 255、undici 警告、公式渲染、teams setup 清单、模型文案、fork 后 work chat 漏读。
+- 待用户：在 work chat 里用 Teams 录音功能发一段真实语音，验证 ASR 转写。
+
 ## 2026-12-09 13:15
 - v0.0.1-rc.1 已发布（预发布）。README 改为英文默认 + README.zh-CN.md。
 - Teams 实测（真实账号、真实模型，与 cxp 共存）：已通过——control chat 就绪与 help、new 创建 work chat、提问与 ACK/工具执行/最终回答/模型附加行、完成通知（@ 提醒、生成标题、链接）、运行中 steer、排队、helper cancel、model/effort list、status、fork 流程本身。cxp 不受影响。
