@@ -162,3 +162,4 @@
 - 21:52 第 2 轮扫描：A critical 1/high 9/medium 12/low 2；B high 8/medium 8/low 2；C high 8/medium 16；D high 6/medium 15。S2C、S2D 在跑，派发 S2A、S2B
 - 21:52 第 2 轮 A 区有 1 条 critical：租约心跳槽原位写入不完整（校验和损坏）时，下一代接管会跳过该槽、从更早一代的库恢复，并删除最新一代的库和 WAL，导致已提交数据永久丢失。S2A 负责核实与修复；注意这是从 cxp 原样移植的 lease 代码，若 cxp 也有同样问题，需在汇报中告知用户（cxp 侧也受影响）。S2A–S2D 四个执行者并行中。
 - 22:02 S2D 完成并尝试合并（见上一行 accept 输出）；S2A、S2B、S2C 仍在运行
+- 22:12 S2B、S2C、S2D 已合并（S2C：24 项均复现，修 20 项，C23 由 D 区修复；C2、C3、C21 待跨分区处理——涉及宿主组装/邮箱消费交界）。S2A（含 critical 租约问题）仍在运行。下一步：S2A 完成合并后，派 S2E 处理 S2 各分区遗留（读 /tmp/pih-research/work/S2{A,B,C,D}.out.md 中"待"项），全量 CI 通过后打 v0.0.1-rc.4，重装并在 Teams 回归。
