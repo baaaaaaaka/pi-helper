@@ -36,12 +36,12 @@ local daemon. `pih history open <session-id>` uses the same entry point.
   mailbox tick. It validates the private URL file outside the store
   transaction. Workflow delivery uses the fenced Teams HTTP client.
 - Teams-launched Pi reads the selected PATH policy when a host starts. Local
-  terminal opens use the daemon environment. Managed hosts that can accept
-  Teams turns get `PIH_TEAMS_CHILD` and `PIH_TEAMS_PARENT_PID`. The CLI entry
+  terminal opens use the daemon environment. Each new host resolves the
+  current provider policy and proxy route. The host closes a private route on
+  exit. Teams hosts get `PIH_TEAMS_CHILD` and `PIH_TEAMS_PARENT_PID`. The CLI entry
   comes from the launcher's `PIH_CLI_PATH` or the daemon executable. The host
-  receives that path and its directory through `PIH_CLI_PATH` and `PIH_CLI_DIR`.
-- A failed terminal start checks the session write lease for an SSH hint.
-  A replayed Teams fork command reuses its published child.
+  receives `PIH_CLI_PATH` and `PIH_CLI_DIR`.
+- Terminal startup failures check the write lease for an SSH hint. Fork retries reuse the published child.
 - The Teams owner routes remote turns through the shared mailbox. Each daemon
   claims requests on standby, checks the stop switch and records admission results.
 - Managed Pi upgrades hold an authenticated connection while work drains and the

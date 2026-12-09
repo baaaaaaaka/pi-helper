@@ -8,7 +8,43 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+
+	"github.com/baaaaaaaka/pi-helper/internal/proxy/config"
 )
+
+func (r *cliRuntime) daemonHostEnvironment(hostEntry string, startup config.Profile, startupAddr string) func(context.Context) ([]string, func() error, error) {
+	return func(ctx context.Context) ([]string, func() error, error) {
+		cfg, err := config.LoadPathReadOnly(r.configPath)
+		if err != nil {
+			return nil, nil, err
+		}
+		profile, err := routeProfile(cfg, "")
+		if err != nil {
+			return nil, nil, err
+		}
+		launch := cliRuntime{configPath: r.configPath, agentDir: r.agentDir}
+		addr := startupAddr
+		var stop func() error
+		if !reflect.DeepEqual(profile, startup) {
+			// Keep the old route alive for the daemon and hosts that already use it.
+			launch.transport = r.transport.Clone()
+			addr, stop, err = launch.startDaemonRoute(ctx, cfg, profile)
+			if err != nil {
+				return nil, nil, err
+			}
+		}
+		if profile.ID != "" {
+			launch.proxyURL = addr
+		}
+		env, err := launch.daemonHostEnv(ctx, hostEntry, addr)
+		if err != nil && stop != nil {
+			err = errors.Join(err, stop())
+			stop = nil
+		}
+		return env, stop, err
+	}
+}
 
 func (r *cliRuntime) daemonHostEnv(ctx context.Context, hostEntry, proxy string) ([]string, error) {
 	env := append(proxyEnv(proxy), "PIH_CONFIG="+r.configPath)

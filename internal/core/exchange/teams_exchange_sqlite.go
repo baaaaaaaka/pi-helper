@@ -76,6 +76,9 @@ func (s *Store) Request(id string) (r CLIRequest, ok bool, err error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, false, nil
 	}
+	if err == nil && r.Op == "send-file" {
+		r.File = cliAttachmentAt(s.path, r.ID, r.File)
+	}
 	return r, err == nil, err
 }
 

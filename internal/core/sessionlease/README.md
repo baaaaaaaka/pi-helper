@@ -20,11 +20,13 @@
 已回收范围。正常释放后每键最多保留两个代际文件和两个进度文件。
 释放仅改变对应代的状态字节，延迟的释放不会影响后续代。
 同机进程经 lease 的 PID、启动时间、boot ID 和 PID namespace 判据
-确认已退出后，才自动接管。同名主机的不同启动 ID 无法证明旧执行器已经停止。
+确认已退出后，才自动接管。Windows 的 Go 与 Node 记录相同的注册表 BootId
+和进程 FILETIME。同名主机的不同启动 ID 无法证明旧执行器已经停止。
 远端记录的年龄和主机心跳不参与仲裁。
 会话头的发布与崩溃残留清理由持有写权的调用方负责。
 
 ```sh
+# Windows 原生联测需要 PATH 中的 Node 22.19 或更新版本。
 go test -race -count=1 ./internal/core/sessionlease/...
 go test -run '^$' -bench . -benchmem ./internal/core/sessionlease/...
 ```

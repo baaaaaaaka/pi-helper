@@ -31,11 +31,11 @@ type PiRuntime struct {
 }
 
 type hostPool struct {
-	cfg      Config
-	proxyEnv []string
-	log      *diagnostics
-	ctl      *hostctl.Controller
-	self     lease.Ident
+	cfg     Config
+	network Network
+	log     *diagnostics
+	ctl     *hostctl.Controller
+	self    lease.Ident
 
 	admissions piAdmissions
 	compatible atomic.Bool
@@ -46,8 +46,8 @@ type hostPool struct {
 	turns      map[int64]*managedHost
 }
 
-func newHostPool(cfg Config, env []string, log *diagnostics, self lease.Ident) (*hostPool, error) {
-	h := &hostPool{cfg: cfg, proxyEnv: env, log: log, self: self, active: make(map[string]*managedHost), turns: make(map[int64]*managedHost)}
+func newHostPool(cfg Config, network Network, log *diagnostics, self lease.Ident) (*hostPool, error) {
+	h := &hostPool{cfg: cfg, network: network, log: log, self: self, active: make(map[string]*managedHost), turns: make(map[int64]*managedHost)}
 	c, err := hostctl.New(hostctl.Config{MaxHosts: hostSlots, PeakRSS: peakHostRSS, MemoryBudget: hostMemoryBudget,
 		Now: cfg.Now, Start: h.start, ReportCrash: func(hostctl.Crash) { log.failure("Pi host exit") }})
 	h.ctl = c

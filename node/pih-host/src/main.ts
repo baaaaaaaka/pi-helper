@@ -30,15 +30,17 @@ async function main() {
     let flushCache = startCompileCache(piEntry);
     const entry = piEntryURL(piEntry).href;
     process.chdir(cwd);
+    let managedProviders: readonly string[] = [];
     if (process.env.PIH_PROVIDER_POLICIES) {
         const preload = await import("../../pih-control/src/egress-preload.ts");
         flushCache ??= preload.flushCompileCache;
+        managedProviders = preload.managedProviders;
     }
     const identity = processIdentity(process.env.PIH_HOST_ID || hostname(), process.pid);
     let server: Awaited<ReturnType<typeof listen>> | undefined;
     try {
         const host = await createHost({
-            ...identity, piEntry: entry, cwd, agentDir, sessionRoot, sessionFile, stateDir, restore,
+            ...identity, piEntry: entry, cwd, agentDir, sessionRoot, sessionFile, stateDir, restore, managedProviders,
             now: Date.now, nonce: randomUUID,
             onQuit: () => retireSocket(socketPath),
             async onInteractive(interactive) {

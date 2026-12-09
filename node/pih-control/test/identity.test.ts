@@ -28,3 +28,14 @@ test("Darwin uses boot and ps start evidence to distinguish dead or reused write
     assert.equal(gone({ ...owner, boot: "earlier" }), false);
     assert.equal(gone({ ...owner, boot: "other" }), false);
 });
+
+test("Windows writes the native boot and process start values to its lease", { skip: process.platform !== "win32" }, () => {
+    const { owner, gone } = processIdentity("windows-fixture", process.pid);
+    assert.match(owner.boot, /^win-boot-\d+$/);
+    assert.match(owner.start, /^\d+$/);
+    assert.equal(owner.pidNamespace, "");
+    assert.equal(gone(owner), false);
+    assert.equal(gone({ ...owner, start: "0" }), true);
+    assert.equal(gone({ ...owner, host: "different-host", start: "0" }), false);
+    assert.equal(gone({ ...owner, boot: "other-boot", start: "0" }), false);
+});

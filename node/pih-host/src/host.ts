@@ -10,6 +10,7 @@ import { HostActivity, sessionActivity } from "./activity.ts";
 import { restoreCheckpoint, saveCheckpoint } from "./checkpoint.ts";
 import { latestForkPoint } from "./fork-point.ts";
 import { controlInteractiveMode, initialTuiMode, interactiveInput, restoreDraft, terminalRefresh } from "./pi-tui.ts";
+import { fileStamp, ManagedModelCatalog } from "./model-catalog.ts";
 import { generateTitle } from "./title.ts";
 import { VirtualTerminal } from "./virtual-terminal.ts";
 import type { TerminalClient } from "./virtual-terminal.ts";
@@ -27,6 +28,7 @@ export interface HostOptions extends LeaseOptions {
     stateDir?: string;
     restore?: boolean;
     extensionFactories?: ExtensionFactory[];
+    managedProviders?: readonly string[];
     onQuit?(): void;
     onInteractive?(host: HostedSession): Promise<void> | void;
     report(event: HostEvent): void;
@@ -87,10 +89,7 @@ function initialSelection(manager: SessionManager, settings: SettingsManager, sc
 function refreshPromptFiles(session: AgentSession, cwd: string, agentDir: string) {
     const names = ["SYSTEM.md", "APPEND_SYSTEM.md"];
     const files = [join(cwd, ".pi"), agentDir].flatMap((dir) => names.map((name) => join(dir, name)));
-    const fingerprint = () => files.map((file) => {
-        const stat = fs.statSync(file, { bigint: true, throwIfNoEntry: false });
-        return stat ? `${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}` : "";
-    }).join("|");
+    const fingerprint = () => files.map(fileStamp).join("|");
     let loaded = fingerprint();
     return async () => {
         const next = fingerprint();
@@ -101,7 +100,7 @@ function refreshPromptFiles(session: AgentSession, cwd: string, agentDir: string
 }
 
 function makeRuntime(pi: Pi, options: HostOptions, barrier: Barrier, submissions: Submissions,
-    terminal: VirtualTerminal, activity: HostActivity): CreateAgentSessionRuntimeFactory {
+    terminal: VirtualTerminal, activity: HostActivity, models: ManagedModelCatalog): CreateAgentSessionRuntimeFactory {
     const extensionFactories = [...(options.extensionFactories ?? []),
         controls(barrier, submissions, terminal, options.report)];
     return async ({ cwd, agentDir, sessionManager, sessionStartEvent }) => {
@@ -110,14 +109,16 @@ function makeRuntime(pi: Pi, options: HostOptions, barrier: Barrier, submissions
         const manager = submissions.wrapManager(sessionManager, target);
         const projectTrusted = new pi.ProjectTrustStore(agentDir).get(cwd) ?? true;
         const settingsManager = fullscreen(pi.SettingsManager.create(cwd, agentDir, { projectTrusted }));
+        const before = models.stamp();
         // Services refresh the registry after the extensions register their providers.
         const modelRuntime = await pi.ModelRuntime.create({
-            authPath: join(agentDir, "auth.json"), modelsPath: join(agentDir, "models.json"), refreshOnCreate: false,
+            authPath: join(agentDir, "auth.json"), modelsPath: models.path, refreshOnCreate: false,
         });
         const services = await pi.createAgentSessionServices({
             cwd, agentDir, settingsManager, modelRuntime,
             resourceLoaderOptions: { extensionFactories, packageCommandOutput: "capture" },
         });
+        models.remember(modelRuntime, before);
         const modelPatterns = settingsManager.getEnabledModels();
         const scope = modelPatterns?.length
             ? await pi.resolveModelScopeWithDiagnostics(modelPatterns, services.modelRuntime)
@@ -129,6 +130,7 @@ function makeRuntime(pi: Pi, options: HostOptions, barrier: Barrier, submissions
         created.session.subscribe((event) => {
             if (event.type !== "message_update" && event.type !== "bash_execution_update") activity.touch();
         });
+        if (models.enabled) models.refreshBeforePrompt(created.session);
         const bash = created.session.executeBash.bind(created.session);
         created.session.executeBash = (...args) => activity.track(() => bash(...args));
         const extensionErrors = services.resourceLoader.getExtensions().errors
@@ -198,18 +200,19 @@ export async function createHost(options: HostOptions) {
         options.report(event);
     };
     const submissions = new Submissions(options.nonce, options.now, report);
+    const models = new ManagedModelCatalog(join(options.agentDir, "models.json"), options.managedProviders ?? []);
     try {
         const pi: Pi = await import(options.piEntry);
         const manager = openInitial(pi, barrier, options);
         if (options.restore && (!options.stateDir || !options.sessionFile)) throw new Error("Restore requires state and session paths");
         const checkpoint = options.restore ? restoreCheckpoint(options.stateDir!, manager) : undefined;
         const runtime = await pi.createAgentSessionRuntime(makeRuntime(pi, { ...options, report }, barrier,
-            submissions, terminal, activity), {
+            submissions, terminal, activity, models), {
             cwd: manager.getCwd(), agentDir: options.agentDir, sessionManager: manager,
         });
         const restoreRename = pi.SessionSelectorComponent ? protectRename(pi.SessionSelectorComponent.prototype) : () => {};
         const guarded = guardedRuntime(runtime, barrier, report, submissions, activity, restoreRename);
-        return await startInteractive(pi, guarded, submissions, terminal, activity, options, checkpoint);
+        return await startInteractive(pi, guarded, submissions, terminal, activity, options, checkpoint, models);
     } catch (error) {
         barrier.close();
         throw error;
@@ -217,7 +220,8 @@ export async function createHost(options: HostOptions) {
 }
 
 async function startInteractive(pi: Pi, runtime: AgentSessionRuntime, submissions: Submissions,
-    terminal: VirtualTerminal, activity: HostActivity, options: HostOptions, checkpoint: ReturnType<typeof restoreCheckpoint>) {
+    terminal: VirtualTerminal, activity: HostActivity, options: HostOptions, checkpoint: ReturnType<typeof restoreCheckpoint>,
+    models: ManagedModelCatalog) {
     pi.initTheme(runtime.services.settingsManager.getTheme(), false);
     const mode = new pi.InteractiveMode(runtime, { terminal, tuiMode: initialTuiMode(pi.InteractiveMode.prototype),
         startupDiagnostics: runtime.takeUnreportedDiagnostics() });
@@ -229,7 +233,7 @@ async function startInteractive(pi: Pi, runtime: AgentSessionRuntime, submission
         if (checkpoint) restoreDraft(mode, checkpoint.draft);
         const refreshTerminal = await terminalRefresh(mode, terminal, options.piEntry);
         const parts: HostParts = {
-            runtime, mode, submissions, terminal, activity, options, redraw, checkpoint, refreshTerminal,
+            runtime, mode, submissions, terminal, activity, options, redraw, checkpoint, refreshTerminal, models,
         };
         const host = new HostedSession(parts);
         await activity.track(async () => {
@@ -264,6 +268,7 @@ type HostParts = {
     redraw?: () => void;
     refreshTerminal?: (environment: TerminalEnvironment) => void;
     checkpoint: ReturnType<typeof restoreCheckpoint>;
+    models: ManagedModelCatalog;
 };
 
 class HostedSession {
@@ -405,6 +410,8 @@ class HostedSession {
         this.checkTarget(q.target);
         const { runtime } = this.parts;
         const session = runtime.session;
+        await this.parts.models.refresh(runtime.services.modelRuntime, q.provider);
+        this.checkTarget(q.target);
         const model = runtime.services.modelRuntime.getModel(q.provider, q.model);
         if (!model) throw new Error("Unknown model: " + q.provider + "/" + q.model);
         await session.setModel(model);

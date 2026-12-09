@@ -15,7 +15,10 @@ import (
 )
 
 // Store uses SQLite's rollback journal so independent hosts do not share a WAL index.
-type Store struct{ db *sql.DB }
+type Store struct {
+	db   *sql.DB
+	path string
+}
 
 const (
 	exchangeName  = "exchange.sqlite"
@@ -58,7 +61,7 @@ func open(path string, mode fileMode) (*Store, error) {
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
-	return &Store{db: db}, nil
+	return &Store{db: db, path: path}, nil
 }
 
 func prepareFile(path string, mode fileMode) error {

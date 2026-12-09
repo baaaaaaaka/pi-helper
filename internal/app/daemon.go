@@ -19,10 +19,11 @@ import (
 const localSnapshotName = "local.json"
 
 type Network struct {
-	HTTP   *http.Client
-	Assets *assets.Manager
-	Env    []string
-	Close  func() error
+	HTTP    *http.Client
+	Assets  *assets.Manager
+	Env     []string
+	HostEnv func(context.Context) ([]string, func() error, error)
+	Close   func() error
 }
 
 type TeamsStartMode string
@@ -96,7 +97,7 @@ func Run(parent context.Context, cfg Config) (err error) {
 		defer func() { err = errors.Join(err, network.Close()) }()
 	}
 	self := lease.Local(cfg.Host, teamsBootID())
-	hosts, err = newHostPool(cfg, network.Env, log, self)
+	hosts, err = newHostPool(cfg, network, log, self)
 	if err != nil {
 		return err
 	}
