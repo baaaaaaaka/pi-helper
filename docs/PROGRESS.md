@@ -125,3 +125,4 @@
 - 13:14 实测问题 #9 扩大：fork 之后，父 work chat（s001）也不再处理新消息（"Reply with the word pong." 40 s 无 ACK；之前发的语音附件消息同样无响应），control chat 仍正常（st 回复正确，显示 s001、s002 都 active）。说明 fork 后 work chat 的读取或路由整体停住。已补充给 R3（见 /tmp/pih-research/work/R3.notes）。语音实测因此暂缓。
 - 13:15 R3 以扩大后的范围重新派发（保留了上次执行者留下的 fork_first_prompt_test.go）
 - 13:35 R3 合并（根因：已有收件游标的 work chat 在热轮询期结束后只靠 Graph 活动预览触发读取，预览滞后时漏读；恢复 cxp 的直接补读，fork 子 chat 确认后立即进入热轮询；限频诊断日志）。R2 合并（公式：首次使用时异步安装渲染依赖、npm 从 PATH 找，现改为 daemon 启动后预热、用私有 Node 的 npm 并带代理；清单命令；模型文案；exit 255）。下一步：重建、替换已安装的 pih、重启实测 daemon，复测
+- 13:37 复测（R2/R3 后的本地构建，daemon 日志 /tmp/pih-research/live-daemon2.log）：fork 后漏读的消息全部补读并处理（子 chat 回答 hello.txt；父 chat 依次处理语音附件与 pong）——#9 已修复。语音：以 OneDrive 引用附件发送的 voice.m4a 被当作普通文件交给 Pi，没有走 ASR 转写（待查：cxp 对音频文件附件是否转写；真实 Teams 语音消息的附件形态）。下一步：复测公式；查语音路径。
