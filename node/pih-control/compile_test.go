@@ -204,6 +204,36 @@ func BenchmarkPiImport(b *testing.B) {
 	}
 }
 
+func BenchmarkPiEgressPreload(b *testing.B) {
+	entry := os.Getenv("PIH_PI_ENTRY")
+	if entry == "" {
+		b.Skip("set PIH_PI_ENTRY inside the offline test container")
+	}
+	node := node22(b)
+	b.Setenv("PIH_COMPILE_CACHE_ROOT", b.TempDir())
+	b.Setenv("PIH_CONNECT_PROXY", "http://127.0.0.1:1")
+	b.Setenv("PIH_PROVIDER_POLICIES", "[]")
+	b.Setenv("NODE_OPTIONS", "")
+	b.Setenv("NODE_DISABLE_COMPILE_CACHE", "")
+	b.Setenv("NODE_COMPILE_CACHE", "")
+	run := func() time.Duration {
+		cmd := exec.CommandContext(b.Context(), node, PiGCFlag, "--import", "./src/egress-preload.ts", "--eval", "")
+		cmd.Env = slices.DeleteFunc(cmd.Environ(), func(value string) bool {
+			return value == "NODE_DISABLE_COMPILE_CACHE=" || value == "NODE_COMPILE_CACHE="
+		})
+		if out, err := cmd.CombinedOutput(); err != nil {
+			b.Fatalf("preload Pi egress: %v (%s)", err, out)
+		}
+		return cmd.ProcessState.UserTime() + cmd.ProcessState.SystemTime()
+	}
+	run()
+	var cpu time.Duration
+	for b.Loop() {
+		cpu += run()
+	}
+	b.ReportMetric(float64(cpu.Microseconds())/float64(b.N), "cpu-us/op")
+}
+
 func TestCompileCacheTrimsExcessBuckets(t *testing.T) {
 	node, entry := fixture(t)
 	root := t.TempDir()

@@ -28,17 +28,17 @@ node node/pih-host/src/main.ts SOCKET CWD SESSION_ROOT [SESSION_FILE] [--restore
 
 客户端逐键发帧。收到 `frame_ready` 后显示首帧，收到 `terminal_closed`
 后恢复本地模式。`terminal_reply` 带上原 `terminal_query` 的 ID。
-`attach` 支持终端能力提示。宿主在安全空闲点刷新 Pi 渲染器并重发查询。
+`attach` 协商 Kitty 键盘协议，必要时启用 modifyOtherKeys，并在断开时复位。
 
 ## 不变量
 
-只有当前终端能提交按键。接入时核对握手目标。断开后丢弃输出。
-`/quit` 执行 Pi 的原生退出。启动对话框可以在 socket 就绪后作答。
-草稿检查点按规范路径和 Pi ID 定位。关停前为有草稿的新会话发布 JSONL，
-使历史目录能发现它。恢复时选定叶节点并填入草稿，启动成功后移除检查点。
-Teams 输入在交出前核对路径与 ID。正在运行时按回合边界注入。
+只有当前终端能提交按键。挂起键只挂起当前客户端，包括自定义绑定。
+`/quit` 等 Pi 清理运行时并释放会话锁，再退出。启动对话框可在 socket 就绪后作答。
+草稿检查点按规范路径和 Pi ID 定位。为有草稿的新会话发布 JSONL。
+启动时先填草稿。日志已有新条目时沿用磁盘叶节点。启动成功后移除检查点。
+Teams 输入按回合边界注入。回合结束后，过期追加可用同一 ID 重新入队。
 续跑能力缺失时上报 `continuation unavailable`，原生队列留到下一次输入。
-扩展排给下一回合的消息保留在当前宿主。路径锁与 ID 锁交接见 pih-control。
+待重试的压缩输入和下一回合的扩展消息都会阻止回收。后者可留在宿主继续升级。
 Pi 1.8 的整屏重绘、固定 fullscreen 和退出分流依赖导出类的内部方法。
 原始公开接口探针单独运行，保留 P1-2 与 P1-16 的反例。
 

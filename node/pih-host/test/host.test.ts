@@ -4,7 +4,10 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { processIdentity } from "../../pih-control/src/identity.ts";
+import { createSessionLeases } from "../../pih-control/src/session-lease.ts";
+import { saveCheckpoint } from "../src/checkpoint.ts";
 import { createHost } from "../src/host.ts";
+import type { HostOptions } from "../src/host.ts";
 import { DEADLINE, fixture, native, pi } from "./fixture.ts";
 import { piEntry } from "./paths.ts";
 import type { HostEvent, Request, TerminalEvent } from "../src/protocol.ts";
@@ -38,7 +41,7 @@ function eventLog<T>() {
     };
 }
 
-async function hosted(t, setup = async (_f) => {}) {
+async function hosted(t, setup = async (_f) => {}, configure?: (f) => Partial<HostOptions>) {
     const f = await fixture(t);
     await setup(f);
     const out = eventLog<HostEvent>();
@@ -46,7 +49,7 @@ async function hosted(t, setup = async (_f) => {}) {
     const host = await createHost({
         ...processIdentity("pih-test", process.pid), now: () => 1, nonce: randomUUID,
         piEntry, agentDir: f.agentDir,
-        cwd: f.cwd, sessionRoot: dirname(f.path), sessionFile: f.path, report: out.add,
+        cwd: f.cwd, sessionRoot: dirname(f.path), sessionFile: f.path, report: out.add, ...configure?.(f),
     });
     f.cleanup(() => host.close());
     const command = (q: Omit<Request, "id">) => host.command({ ...q, id: randomUUID() }, tty.add);
@@ -57,6 +60,39 @@ async function hosted(t, setup = async (_f) => {}) {
     const input = (data: string) => command({ type: "terminal_input", data });
     return { f, host, out, tty, command, includeFile, ended, deliver, input };
 }
+
+test("Pi quit releases its lease before native exit", timeout, async (t) => {
+    const x = await hosted(t);
+    const options = { ...processIdentity("different-host", process.pid), nonce: randomUUID, now: () => 1 };
+    const acquire = () => createSessionLeases(dirname(x.f.path), options).acquire("path", x.f.path);
+    assert.throws(acquire, { code: "EBUSY" });
+    const nativeExit = new Error("native exit");
+    const exit = t.mock.method(process, "exit", (code) => {
+        assert.equal(code, 0);
+        throw nativeExit;
+    });
+    try {
+        await assert.rejects(Reflect.get(x.host, "parts").mode.shutdown(), (error) => error === nativeExit);
+        acquire().release();
+    } finally {
+        exit.mock.restore();
+    }
+});
+
+test("a recovered draft is already present when Pi accepts startup edits", timeout, async (t) => {
+    const nativeInit = pi.InteractiveMode.prototype.init;
+    t.mock.method(pi.InteractiveMode.prototype, "init", async function () {
+        const starting = !this.isInitialized;
+        await nativeInit.call(this);
+        if (starting) this.editor.setText(this.editor.getText() + " typed during startup");
+    });
+    const x = await hosted(t, async (f) => {
+        const session = pi.SessionManager.open(f.path, undefined, f.cwd);
+        saveCheckpoint(f.root, f.path, session, "saved draft", "fixture");
+    }, (f) => ({ restore: true, stateDir: f.root }));
+    const { input } = Reflect.get(x.host, "parts");
+    assert.equal(input.draft(), "saved draft typed during startup");
+});
 
 test("P1-2 attaches a complete fullscreen frame and suspends only the client", timeout, async (t) => {
     const x = await hosted(t);
@@ -150,6 +186,11 @@ test("pinned Teams input expires when the run ends without another boundary", ti
     await x.out.find((e) => e.type === "input" && e.status === "steer_expired" && e.inputId === "pinned");
     assert.equal((await x.ended("current")).outcome, "completed");
     assert.equal((await x.includeFile()).some((e) => e.data?.inputId === "pinned"), false);
+    await x.f.command({ op: "reply", text: "continued" });
+    assert.deepEqual(await x.deliver("pinned", "requeued after expiry"), { status: "queued" });
+    assert.deepEqual(await x.deliver("pinned", "requeued after expiry"), { status: "already_admitted" });
+    assert.equal((await x.ended("pinned")).outcome, "completed");
+    assert.equal((await x.includeFile()).filter((e) => e.data?.inputId === "pinned").length, 1);
 });
 
 test("P1-6 final uses the actual assistant entry after settle-time extension entries", timeout, async (t) => {
@@ -393,7 +434,7 @@ test("a terminal can answer a session_start prompt before startup completes", ti
     await started;
 });
 
-test("extension next-turn input prevents idle reclaim", timeout, async (t) => {
+test("extension next-turn input prevents idle reclaim without blocking upgrade", timeout, async (t) => {
     const x = await hosted(t, async (f) => {
         await writeFile(join(f.cwd, ".pi", "extensions", "queued.ts"), `
             export default pi => pi.on("session_start", () => {
@@ -404,6 +445,13 @@ test("extension next-turn input prevents idle reclaim", timeout, async (t) => {
     const state = await x.command({ type: "idle_check" });
     assert.equal(state.pendingInput, true);
     assert.equal(state.idle, false);
+    const owner = new AbortController();
+    await x.host.command({ type: "pause_input", id: "upgrade" }, x.tty.add, owner.signal);
+    const upgrading = await x.command({ type: "idle_check" });
+    assert.equal(upgrading.pendingInput, false);
+    assert.equal(upgrading.idle, false);
+    owner.abort();
+    assert.equal((await x.command({ type: "idle_check" })).pendingInput, true);
 });
 
 test("a locked selector rename is contained inside the hosted selector", timeout, async (t) => {

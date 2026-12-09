@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import type { SessionManager } from "@earendil-works/pi-coding-agent";
 
 type Entries = [NonNullable<ReturnType<SessionManager["getHeader"]>>, ...ReturnType<SessionManager["getEntries"]>];
-type Checkpoint = { draft: string; leaf: string | null; unpublished?: Entries };
+type Checkpoint = { draft: string; leaf: string | null; entryCount?: number; unpublished?: Entries };
 
 const MAX_CHECKPOINT = 16 * 1024 * 1024;
 const MAX_UNPUBLISHED_ENTRIES = 4096;
@@ -19,7 +19,7 @@ export function saveCheckpoint(root: string, path: string, session: SessionManag
     const published = fs.statSync(path, { throwIfNoEntry: false }) !== undefined;
     const id = published || draft ? session.getSessionId() : null;
     const file = location(root, path, id);
-    const checkpoint: Checkpoint = { draft, leaf: session.getLeafId() };
+    const checkpoint: Checkpoint = { draft, leaf: session.getLeafId(), entryCount: session.getEntryCount() };
     if (published) return writeCheckpoint(file, checkpoint, nonce);
     const header = session.getHeader();
     if (!header || session.getEntryCount() > MAX_UNPUBLISHED_ENTRIES) throw new Error("Invalid unpublished session");
@@ -90,7 +90,10 @@ export function restoreCheckpoint(root: string, session: SessionManager) {
         const manager = session as unknown as { _loadEntries(entries: Entries): void };
         manager._loadEntries(entries);
     }
-    if (value.leaf === null) session.resetLeaf();
-    else session.branch(value.leaf);
+    // A newer transcript takes precedence over the saved navigation position.
+    if (!published || value.entryCount === session.getEntryCount()) {
+        if (value.leaf === null) session.resetLeaf();
+        else session.branch(value.leaf);
+    }
     return { draft: value.draft, consume: () => fs.unlinkSync(file) };
 }

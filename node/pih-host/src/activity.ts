@@ -38,8 +38,8 @@ export function sessionActivity(session: AgentSession) {
     return {
         running: !session.isIdle || session.isRetrying,
         pendingInput: session.pendingMessageCount > 0 || session.hasPendingBashMessages ||
-            queues._pendingCustomMessages.length > 0 || (queues._pendingNextTurnMessages?.length ?? 0) > 0 ||
-            session.agent.hasQueuedMessages(),
+            queues._pendingCustomMessages.length > 0 || session.agent.hasQueuedMessages(),
+        nextTurn: (queues._pendingNextTurnMessages?.length ?? 0) > 0,
         question: Boolean(runner.activeUIPrompt),
         shell: session.isBashRunning,
     };

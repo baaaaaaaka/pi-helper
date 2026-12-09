@@ -39,8 +39,19 @@ export function contains(root: string, path: string) {
     return suffix !== ".." && !suffix.startsWith(".." + sep) && !isAbsolute(suffix);
 }
 
-export function parseHeader(line: string) {
-    const entry = JSON.parse(line);
+function headerCandidate(line: string) {
+    let entry: unknown;
+    try {
+        entry = JSON.parse(line);
+    } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+        return;
+    }
+    if (!entry) return;
+    return requireHeader(entry as { type?: string; id?: string; version?: number });
+}
+
+function requireHeader(entry: { type?: string; id?: string; version?: number }) {
     if (entry?.type !== "session" || typeof entry.id !== "string" || !entry.id) {
         throw new Error("Invalid Pi session header");
     }
@@ -55,14 +66,20 @@ export function readHeader(path: string) {
         if (size === 0) return undefined;
         const limit = Math.min(size, MAX_HEADER);
         let start = 0;
+        let malformed = false;
         for (let i = 0; i <= limit; i++) {
             if (i < limit && data[i] !== 10) continue;
             if (i === limit && size > MAX_HEADER && data[i] !== 10) break;
             const line = data.toString("utf8", start, i).trim();
-            if (line) return parseHeader(line);
+            if (line) {
+                const header = headerCandidate(line);
+                if (header) return header;
+                malformed = true;
+            }
             start = i + 1;
         }
         if (size > MAX_HEADER) throw new Error("Pi session header exceeds size limit");
+        if (malformed) throw new Error("Invalid Pi session header");
         return undefined;
     } finally {
         fs.closeSync(fd);

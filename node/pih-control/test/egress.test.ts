@@ -6,7 +6,7 @@ import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import { createRequire } from "node:module";
 import { connect, type AddressInfo, type Socket } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test, type TestContext } from "node:test";
 import { installEgress } from "../src/egress.ts";
@@ -234,4 +234,45 @@ test("every non-chat request entry receives the guarded fetch transport", async 
         const args = name === "cancelDeferred" ? [model, {}] : [model, {}, {}];
         assert.equal(await runtime[name](...args), "ok", name);
     }
+});
+
+test("the credentialed OpenRouter catalog uses the approved origin without redirects", async (t) => {
+    let received = 0;
+    const origin = await server(t, (req, res) => {
+        received++;
+        if (req.url?.startsWith("/redirect/")) res.writeHead(302, { location: "/never" }).end();
+        else res.end("ok");
+    });
+    const guard = installEgress(piEntry, origin.url, [{ provider: "openrouter", origins: [origin.url] }]);
+    t.after(() => guard.close());
+    const runtime = {
+        refresh(base: string) {
+            return fetch(base + "/models/user", { headers: { authorization: "Bearer fixture" } });
+        },
+    };
+    t.after(guard.attach(runtime as never));
+    assert.equal(await (await runtime.refresh(origin.url)).text(), "ok");
+    await assert.rejects(runtime.refresh(origin.url + "/redirect"), /fetch failed|redirect rejected/);
+    assert.equal(received, 2);
+    guard.replacePolicies([{ provider: "openrouter", origins: ["https://approved.invalid"] }]);
+    await assert.rejects(runtime.refresh(origin.url), /fetch failed|origin is not approved/);
+    assert.equal(received, 2);
+});
+
+test("the egress preload enables the compile cache before it imports Pi", async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "pih-egress-cache-"));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const entry = join(root, "entry.mjs");
+    await writeFile(entry, `import { getCompileCacheDir } from "node:module";
+        if (!getCompileCacheDir()) throw new Error("SDK loaded before compile cache");
+        export class ModelRuntime {}`);
+    const preload = new URL("../src/egress-preload.ts", import.meta.url);
+    const modules = dirname(dirname(require.resolve("undici/package.json")));
+    const child = spawn(process.execPath, ["--import", preload.href, entry], {
+        env: { ...process.env, NODE_PATH: modules, NODE_OPTIONS: "", NODE_COMPILE_CACHE: "",
+            NODE_DISABLE_COMPILE_CACHE: undefined, PIH_PI_ENTRY: entry, PIH_COMPILE_CACHE_ROOT: join(root, "cache"),
+            PIH_CONNECT_PROXY: "http://127.0.0.1:1", PIH_PROVIDER_POLICIES: "[]" },
+        stdio: ["ignore", "ignore", "inherit"],
+    });
+    assert.deepEqual(await once(child, "close"), [0, null]);
 });

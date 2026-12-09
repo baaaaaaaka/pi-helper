@@ -27,10 +27,13 @@ async function main() {
     if (![socketPath, cwd, sessionRoot, agentDir, stateDir, ...(sessionFile ? [sessionFile] : [])].every((path) => resolve(path) === path)) {
         throw new Error("Host paths must be absolute and normalized");
     }
-    const flushCache = startCompileCache(piEntry);
+    let flushCache = startCompileCache(piEntry);
     const entry = piEntryURL(piEntry).href;
     process.chdir(cwd);
-    if (process.env.PIH_PROVIDER_POLICIES) await import("../../pih-control/src/egress-preload.ts");
+    if (process.env.PIH_PROVIDER_POLICIES) {
+        const preload = await import("../../pih-control/src/egress-preload.ts");
+        flushCache ??= preload.flushCompileCache;
+    }
     const identity = processIdentity(process.env.PIH_HOST_ID || hostname(), process.pid);
     let server: Awaited<ReturnType<typeof listen>> | undefined;
     try {
