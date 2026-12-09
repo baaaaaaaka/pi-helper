@@ -74,6 +74,11 @@ func (e *Engine) advanceMirrorBatch(ctx context.Context, f *mirrorFile, fh *os.F
 	if err != nil {
 		return err
 	}
+	if f.ownershipErr != nil {
+		err := f.ownershipErr
+		f.ownershipErr = nil
+		return fmt.Errorf("check Pi turn ownership: %w", err)
+	}
 	thread := f.mirrorThread()
 	records, err := e.renderMirrorBatch(ctx, f, thread, outs)
 	if err != nil {
@@ -224,7 +229,11 @@ func (e *Engine) settledMirrorProgress(conv int64, records []mirrorDelivery) {
 		if r.o.Kind != transcript.OutputEnd {
 			continue
 		}
-		local := e.mirrorProgressTurn(r.o.TurnID)
+		local, err := e.progressOwner("", r.o.TurnID, e.st.TranscriptProgressTurn)
+		if err != nil {
+			e.logf("mirror progress ownership: %v", err)
+			continue
+		}
 		done, err := e.st.TranscriptProgressDone(local)
 		if err != nil {
 			e.logf("mirror progress: %v", err)
@@ -267,6 +276,7 @@ func (e *Engine) readMirrorBatch(ctx context.Context, f *mirrorFile, fh *os.File
 }
 
 func (e *Engine) resetMirrorReader(f *mirrorFile) {
+	f.ownershipErr = nil
 	f.tracker = e.mirrorTracker(f)
 	f.scan = transcript.BatchReader{}
 	f.piScanEnd = 0

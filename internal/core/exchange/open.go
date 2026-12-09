@@ -19,7 +19,7 @@ type Store struct{ db *sql.DB }
 
 const (
 	exchangeName  = "exchange.sqlite"
-	schemaVersion = 2
+	schemaVersion = 3
 	busyTimeoutMS = 5000
 )
 
@@ -135,7 +135,7 @@ func openSchema(db *sql.DB, path string, mode fileMode) error {
 		return err
 	}
 	if mode == readOnly {
-		if v == 1 {
+		if v == 1 || v == 2 {
 			return nil // Readers only use the original CLI and receipt tables.
 		}
 		return checkVersion(v)
@@ -179,11 +179,19 @@ func initSchema(db *sql.DB) (err error) {
 		if _, err = tx.Exec(exchangeDDL); err != nil {
 			return err
 		}
-	case 1:
+	case 1, 2:
 	default:
 		return checkVersion(v)
 	}
-	if _, err = tx.Exec(hostImagesDDL); err != nil {
+	if v < 2 {
+		if _, err = tx.Exec(hostImagesDDL); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.Exec(`ALTER TABLE requests ADD COLUMN files_dir TEXT NOT NULL DEFAULT ''`); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(`ALTER TABLE results ADD COLUMN host_disposition TEXT NOT NULL DEFAULT ''`); err != nil {
 		return err
 	}
 	if _, err = tx.Exec(fmt.Sprintf("PRAGMA user_version=%d", schemaVersion)); err != nil {

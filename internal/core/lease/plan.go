@@ -50,7 +50,7 @@ func plan(cfg *Config, p paths, v view, gen int64, why string) Plan {
 		pl.Quiet = gap
 	} else {
 		pl.Src = p.dbPath(r.DB)
-		here := cfg.Self.sameMachine(r) || cfg.Self.rebooted(r)
+		here := cfg.Self.sameMachine(r)
 		dead := cfg.dead(r)
 		pl.InPlace = !gap && here && (r.State == Released || dead)
 		pl.Quiet = gap || (r.State == Active && !dead)

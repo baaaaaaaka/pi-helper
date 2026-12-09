@@ -97,7 +97,7 @@ func (e *Engine) cmdFork(ctx context.Context, j cmdJob, cs *convState) {
 	// wait either) is cut at the last completed turn, so the child never
 	// holds a half-finished one.
 	cutoff := ""
-	if running {
+	if _, pi := transcript.ParsePiThreadID(threadID); running && !pi {
 		cutoff = e.lastCompletedCodexTurn(cs.id)
 	}
 	// Until the child is bound, discovery leaves new rollouts alone: the
@@ -435,6 +435,10 @@ func (e *Engine) forkSettled(tx *store.Tx, r store.Outbox) error {
 	if !isForkMarker(r) {
 		return nil
 	}
+	dropped, err := forkHistoryDropped(tx, r)
+	if err != nil || dropped {
+		return err
+	}
 	c, ok, err := tx.Conversation(r.ConvID)
 	if err != nil || !ok {
 		return err
@@ -459,6 +463,10 @@ func (e *Engine) forkSettled(tx *store.Tx, r store.Outbox) error {
 	}
 	e.wakeSender()
 	return nil
+}
+
+func forkHistoryDropped(tx *store.Tx, r store.Outbox) (bool, error) {
+	return tx.DroppedMirrorBefore(r.ConvID, r.Seq, fmt.Sprintf("mirror:*@c%d:*", r.ConvID))
 }
 
 func isForkMarker(r store.Outbox) bool {
@@ -500,20 +508,32 @@ func (e *Engine) reportInterruptedSend(tx *store.Tx, row store.Outbox) error {
 // forkSweep removes the snapshots no import job reads any more (mirror
 // goroutine: after a fork's history was published, and at start).
 func (e *Engine) forkSweep() {
+	e.sweepForkDirectory(os.ReadDir)
+}
+
+func (e *Engine) sweepForkDirectory(readDir func(string) ([]os.DirEntry, error)) {
 	dir := e.forkDir()
 	if dir == "" {
 		return
 	}
-	if e.imp.forking.Load() > 0 {
-		e.imp.sweep.Store(true) // a snapshot may be waiting for its job: later
+	ents, err := readDir(dir)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			e.logf("list fork snapshots: %v", err)
+			e.imp.sweep.Store(true)
+		}
 		return
 	}
-	ents, err := os.ReadDir(dir)
-	if err != nil {
+	// An inventory entry published before its job can only be removed
+	// after the fork finishes registering the job.
+	if e.imp.forking.Load() > 0 {
+		e.imp.sweep.Store(true)
 		return
 	}
 	jobs, err := e.st.ImportJobs()
 	if err != nil {
+		e.logf("read fork snapshot jobs: %v", err)
+		e.imp.sweep.Store(true)
 		return
 	}
 	used := map[string]bool{}

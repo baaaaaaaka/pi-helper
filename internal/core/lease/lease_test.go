@@ -269,8 +269,7 @@ func TestDeadOwnerHereAndRebootedHost(t *testing.T) {
 		t.Fatalf("dead plan: %+v", pl)
 	}
 	h.Activate()
-	// The host rebooted after the record's last renewal: its old process
-	// is dead whatever its pid.
+	// A different boot is ambiguous, even when its timestamp is newer.
 	after := ident("a", 2)
 	after.Boot = "boot-new"
 	e.alive[2] = true
@@ -281,8 +280,8 @@ func TestDeadOwnerHereAndRebootedHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pl := h2.Plan(); pl.Why != "dead" || !pl.InPlace || pl.Quiet {
-		t.Fatalf("rebooted plan: %+v", pl)
+	if pl := h2.Plan(); pl.Why != "stale" || pl.InPlace || !pl.Quiet {
+		t.Fatalf("different boot plan: %+v", pl)
 	}
 }
 

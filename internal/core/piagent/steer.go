@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/baaaaaaaka/pi-helper/internal/agent/pitranscript"
 	"github.com/baaaaaaaka/pi-helper/internal/agent/session"
 	"github.com/baaaaaaaka/pi-helper/internal/core/engine"
 	"github.com/baaaaaaaka/pi-helper/internal/hostframe"
@@ -29,8 +30,11 @@ func (a *Adapter) CurrentTurn(convID int64, thread string) string {
 
 func (a *Adapter) Steer(ctx context.Context, req engine.TurnRequest, expected string) error {
 	r := a.activeAttempt(req.ConvID)
-	if r == nil || r.remote != nil || !r.matchesThread(req.ThreadID) {
+	if r == nil || !r.matchesThread(req.ThreadID) {
 		return engine.ErrSteerExpired
+	}
+	if r.remote != nil {
+		return r.steerRemote(ctx, req, expected)
 	}
 	q, err := delivery(req)
 	if err != nil {
@@ -112,14 +116,32 @@ func (a *Adapter) ObserveSteer(ctx context.Context, _ int64, thread, key, expect
 			return "", false, err
 		}
 	}
-	tree, err := readTarget(ctx, id)
+	tree, err := readSteerTarget(ctx, id)
 	if errors.Is(err, os.ErrNotExist) {
 		return "", stopped, nil
 	}
 	if err != nil {
+		if stopped && ctx.Err() == nil {
+			return "", true, nil // the queue can move on as unconfirmed
+		}
 		return "", false, err
 	}
+	return steerEvidence(tree, key, expected, stopped)
+}
+
+func readSteerTarget(ctx context.Context, id session.SessionID) (*pitranscript.Tree, error) {
+	tree, err := readTarget(ctx, id)
+	if errors.Is(err, pitranscript.ErrTreeByteLimit) {
+		return readRecentTarget(ctx, id)
+	}
+	return tree, err
+}
+
+func steerEvidence(tree *pitranscript.Tree, key, expected string, stopped bool) (string, bool, error) {
 	_, run, found, err := tree.Lookup(key)
+	if err == nil && !found {
+		_, run, found, err = tree.Lookup(remoteSteerKey(key))
+	}
 	if err != nil || found {
 		if run.RunID != "" && run.RunID != expected {
 			return "", false, errors.New("Pi steering input belongs to another run")

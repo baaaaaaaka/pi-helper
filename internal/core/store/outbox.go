@@ -240,7 +240,7 @@ func (t *Tx) beginSend(id int64, recoveryTurn bool) (string, error) {
 		return "", err
 	}
 	tok := hex.EncodeToString(b[:])
-	return tok, t.outMove(id, []string{OutQueued}, `state = 'sending', attempt_token = ?`, tok)
+	return tok, t.outMove(id, []string{OutQueued}, `state = 'sending', attempt_token = ?, attempt_chat = (SELECT ext_chat_id FROM conversations WHERE id=outbox.conv_id)`, tok)
 }
 
 // SeparateConfirmation durably selects the ordinary POST path before sending.
@@ -408,4 +408,12 @@ func (t *Tx) RehashLegacy(hash func(body string) []byte) (int, error) {
 		}
 	}
 	return len(rows), nil
+}
+
+// DroppedMirrorBefore checks for a permanent failure in one import namespace.
+func (t *Tx) DroppedMirrorBefore(conv, seq int64, namespace string) (bool, error) {
+	var found bool
+	err := t.row(`SELECT EXISTS(SELECT 1 FROM outbox WHERE conv_id=? AND seq<? AND state='dropped' AND kind='mirror' AND delivery_key GLOB ?)`,
+		conv, seq, namespace).Scan(&found)
+	return found, err
 }

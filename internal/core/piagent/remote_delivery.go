@@ -12,36 +12,57 @@ import (
 	"github.com/baaaaaaaka/pi-helper/internal/core/exchange"
 )
 
-// DeliverRemote only uses a live local host. The mailbox has already committed
-// the handoff marker, so failures after sending admission are ambiguous.
-func DeliverRemote(ctx context.Context, hosts HostControl, id session.SessionID, req exchange.HostRequest) (exchange.CLIResult, error) {
+// DeliverRemote sends a claimed request to the live host. A returned observer
+// owns the connection until it sees an input-specific disposition.
+func DeliverRemote(ctx, observeCtx context.Context, hosts HostControl, id session.SessionID, req exchange.HostRequest) (exchange.CLIResult, *RemoteAdmission, error) {
 	ref, found, err := hosts.Find(ctx, id)
 	if err != nil {
-		return exchange.CLIResult{}, err
+		return exchange.CLIResult{}, nil, err
 	}
 	if !found {
-		return exchange.CLIResult{Error: remoteNoHost}, nil
+		return exchange.CLIResult{Error: remoteNoHost}, nil, nil
 	}
-	defer ref.Release()
 	w, t, err := dial(ctx, ref.Endpoint())
 	if err != nil {
-		return exchange.CLIResult{}, err
+		ref.Release()
+		return exchange.CLIResult{}, nil, err
 	}
-	defer w.close()
+	observer := &RemoteAdmission{wire: w, key: req.ID, target: t, release: ref.Release}
+	var keep bool
+	defer func() {
+		if !keep {
+			observer.Close()
+		}
+	}()
 	if t.session() != id {
-		return exchange.CLIResult{Error: remoteNoHost}, nil
+		return exchange.CLIResult{Error: remoteNoHost}, nil, nil
 	}
 	switch req.Operation {
-	case exchange.HostInput:
-		return admitRemote(w, t, req)
+	case exchange.HostInput, exchange.HostSteer:
+		receipt, err := admitRemote(observer, req)
+		if err != nil || receipt.Error != "" {
+			return receipt, nil, err
+		}
+		if err := w.rebind(observeCtx); err != nil {
+			return exchange.CLIResult{}, nil, err
+		}
+		keep = true
+		return receipt, observer, nil
 	case exchange.HostCancel:
-		return cancelRemote(ctx, w, t, ref.Endpoint(), req.TargetInput)
+		receipt, err := cancelRemote(ctx, w, t, ref.Endpoint(), req.TargetInput)
+		return receipt, nil, err
+	case exchange.HostSettings:
+		if err := verifyLiveSettings(w, t, req.Model, req.Effort); err != nil {
+			return exchange.CLIResult{Error: err.Error()}, nil, nil
+		}
+		return exchange.CLIResult{}, nil, nil
 	default:
-		return exchange.CLIResult{Error: "unknown remote Pi operation"}, nil
+		return exchange.CLIResult{Error: "unknown remote Pi operation"}, nil, nil
 	}
 }
 
-func admitRemote(w *wire, t target, req exchange.HostRequest) (exchange.CLIResult, error) {
+func admitRemote(observer *RemoteAdmission, req exchange.HostRequest) (exchange.CLIResult, error) {
+	w, t := observer.wire, observer.target
 	turn := engine.TurnRequest{TurnKey: req.ID, Text: req.Message, Model: req.Model, Effort: req.Effort, Queue: req.Queue}
 	for _, path := range req.Images {
 		if path != "" {
@@ -52,12 +73,15 @@ func admitRemote(w *wire, t target, req exchange.HostRequest) (exchange.CLIResul
 	if err != nil {
 		return exchange.CLIResult{Error: err.Error()}, nil
 	}
-	if err := configure(w, &attempt{target: t}, turn); err != nil {
+	if req.Operation == exchange.HostSteer {
+		q.Mode, q.ExpectedRun = "steer", req.TargetInput
+		observer.expected = req.TargetInput
+	} else if err := configure(w, &attempt{target: t}, turn); err != nil {
 		return exchange.CLIResult{Error: err.Error()}, nil
 	}
 	q.Target = &t
 	var reply struct{ Status string }
-	if err := w.call(q, &reply, nil); err != nil {
+	if err := w.call(q, &reply, observer.note); err != nil {
 		var rejected *replyError
 		if errors.As(err, &rejected) {
 			return exchange.CLIResult{Error: err.Error()}, nil
@@ -69,6 +93,8 @@ func admitRemote(w *wire, t target, req exchange.HostRequest) (exchange.CLIResul
 		return exchange.CLIResult{}, nil
 	case "wrong_target":
 		return exchange.CLIResult{Error: remoteNoHost}, nil
+	case "steer_expired":
+		return exchange.CLIResult{Error: remoteSteerExpired}, nil
 	default:
 		return exchange.CLIResult{}, fmt.Errorf("remote Pi admission reported %q", reply.Status)
 	}

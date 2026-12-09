@@ -208,6 +208,7 @@ func (e *Engine) importApply(ctx context.Context) {
 	jobs, err := e.st.ImportJobs()
 	if err != nil {
 		e.logf("import: %v", err)
+		e.retryImport(now)
 		return
 	}
 	retry := false
@@ -220,11 +221,15 @@ func (e *Engine) importApply(ctx context.Context) {
 		}
 	}
 	if retry {
-		e.imp.mu.Lock()
-		e.imp.retryAt = now.Add(e.t.Discovery)
-		e.imp.mu.Unlock()
-		e.imp.pending.Store(true)
+		e.retryImport(now)
 	}
+}
+
+func (e *Engine) retryImport(now time.Time) {
+	e.imp.mu.Lock()
+	e.imp.retryAt = now.Add(e.t.Discovery)
+	e.imp.mu.Unlock()
+	e.imp.pending.Store(true)
 }
 
 func (e *Engine) importProgress(tx *store.Tx, f *mirrorFile, posted int) error {

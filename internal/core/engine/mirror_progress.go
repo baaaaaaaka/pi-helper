@@ -10,22 +10,51 @@ import (
 	"github.com/baaaaaaaka/pi-helper/internal/core/store"
 )
 
-func (e *Engine) newMirrorTracker(thread string, off, line int64, skip transcript.Skip) *transcript.Tracker {
-	t := transcript.NewTracker(thread, off, line, skip)
+func (e *Engine) newMirrorTracker(f *mirrorFile, skip transcript.Skip) *transcript.Tracker {
+	t := transcript.NewTracker(f.src.ThreadID, f.src.Offset, f.src.Line, skip)
 	t.StableFallbackIDs()
 	t.HelperProgressByClient(func(client, turn string) bool {
-		e.mirror.mu.Lock()
-		defer e.mirror.mu.Unlock()
-		local := e.mirror.progressTurns[turn]
-		if local == 0 {
-			local = e.mirror.progressClients[client]
-			if local != 0 && turn != "" {
-				e.mirror.progressTurns[turn] = local
-			}
+		if f.ownershipErr != nil {
+			return false
 		}
-		return local != 0
+		id, err := e.progressOwner(client, turn, e.st.TranscriptProgressTurn)
+		f.ownershipErr = err
+		return id != 0
 	})
 	return t
+}
+
+func (e *Engine) progressOwner(client, native string, lookup func(string, string) (int64, error)) (int64, error) {
+	if client == "" {
+		client = native
+	}
+	e.mirror.mu.Lock()
+	local := e.mirror.progressTurns[native]
+	if local == 0 {
+		local = e.mirror.progressClients[client]
+	}
+	e.mirror.mu.Unlock()
+	if local == 0 && (client != "" || native != "") {
+		var err error
+		stable, _, _ := strings.Cut(client, ":attempt:")
+		local, err = lookup(stable, native)
+		if err != nil {
+			return 0, err
+		}
+	}
+	if local != 0 && native != "" {
+		e.mirror.mu.Lock()
+		rememberProgressOwner(e.mirror.progressTurns, native, local)
+		e.mirror.mu.Unlock()
+	}
+	return local, nil
+}
+
+func rememberProgressOwner(owners map[string]int64, key string, id int64) {
+	if _, seen := owners[key]; !seen && len(owners) >= mirrorOwnerCache {
+		clear(owners)
+	}
+	owners[key] = id
 }
 
 // thread/start can create a rollout before its binding callback runs. An

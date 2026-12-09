@@ -66,7 +66,11 @@ func (e *Engine) enqueueMirrorBatch(tx *store.Tx, f *mirrorFile, thread string, 
 				return err
 			}
 			batch.msgs = nil
-			if err := tx.CompleteTranscriptProgress(e.mirrorProgressTurn(r.o.TurnID), r.o.TurnID); err != nil {
+			local, err := e.progressOwner("", r.o.TurnID, tx.TranscriptProgressTurn)
+			if err != nil {
+				return err
+			}
+			if err := tx.CompleteTranscriptProgress(local, r.o.TurnID); err != nil {
 				return err
 			}
 			batch.released = true
@@ -99,7 +103,11 @@ func (e *Engine) enqueueMirrorBatch(tx *store.Tx, f *mirrorFile, thread string, 
 
 func (e *Engine) unrecordedMirrorDelivery(tx *store.Tx, r mirrorDelivery) (bool, error) {
 	if r.o.Kind == transcript.OutputStatus || r.o.Kind == transcript.OutputCompact {
-		if local := e.mirrorProgressTurn(r.o.TurnID); local != 0 {
+		local, err := e.progressOwner("", r.o.TurnID, tx.TranscriptProgressTurn)
+		if err != nil {
+			return false, err
+		}
+		if local != 0 {
 			gap, err := tx.TranscriptProgressGap(local)
 			if err != nil || gap {
 				return false, err
@@ -108,12 +116,6 @@ func (e *Engine) unrecordedMirrorDelivery(tx *store.Tx, r mirrorDelivery) (bool,
 	}
 	seen, err := tx.RecordedParts(r.msgs)
 	return !seen, err
-}
-
-func (e *Engine) mirrorProgressTurn(turn string) int64 {
-	e.mirror.mu.Lock()
-	defer e.mirror.mu.Unlock()
-	return e.mirror.progressTurns[turn]
 }
 
 func (e *Engine) announceMirrorChat(tx *store.Tx, id int64, label string, batch *mirrorOutbox) (bool, error) {

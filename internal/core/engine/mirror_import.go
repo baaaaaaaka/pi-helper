@@ -195,7 +195,9 @@ func (e *Engine) installMirrorImport(src store.TranscriptSource, job importJob) 
 
 // mirrorTracker is a tracker for f at its persisted cursor.
 func (e *Engine) mirrorTracker(f *mirrorFile) *transcript.Tracker {
-	t := e.newMirrorTracker(f.src.ThreadID, f.src.Offset, f.src.Line, e.mirrorSkip)
+	t := e.newMirrorTracker(f, func(client, turn string) bool {
+		return e.mirrorSkip(f, client, turn)
+	})
 	e.restoreInfo(f, t)
 	if f.proof.AnchorEnd == f.src.Offset {
 		if err := t.SetPiProof(f.src.Path, f.proof.Device, f.src.Inode, f.proof.Anchor); err != nil {

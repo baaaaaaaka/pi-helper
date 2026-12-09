@@ -5,8 +5,7 @@ maintenance and updates. The store owns admission, outbox state and recovery.
 
 Use `New(Config)` with a store, a channel and an `Agent`. `QuestionAgent`
 adds interactive questions. The engine uses the M06 command grammar and
-message catalog. Goal reserves its command and storage fields.
-`Config.SessionsDir` points to the Pi session root.
+message catalog. `Config.SessionsDir` points to the Pi session root.
 
 ## Pi sessions
 
@@ -47,6 +46,9 @@ message catalog. Goal reserves its command and storage fields.
   parent. Fork import checks the snapshot header against the child binding.
 - If recording a Teams shutdown fails, the engine clears shutdown intent
   and wakes the receiver, activity scanner and turn runner.
+- Outbox attempts retain the destination chat. Fork imports keep active snapshots
+  and withhold completion after a known history rejection. Remote recovery uses
+  mailbox and transcript evidence. Indexed ownership lookups cover cache misses.
 
 ## Tests
 
@@ -55,6 +57,4 @@ go test -race -count=1 ./internal/core/engine/...
 go test -run '^$' -bench 'BenchmarkHotMirrorNotDue|BenchmarkPi|BenchmarkQuietBindingsDispatch' -benchmem ./internal/core/engine/...
 ./scripts/check.sh
 ```
-Engine tests use a fake channel and agent. The offline
-[scenario runner](../../../e2e/scenarios/README.md) runs
-`TestForkFirstPromptWithStaleActivity` against fake Graph and real Pi.
+The [offline scenarios](../../../e2e/scenarios/README.md) use fake Graph and real Pi.

@@ -24,3 +24,7 @@ inside `Store.Update`. Check them with `Tx.UnsupportedLevel` inside
 
 Run `go test -race -count=1 ./internal/core/store/... ./internal/provider/...`
 and `./scripts/check.sh` from the repository root.
+
+Outbox attempts retain their original chat for read-back after recreation.
+History relocation updates both tracked sources and queued imports.
+Mirror ownership and progress use indexed point lookups.

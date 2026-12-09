@@ -186,6 +186,7 @@ func removeMirrorCheckpointSchema(t *testing.T, s *Store) {
 	for _, ddl := range []string{
 		"DROP TABLE mirror_checkpoints", "DROP INDEX outbox_held_turn",
 		"ALTER TABLE turns DROP COLUMN transcript_gap", "ALTER TABLE outbox DROP COLUMN recovery_review",
+		"ALTER TABLE outbox DROP COLUMN attempt_chat", "DROP INDEX turns_mirror_owner",
 	} {
 		_, err := s.w.Exec(ddl)
 		mustT(t, err)

@@ -206,6 +206,7 @@ type OutMsg struct {
 
 // Outbox is an outbox row.
 type Outbox struct {
+	AttemptChat   string
 	AppendTo      string
 	HoldTurn      int64
 	BatchHead     int64

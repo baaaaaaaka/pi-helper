@@ -418,7 +418,7 @@ func (e *Engine) tryStart(ctx context.Context, id int64, sem chan struct{}) bool
 	if control && tr.ResumeFrom == 0 {
 		e.afterControlStart(ctl) // batch B
 	}
-	rs := &runState{turnID: tr.ID, clientKey: tr.TurnKey, done: make(chan struct{}), request: request}
+	rs := &runState{turnID: tr.ID, clientKey: req.TurnKey, done: make(chan struct{}), request: request}
 	e.mu.Lock()
 	cs.running = rs
 	e.indexReadLocked(cs)
@@ -501,6 +501,14 @@ func (e *Engine) confirmTurnStart(tr store.Turn) bool {
 	return ready
 }
 
+func (e *Engine) useTranscriptProgress(thread string) bool {
+	if a, ok := e.ag.(interface{ TranscriptProgressFor(string) bool }); ok {
+		return a.TranscriptProgressFor(thread)
+	}
+	a, ok := e.ag.(TranscriptAgent)
+	return ok && a.TranscriptProgress()
+}
+
 // execTurn runs one turn and records its outcome.
 func (e *Engine) execTurn(ctx context.Context, cs *convState, tr store.Turn, req TurnRequest, rs *runState) {
 	defer close(rs.done)
@@ -525,7 +533,7 @@ func (e *Engine) execTurn(ctx context.Context, cs *convState, tr store.Turn, req
 		}
 	}
 	transcriptProgress := false
-	if a, ok := e.ag.(TranscriptAgent); ok && a.TranscriptProgress() && e.cfg.SessionsDir != "" && kind == store.KindWork && rs.request == "" && !e.historyBlocked(id, req.ThreadID) {
+	if e.cfg.SessionsDir != "" && kind == store.KindWork && rs.request == "" && !e.historyBlocked(id, req.ThreadID) && e.useTranscriptProgress(req.ThreadID) {
 		// Persist ownership before allowing the agent to write any record.
 		if err := e.persist(ctx, "assign transcript progress", func(tx *store.Tx) error { return tx.SetTranscriptProgress(tr.ID) }); err != nil {
 			e.logf("assign progress of %s: %v", label, err)
@@ -538,7 +546,7 @@ func (e *Engine) execTurn(ctx context.Context, cs *convState, tr store.Turn, req
 		cs.transcriptOpen = true
 		e.mu.Unlock()
 		e.mirror.mu.Lock()
-		e.mirror.progressClients[tr.TurnKey] = tr.ID
+		rememberProgressOwner(e.mirror.progressClients, tr.TurnKey, tr.ID)
 		e.mirror.mu.Unlock()
 		defer func() {
 			if tr.CodexTurnID != "" {
@@ -646,7 +654,7 @@ func (e *Engine) execTurn(ctx context.Context, cs *convState, tr store.Turn, req
 			tr.CodexTurnID = codexTurnID
 			if transcriptProgress {
 				e.mirror.mu.Lock()
-				e.mirror.progressTurns[codexTurnID] = tr.ID
+				rememberProgressOwner(e.mirror.progressTurns, codexTurnID, tr.ID)
 				e.mirror.mu.Unlock()
 			}
 			if err := e.persist(ctx, "record native acceptance", func(tx *store.Tx) error {
@@ -1349,7 +1357,7 @@ func (e *Engine) reconcileTurn(ctx context.Context, cs *convState, tr store.Turn
 		threadID = e.turnThread(cs, tr)
 	}
 	tr.ThreadID = threadID
-	rs := &runState{turnID: tr.ID, clientKey: tr.TurnKey, done: make(chan struct{})}
+	rs := &runState{turnID: tr.ID, clientKey: e.nativeAttemptKey(tr), done: make(chan struct{})}
 	e.mu.Lock()
 	cs.running = rs
 	e.indexReadLocked(cs)
@@ -1381,7 +1389,7 @@ func (e *Engine) reconcileTurn(ctx context.Context, cs *convState, tr store.Turn
 	}
 	back := time.Second
 	for attempt := 1; ; attempt++ {
-		found, ok, err := e.ag.Lookup(ctx, cs.id, threadID, e.nativeAttemptKey(tr))
+		found, ok, watchRemote, err := e.recoveryLookup(ctx, cs.id, threadID, e.nativeAttemptKey(tr))
 		if ctx.Err() != nil {
 			return
 		}
@@ -1398,7 +1406,7 @@ func (e *Engine) reconcileTurn(ctx context.Context, cs *convState, tr store.Turn
 		case err == nil && ok && tr.Steering:
 			delivered = true
 			out = found
-		case err == nil && !ok:
+		case err == nil && !ok && !watchRemote:
 			if tr.ResumeFrom != 0 {
 				e.pauseContinuation(cs, tr, catalogText("runner.reconcile-turn.recovery-could-not-confirm-the-submitted"))
 				return
@@ -1408,15 +1416,15 @@ func (e *Engine) reconcileTurn(ctx context.Context, cs *convState, tr store.Turn
 			} else {
 				out = TurnOutcome{NotStarted: true, Unconfirmed: true, Status: StatusFailed, Error: "not recorded by Pi"}
 			}
-		case err == nil && ok && found.Status == StatusInProgress && e.previousExecutorStopped(cs.id):
+		case err == nil && ok && found.Status == StatusInProgress && !watchRemote && e.previousExecutorStopped(cs.id):
 			out = TurnOutcome{CodexTurnID: found.CodexTurnID, Status: StatusInterrupted, ResumeAfterInterruption: true, Error: catalogText("runner.reconcile-turn.the-previous-helper-stopped-and-its")}
-		case err == nil && found.Status != StatusInProgress:
+		case err == nil && ok && found.Status != StatusInProgress:
 			out = found
 			if out.CodexTurnID != "" && !tr.Steering {
 				_, shared := e.ag.(TUIAgent)
 				e.mirrorSkipTurnMode(out.CodexTurnID, shared)
 			}
-		case attempt >= 4:
+		case attempt >= 4 && !watchRemote:
 			if tr.ResumeFrom != 0 {
 				e.pauseContinuation(cs, tr, catalogText("runner.reconcile-turn.recovery-could-not-confirm-a-terminal"))
 				return
@@ -1443,7 +1451,7 @@ func (e *Engine) reconcileTurn(ctx context.Context, cs *convState, tr store.Turn
 				out = TurnOutcome{Status: StatusInterrupted, Error: catalogText("runner.reconcile-turn.turn-still-active-after-restart-execution")}
 			}
 		default:
-			if err != nil {
+			if err != nil && (attempt <= 4 || attempt%30 == 0) {
 				e.logf("reconcile turn %d in %s (attempt %d): %v", tr.ID, cs.label, attempt, err)
 			}
 			select {
@@ -1451,7 +1459,7 @@ func (e *Engine) reconcileTurn(ctx context.Context, cs *convState, tr store.Turn
 				return
 			case <-time.After(back):
 			}
-			back *= 2
+			back = min(back*2, 10*time.Second)
 			continue
 		}
 		break
@@ -1466,6 +1474,16 @@ func (e *Engine) reconcileTurn(ctx context.Context, cs *convState, tr store.Turn
 		return
 	}
 	e.finishReconciled(ctx, cs, tr, out)
+}
+
+func (e *Engine) recoveryLookup(ctx context.Context, conv int64, thread, key string) (TurnOutcome, bool, bool, error) {
+	if a, ok := e.ag.(interface {
+		LookupRecovery(context.Context, int64, string, string) (TurnOutcome, bool, bool, error)
+	}); ok {
+		return a.LookupRecovery(ctx, conv, thread, key)
+	}
+	out, found, err := e.ag.Lookup(ctx, conv, thread, key)
+	return out, found, false, err
 }
 
 // reconcileReadWait bounds how long a reconciled turn's notice waits for

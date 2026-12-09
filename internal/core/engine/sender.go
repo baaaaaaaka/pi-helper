@@ -272,6 +272,19 @@ func (e *Engine) sendPass(ctx context.Context, sem chan struct{}) time.Duration 
 					continue
 				}
 			}
+			if strings.HasPrefix(r.DeliveryKey, forkMarkPrefix) {
+				dropped, err := forkHistoryDropped(tx, r)
+				if err != nil {
+					return err
+				}
+				if dropped {
+					if err := tx.Drop(r.ID, "fork history contains a rejected part"); err != nil {
+						return err
+					}
+					soon(e.t.Tick)
+					continue
+				}
+			}
 			// The send slot first: a write token taken while every slot
 			// is busy would be wasted (review L9).
 			select {
@@ -843,10 +856,7 @@ func (e *Engine) resolvePass(ctx context.Context) time.Duration {
 		return e.t.Tick
 	}
 	for _, row := range pending {
-		if cs := e.conv(row.ConvID); cs != nil {
-			e.mu.Lock()
-			chat := cs.chat
-			e.mu.Unlock()
+		if chat := e.readbackChat(row); chat != "" {
 			since := fromMS(row.CreatedAt).Add(-time.Minute)
 			if old := windows[chat]; old == nil || since.Before(old.since) {
 				windows[chat] = &resolverReadback{since: since}
@@ -873,6 +883,18 @@ type resolverReadback struct {
 	err     error
 }
 
+func (e *Engine) readbackChat(r store.Outbox) string {
+	if r.AttemptChat != "" {
+		return r.AttemptChat
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if cs := e.convs[r.ConvID]; cs != nil {
+		return cs.chat
+	}
+	return ""
+}
+
 func (e *Engine) resolveOne(ctx context.Context, id int64) { e.resolveOneWithReadback(ctx, id, nil) }
 func (e *Engine) resolveOneWithReadback(ctx context.Context, id int64, windows map[string]*resolverReadback) {
 	var r store.Outbox
@@ -890,12 +912,11 @@ func (e *Engine) resolveOneWithReadback(ctx context.Context, id int64, windows m
 		e.mu.Unlock()
 		return
 	}
-	cs := e.conv(r.ConvID)
-	if cs == nil {
+	chat := e.readbackChat(r)
+	if chat == "" {
 		return
 	}
 	e.mu.Lock()
-	chat := cs.chat
 	u := e.unknown[id]
 	e.mu.Unlock()
 	if u == nil {

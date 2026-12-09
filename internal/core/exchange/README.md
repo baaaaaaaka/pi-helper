@@ -11,7 +11,9 @@ SQLite 使用 DELETE 回滚日志和 FULL 同步。共享文件系统必须提�
   保存进度和最终结果，新 owner 先查最终结果，再决定是否继续业务。
 - owner 用 `EnsureHost` 幂等提交输入或定向取消。会话标识由共享根目录
   下的相对路径和会话头 ID 组成。目标主机用 `HostIDs` 分页，通过
-  `DeliverHost` 调用宿主。owner 用 `HostResult` 读取回执。
+  `DeliverHost` 调用宿主。owner 用 `HostResult` 读取回执，
+  用 `HostPending` 随 owner 重启恢复待领取请求。
+  宿主后续确认的输入结果由 `RecordHostDisposition` 记在接单回执上。
   `WithdrawHost` 只撤回尚未领取的请求。
 - 宿主调用结束后才能用 `RecoverHost` 恢复该请求。对账回调按请求 ID
   查持久回执或 `pih.input` 证据。

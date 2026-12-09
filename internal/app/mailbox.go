@@ -60,10 +60,7 @@ func (r teamsRuntime) runMailbox(ctx context.Context, notifier *teamsWorkflowNot
 			}
 			after = r.drainMailbox(ctx, mail, owner, now, after)
 			if !now.Before(nextExpiry) {
-				if _, err := mail.Expire(now.Add(-mailboxRetention)); err != nil {
-					r.log.failure("Teams mailbox expiry")
-				}
-				nextExpiry = now.Add(mailboxExpireEvery)
+				nextExpiry = r.expireMailbox(mail, now)
 			}
 		}
 		r.log.tickEnd("mailbox", &started)
@@ -73,6 +70,17 @@ func (r teamsRuntime) runMailbox(ctx context.Context, notifier *teamsWorkflowNot
 		case <-ticker.C:
 		}
 	}
+}
+
+func (r teamsRuntime) expireMailbox(mail *exchange.Store, now time.Time) time.Time {
+	expired, err := mail.Expire(now.Add(-mailboxRetention))
+	if err != nil {
+		r.log.failure("Teams mailbox expiry")
+	}
+	if err != nil || len(expired) != 0 {
+		return now.Add(mailboxInterval)
+	}
+	return now.Add(mailboxExpireEvery)
 }
 
 func (r teamsRuntime) drainMailbox(ctx context.Context, mail *exchange.Store, owner mailboxOwner, now time.Time, after string) string {

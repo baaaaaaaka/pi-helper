@@ -47,3 +47,8 @@ In an offline disposable container with Node 22 on PATH, set
 `PIH_M07B_REAL=1`, `PIH_PI_ENTRY` to Pi 1.8.0's `dist/index.js`,
 `PI_OFFLINE=1` and a writable `TMPDIR`. The same command then runs the
 socket round trips against the real host and the repository fake model.
+
+Remote runs use the host mailbox and the shared transcript. The owner
+follows recorded acceptance across restarts. Input dispositions come from
+the host connection, and steer and cancel are pinned to their target.
+Live settings wait for the host to confirm Pi applied the values.

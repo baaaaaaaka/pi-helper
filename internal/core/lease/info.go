@@ -93,9 +93,8 @@ func (in Info) Age(now time.Time) time.Duration {
 }
 
 // HeadGone reports whether the head's process is known to have exited:
-// its record is from this machine (host and boot id) and the pid is gone
-// or now another process, or this machine rebooted after the record's
-// last renewal. A record of another machine is never known to be gone.
+// its record is from the local kernel instance and its PID has exited or
+// now identifies another process.
 func (in Info) HeadGone(host, boot string) bool {
 	if !in.HeadOK {
 		return false

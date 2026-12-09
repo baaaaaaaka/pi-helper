@@ -51,16 +51,7 @@ func IsBatch(getenv func(string) string) bool {
 	return false
 }
 
-// sameMachine reports whether r was written by a process of this machine
-// and kernel instance, so its pid can be checked here. A matching hostname
-// with another boot id is a machine that rebooted since (see rebooted).
+// sameMachine identifies a kernel instance whose PID table is local.
 func (id Ident) sameMachine(r Record) bool {
 	return strings.EqualFold(r.Host, id.Host) && r.Boot != "" && r.Boot == id.Boot && r.PIDNS == id.PIDNS
-}
-
-// rebooted reports whether r may have been written on this host before
-// its last boot: the host name matches, the boot id does not (Config.dead
-// checks the time).
-func (id Ident) rebooted(r Record) bool {
-	return strings.EqualFold(r.Host, id.Host) && r.Boot != "" && id.Boot != "" && r.Boot != id.Boot
 }
