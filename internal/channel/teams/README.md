@@ -15,7 +15,9 @@ Workflow cards.
 - `NodeMath` implements `MathRenderer`. Supply the managed Node executable
   as an absolute path in `NodeMath.Node` and set `Config.Math`. Each batch runs
   in a subprocess with a timeout and output limit. Formulas fall back to TeX
-  when the renderer or a required font is unavailable.
+  when the renderer or a required font is unavailable. The renderer checks
+  pixel limits before rasterization. A dependency load failure marks the
+  runtime for reinstallation. The installer tests the replacement before publishing it.
 - `NewWorkflowNotifier` sends one Adaptive Card with a configured webhook URL.
 
 ## Invariants

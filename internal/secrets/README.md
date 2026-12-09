@@ -1,6 +1,7 @@
 # M16 secrets
 
-`New(path)` 绑定配置目录中的 secrets 文件。`Put` 按名字写入 key。
+`New(path)` 绑定配置目录中的 secrets 文件。`ForConfig(configPath)` 从该路径派生
+配置库专用的文件。调用方传入规范化配置库路径。`Put` 按名字写入 key。
 `Get` 要求调用方提供授权函数。M16 provider 用它核对当前 Pi 配置与批准的 origin，
 并提供 `pih secret get <name>` 的处理函数。
 

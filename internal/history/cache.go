@@ -19,7 +19,8 @@ import (
 const (
 	DefaultBudget      = 512 << 20
 	MinimumBudget      = 64 << 10
-	cacheVersion       = 1
+	legacyCacheVersion = 1
+	cacheVersion       = 2
 	sqliteCorrupt      = 11
 	sqliteNotADB       = 26
 	sqliteProbe        = "PRAGMA user_version"
@@ -108,7 +109,7 @@ CREATE TABLE IF NOT EXISTS meta (root TEXT NOT NULL PRIMARY KEY, stamp TEXT NOT 
 CREATE TABLE IF NOT EXISTS catalog (
 	path TEXT NOT NULL PRIMARY KEY, id TEXT NOT NULL, cwd TEXT NOT NULL, parent TEXT NOT NULL,
 	name TEXT NOT NULL, prompt TEXT NOT NULL, messages INTEGER NOT NULL,
-	created_ns INTEGER NOT NULL, modified_ns INTEGER NOT NULL, size INTEGER NOT NULL
+	created_ns INTEGER NOT NULL, modified_ns INTEGER NOT NULL, size INTEGER NOT NULL, title_proof TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS latest ON catalog(modified_ns DESC, path);
 CREATE INDEX IF NOT EXISTS project_latest ON catalog(cwd, modified_ns DESC, path);
@@ -117,14 +118,18 @@ CREATE TABLE IF NOT EXISTS preview (
 	messages INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY(path, id, messages)
 );
 CREATE INDEX IF NOT EXISTS preview_age ON preview(modified_ns, path);
-PRAGMA user_version = 1;
+PRAGMA user_version = 2;
 COMMIT;
 `
 
 var errSchema = errors.New("unknown history cache schema")
 var errWriterBusy = errors.New("history cache writer busy")
 
-func version(ctx context.Context, db *sql.DB) (int, error) {
+type rowQueryer interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func version(ctx context.Context, db rowQueryer) (int, error) {
 	var v int
 	err := db.QueryRowContext(ctx, sqliteProbe).Scan(&v)
 	return v, err
@@ -154,7 +159,9 @@ func (c *Catalog) writerDB(ctx context.Context) (*sql.DB, error) {
 	if err == nil && v == 0 {
 		_, err = db.ExecContext(ctx, schema)
 	}
-	if err == nil && v != 0 && v != cacheVersion {
+	if err == nil && v == legacyCacheVersion {
+		err = upgradeTitleCache(ctx, db)
+	} else if err == nil && v != 0 && v != cacheVersion {
 		err = errSchema
 	}
 	if err == nil {
@@ -164,6 +171,19 @@ func (c *Catalog) writerDB(ctx context.Context) (*sql.DB, error) {
 		return nil, errors.Join(err, db.Close())
 	}
 	return db, nil
+}
+
+func upgradeTitleCache(ctx context.Context, db *sql.DB) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `ALTER TABLE catalog ADD title_proof TEXT NOT NULL DEFAULT '';
+        PRAGMA user_version = 2`); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func createPrivate(path string) error {

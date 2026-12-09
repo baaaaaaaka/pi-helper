@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 
 	"github.com/baaaaaaaka/pi-helper/internal/proxy/sqlitestate"
@@ -36,10 +38,11 @@ type Manager struct {
 	fetch                  FetchSource
 	transport              http.RoundTripper
 	generate               GenerateProbe
+	exchange               modelExchange
 }
 
 func New(options Options) *Manager {
-	return &Manager{options.ConfigPath, options.ModelsPath, options.Secrets, options.Fetch, options.Transport, options.Generate}
+	return &Manager{options.ConfigPath, options.ModelsPath, options.Secrets, options.Fetch, options.Transport, options.Generate, exchangeModels}
 }
 
 // Plan is the exact package shown to the user before approval.
@@ -183,7 +186,35 @@ func (p *Manager) secret(ctx context.Context, name string) (string, error) {
 	if p.keys == nil {
 		return "", errors.New("provider secret store is required")
 	}
-	return p.keys.Get(ctx, name, p.authorizeSecret)
+	store, err := p.secretStore()
+	if err != nil {
+		return "", err
+	}
+	key, err := store.Get(ctx, name, p.authorizeSecret)
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("reapprove the provider with pih provider add: %w", err)
+	}
+	return key, err
+}
+
+func (p *Manager) secretStore() (*secrets.Store, error) {
+	path, err := canonicalPublicationPath(p.configPath)
+	if err != nil {
+		return nil, err
+	}
+	return p.keys.ForConfig(path), nil
+}
+
+func canonicalPublicationPath(path string) (string, error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	dir, err := filepath.EvalSymlinks(filepath.Dir(absolute))
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, filepath.Base(absolute)), nil
 }
 
 func (p *Manager) authorizeSecret(ctx context.Context, name string) error {

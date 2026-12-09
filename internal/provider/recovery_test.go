@@ -49,7 +49,7 @@ func TestReplaceModelsPreservesEditAfterDigestRead(t *testing.T) {
 	if err := os.WriteFile(h.p.modelsPath, edited, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	err := replaceModels(h.p.stagePath(), h.p.modelsPath, digest(before), digest(after))
+	err := replaceModels(exchangeModels, h.p.stagePath(), h.p.modelsPath, digest(before), digest(after))
 	if !errors.Is(err, ErrStale) || !bytes.Equal(modelsFile(t, h.p), edited) {
 		t.Fatalf("late edit was not preserved: %v", err)
 	}
@@ -189,5 +189,63 @@ func TestSyncRereadsAfterProbeAndRejectsHeldLock(t *testing.T) {
 	}
 	if _, err := h.p.Sync(ctx, "fake"); !errors.Is(err, ErrBusy) {
 		t.Fatalf("lock bypassed: %v", err)
+	}
+}
+
+func TestFirstPublicationRecoversAfterInPlaceEdit(t *testing.T) {
+	h := newHarness(t)
+	plan, err := h.p.Prepare(t.Context(), "https://fake.example/manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = h.p.write(t.Context(), func(db *sql.DB) error {
+		result, err := h.p.merge(t.Context(), db, plan)
+		if err != nil {
+			return err
+		}
+		if err := writeStage(h.p.stagePath(), result.data); err != nil {
+			return err
+		}
+		if err := transaction(t.Context(), db, func(tx *sql.Tx) error {
+			if err := saveLedger(t.Context(), tx, plan, h.manifest.Origins, result.base); err != nil {
+				return err
+			}
+			return savePublication(t.Context(), tx, h.p.modelsPath, "fake", "", digest(result.data))
+		}); err != nil {
+			return err
+		}
+		return os.Link(h.p.stagePath(), h.p.modelsPath)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := append(modelsFile(t, h.p), '\n')
+	if err := os.WriteFile(h.p.modelsPath, edited, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.p.Recover(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := modelsFile(t, h.p); !bytes.Equal(got, edited) {
+		t.Fatal("recovery lost the in-place edit")
+	}
+	if status, err := h.p.Status(t.Context(), "fake"); err != nil || status.Version != "1" {
+		t.Fatalf("recovered provider = %+v, %v", status, err)
+	}
+}
+
+func TestUnsupportedExchangeReleasesJournal(t *testing.T) {
+	h := newHarness(t)
+	h.add(t)
+	before, _ := preparePending(t, h)
+	h.p.exchange = func(string, string) error { return errors.ErrUnsupported }
+	if err := h.p.Recover(t.Context()); !errors.Is(err, errors.ErrUnsupported) {
+		t.Fatalf("recovery error = %v", err)
+	}
+	if err := h.p.Recover(t.Context()); err != nil {
+		t.Fatalf("unsupported exchange left a blocking journal: %v", err)
+	}
+	if got := modelsFile(t, h.p); !bytes.Equal(got, before) {
+		t.Fatal("unsupported exchange modified models.json")
 	}
 }

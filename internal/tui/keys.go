@@ -23,6 +23,9 @@ func handleKey(ctx context.Context, screen tcell.Screen, state *uiState, opts Op
 	case tcell.KeyCtrlK:
 		return nil, SkillsRequested{}
 	case tcell.KeyCtrlP:
+		if state.proxyPending {
+			return nil, nil
+		}
 		return nil, ProxyToggleRequested{Enable: !state.proxyEnabled, RequireConfig: !state.proxyEnabled && !state.proxyConfigured}
 	case tcell.KeyCtrlR:
 		if !state.loadingProjects {

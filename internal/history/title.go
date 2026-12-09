@@ -3,8 +3,11 @@ package history
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 
@@ -44,7 +47,7 @@ func latestTitle(ctx context.Context, path string, from, end int64) (name string
 			return "", false, nil
 		}
 	}
-	return "", false, errors.New("session exceeds title scan limit")
+	return "", false, nil
 }
 
 func scanTitleBlock(f io.ReaderAt, data []byte, from, low int64, next *int64) (string, bool, error) {
@@ -104,4 +107,60 @@ func titleFromLine(line []byte) (string, bool) {
 		return clipText(info.Name, titleBytes), true
 	}
 	return "", false
+}
+
+// A newline and short proofs at both ends let append refreshes keep the old
+// title when the suffix contains no rename.
+func appendTitleProof(path string, end int64) (_ string, err error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer func() { err = errors.Join(err, f.Close()) }()
+	const prefixBytes, tailBytes = 4096, 256
+	var prefix [prefixBytes]byte
+	var tail [tailBytes]byte
+	head := prefix[:min(end, prefixBytes)]
+	last := tail[:min(end, tailBytes)]
+	if len(last) == 0 {
+		return "", nil
+	}
+	if _, err := f.ReadAt(last, end-int64(len(last))); err != nil {
+		return "", err
+	}
+	if last[len(last)-1] != '\n' {
+		return "", nil
+	}
+	if _, err := f.ReadAt(head, 0); err != nil {
+		return "", err
+	}
+	identity, err := session.FileIdentity(f)
+	if err != nil {
+		return "", err
+	}
+	h := sha256.New()
+	fmt.Fprintf(h, "%d:%d:", identity.Device, identity.Inode)
+	h.Write(head)
+	h.Write(last)
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func appendedSummary(ctx context.Context, file candidate, old catalogRow) (catalogRow, bool, error) {
+	if old.titleProof == "" || old.MessageCount != -1 || old.size >= file.stat.Size() {
+		return catalogRow{}, false, nil
+	}
+	proof, err := appendTitleProof(file.path, old.size)
+	if err != nil || proof != old.titleProof {
+		return catalogRow{}, false, err
+	}
+	name, found, err := latestTitle(ctx, file.path, old.size, file.stat.Size())
+	if err != nil {
+		return catalogRow{}, false, err
+	}
+	if found {
+		old.ThreadName = name
+	}
+	old.ModifiedAt, old.size, old.FileSize = file.stat.ModTime(), file.stat.Size(), file.stat.Size()
+	old.titleProof, err = appendTitleProof(file.path, old.size)
+	return old, true, err
 }

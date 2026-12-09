@@ -26,10 +26,15 @@ type SessionActivity struct {
 	Unknown                   bool
 }
 
+type ProxyStatus struct {
+	Enabled, Configured bool
+}
+
 // LoadStatus supplies the local and Teams snapshots as one observation.
 type StatusSnapshots struct {
 	Local, Teams     map[session.SessionID]SessionActivity
 	LocalUnavailable bool
+	Proxy            *ProxyStatus
 }
 
 type statusResult struct {
@@ -128,6 +133,9 @@ func (s *uiState) applyStatus(opts Options, w *latestWorker[struct{}, statusResu
 	}
 	s.statusPending = false
 	s.marks = keepUnobservedMarks(s.marks, result)
+	if proxy := result.snapshot.Proxy; proxy != nil {
+		s.proxyEnabled, s.proxyConfigured, s.proxyPending = proxy.Enabled, proxy.Configured, false
+	}
 	if result.err != nil && opts.Report != nil {
 		opts.Report(result.err)
 	}

@@ -8,15 +8,25 @@ import (
 	"os"
 )
 
-const columns = "path, id, cwd, parent, name, prompt, messages, created_ns, modified_ns, size"
+const baseColumns = "path, id, cwd, parent, name, prompt, messages, created_ns, modified_ns, size"
+const columns = baseColumns + ", title_proof"
 
 type catalogRow struct {
 	Session
-	size int64
+	size       int64
+	titleProof string
 }
 
-func readRows(ctx context.Context, db *sql.DB, suffix string, args ...any) (result []catalogRow, err error) {
-	rows, err := db.QueryContext(ctx, "SELECT "+columns+" FROM catalog "+suffix, args...)
+type rowsQueryer interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+func readRows(ctx context.Context, db rowsQueryer, suffix string, args ...any) (result []catalogRow, err error) {
+	return readCatalogRows(ctx, db, columns, suffix, args...)
+}
+
+func readCatalogRows(ctx context.Context, db rowsQueryer, projection, suffix string, args ...any) (result []catalogRow, err error) {
+	rows, err := db.QueryContext(ctx, "SELECT "+projection+" FROM catalog "+suffix, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -25,7 +35,7 @@ func readRows(ctx context.Context, db *sql.DB, suffix string, args ...any) (resu
 		var s catalogRow
 		var created, modified int64
 		err := rows.Scan(&s.FilePath, &s.SessionID, &s.ProjectPath, &s.ParentPath,
-			&s.ThreadName, &s.FirstPrompt, &s.MessageCount, &created, &modified, &s.size)
+			&s.ThreadName, &s.FirstPrompt, &s.MessageCount, &created, &modified, &s.size, &s.titleProof)
 		if err != nil {
 			return nil, err
 		}
@@ -49,30 +59,34 @@ func (c *Catalog) Recent(ctx context.Context, cwd string) (_ []Project, err erro
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
-	v, err := version(ctx, db)
-	if err != nil || v == 0 {
-		return nil, err
-	}
-	if v != cacheVersion {
-		return nil, errSchema
-	}
-	var root string
-	err = db.QueryRowContext(ctx, "SELECT root FROM meta LIMIT 1").Scan(&root)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && root != c.config.Root) {
-		return nil, nil
-	}
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}
-	return recentRows(ctx, db, cwd)
+	defer tx.Rollback()
+	v, err := version(ctx, tx)
+	if err != nil || v == 0 {
+		return nil, err
+	}
+	return recentRows(ctx, tx, v, c.config.Root, cwd)
 }
 
-func recentRows(ctx context.Context, db *sql.DB, cwd string) ([]Project, error) {
-	rows, err := readRows(ctx, db, "WHERE id<>'' ORDER BY modified_ns DESC, path LIMIT ?", RecentLimit)
+func recentRows(ctx context.Context, db rowsQueryer, v int, root, cwd string) ([]Project, error) {
+	projection := columns
+	switch v {
+	case legacyCacheVersion:
+		projection = baseColumns + ", ''"
+	case cacheVersion:
+	default:
+		return nil, errSchema
+	}
+	const scope = "WHERE id<>'' AND EXISTS (SELECT 1 FROM meta WHERE root=?) "
+	const order = "ORDER BY modified_ns DESC, path LIMIT ?"
+	rows, err := readCatalogRows(ctx, db, projection, scope+order, root, RecentLimit)
 	if err != nil || cwd == "" {
 		return group(rows), err
 	}
-	current, err := readRows(ctx, db, "WHERE cwd=? AND id<>'' ORDER BY modified_ns DESC, path LIMIT ?", cwd, RecentLimit)
+	current, err := readCatalogRows(ctx, db, projection, scope+"AND cwd=? "+order, root, cwd, RecentLimit)
 	seen := make(map[string]struct{}, len(rows))
 	for _, r := range rows {
 		seen[r.FilePath] = struct{}{}
@@ -156,13 +170,13 @@ func (c *Catalog) writeRows(ctx context.Context, db *sql.DB, updates []catalogRo
 				return err
 			}
 		}
-		stmt, err := tx.PrepareContext(ctx, `INSERT OR REPLACE INTO catalog(`+columns+`) VALUES(?,?,?,?,?,?,?,?,?,?)`)
+		stmt, err := tx.PrepareContext(ctx, `INSERT OR REPLACE INTO catalog(`+columns+`) VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
 		if err != nil {
 			return err
 		}
 		for _, s := range updates {
 			_, err := stmt.ExecContext(ctx, s.FilePath, s.SessionID, s.ProjectPath, s.ParentPath,
-				s.ThreadName, s.FirstPrompt, s.MessageCount, timeNS(s.CreatedAt), timeNS(s.ModifiedAt), s.size)
+				s.ThreadName, s.FirstPrompt, s.MessageCount, timeNS(s.CreatedAt), timeNS(s.ModifiedAt), s.size, s.titleProof)
 			if err != nil {
 				return errors.Join(err, stmt.Close())
 			}

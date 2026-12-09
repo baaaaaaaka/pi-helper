@@ -3,6 +3,7 @@ package secrets
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -43,6 +44,11 @@ func Validate(name, key string) error {
 type Store struct{ path string }
 
 func New(path string) *Store { return &Store{path: path} }
+
+// ForConfig isolates names even when two configurations use the same base store.
+func (s *Store) ForConfig(configPath string) *Store {
+	return New(fmt.Sprintf("%s.%x", s.path, sha256.Sum256([]byte(configPath))))
+}
 
 func (s *Store) Put(ctx context.Context, name, key string) error {
 	if err := Validate(name, key); err != nil {

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -48,6 +49,10 @@ func TestAcquireRejectsIncompleteExtraction(t *testing.T) {
 	if err := ref.Close(); err != nil {
 		t.Fatal(err)
 	}
+	resume := filepath.Join(m.root, "work", asset.ID(), "resume")
+	if err := os.WriteFile(resume, archive.Bytes()[:8], 0600); err != nil {
+		t.Fatal(err)
+	}
 	server.Close()
 	repaired, err := m.Acquire(t.Context(), asset)
 	if err != nil {
@@ -80,5 +85,53 @@ func TestCollectPrunesAbandonedStagesForKeptPin(t *testing.T) {
 	}
 	if _, err := os.Stat(resume); err != nil {
 		t.Fatalf("published resume prefix was lost: %v", err)
+	}
+}
+
+func TestAcquireRepairsLostExecuteBit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix execute bit")
+	}
+	var archive bytes.Buffer
+	w := zip.NewWriter(&archive)
+	header := &zip.FileHeader{Name: "release/program"}
+	header.SetMode(0700)
+	entry, err := w.CreateHeader(header)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := entry.Write([]byte("executable")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(archive.Bytes())
+	}))
+	t.Cleanup(server.Close)
+	asset := downloadAsset(server.URL, archive.Bytes())
+	asset.Format = FormatZip
+	m := New(t.TempDir(), server.Client())
+	ref, err := m.Acquire(t.Context(), asset)
+	if err != nil {
+		t.Fatal(err)
+	}
+	program := filepath.Join(ref.Path, "program")
+	if err := ref.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(program, 0600); err != nil {
+		t.Fatal(err)
+	}
+	server.Close()
+	repaired, err := m.Acquire(t.Context(), asset)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repaired.Close()
+	info, err := os.Stat(program)
+	if err != nil || info.Mode().Perm()&0100 == 0 {
+		t.Fatalf("program still lacks owner execute permission: %v, %v", info, err)
 	}
 }

@@ -146,7 +146,13 @@ func (o *rootOptions) daemonConfig(cmd *cobra.Command) (app.Config, error) {
 		closePi, err := launch.openPi(ctx)
 		return app.PiRuntime{Node: launch.node, Entry: launch.entry, Close: closePi}, err
 	}
-	cfg.StartNetwork = func(ctx context.Context) (app.Network, error) { return o.daemonNetwork(ctx, r, cfg.HostEntry) }
+	cfg.StartNetwork = func(ctx context.Context) (app.Network, error) {
+		network, err := o.daemonNetwork(ctx, r, cfg.HostEntry)
+		if err == nil {
+			network.Close = r.startProviderSubscriptions(ctx, cfg.Now, cfg.Log, network.Close)
+		}
+		return network, err
+	}
 	return cfg, nil
 }
 

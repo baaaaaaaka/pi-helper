@@ -7,7 +7,9 @@ import (
 	"path/filepath"
 )
 
-func replaceModels(stage, target, before, after string) error {
+type modelExchange func(source, target string) error
+
+func replaceModels(exchange modelExchange, stage, target, before, after string) error {
 	if before == "" {
 		if err := os.Link(stage, target); errors.Is(err, os.ErrExist) {
 			return ErrStale
@@ -32,7 +34,7 @@ func replaceModels(stage, target, before, after string) error {
 			return errors.Join(errors.New("invalid provider replacement candidate"), err)
 		}
 	}
-	return exchangeModels(candidate, target)
+	return exchange(candidate, target)
 }
 
 func checkDisplaced(stage, target, before, after string) (journalDecision, error) {

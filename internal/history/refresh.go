@@ -207,7 +207,7 @@ func (c *Catalog) updateCandidates(ctx context.Context, db *sql.DB, files []cand
 				changed = append(changed, file)
 			}
 		}
-		rows, err := c.summarizeCandidates(ctx, changed, nil)
+		rows, err := c.summarizeCandidates(ctx, changed, known)
 		if err != nil {
 			return err
 		}
@@ -232,13 +232,7 @@ func (c *Catalog) summarizeCandidates(ctx context.Context, files []candidate, kn
 			result = append(result, row)
 			continue
 		}
-		s, err := readSummary(ctx, f.path, f.stat)
-		if errors.Is(err, io.EOF) {
-			// Directory time does not change when the writer completes the header.
-			pending := Session{FilePath: f.path, ModifiedAt: f.stat.ModTime()}
-			result = append(result, catalogRow{pending, f.stat.Size()})
-			continue
-		}
+		row, err := summarizeCandidate(ctx, f, known[f.path])
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
@@ -246,9 +240,26 @@ func (c *Catalog) summarizeCandidates(ctx context.Context, files []candidate, kn
 			c.report(fmt.Errorf("history summary %s: %w", f.path, err))
 			continue
 		}
-		result = append(result, catalogRow{s, f.stat.Size()})
+		result = append(result, row)
 	}
 	return result, nil
+}
+
+func summarizeCandidate(ctx context.Context, f candidate, old catalogRow) (catalogRow, error) {
+	if row, ok, err := appendedSummary(ctx, f, old); ok || err != nil {
+		return row, err
+	}
+	s, err := readSummary(ctx, f.path, f.stat)
+	if errors.Is(err, io.EOF) {
+		// Directory time does not change when the writer completes the header.
+		s = Session{FilePath: f.path, ModifiedAt: f.stat.ModTime()}
+		return catalogRow{Session: s, size: f.stat.Size()}, nil
+	}
+	row := catalogRow{Session: s, size: f.stat.Size()}
+	if err == nil && s.MessageCount == -1 {
+		row.titleProof, err = appendTitleProof(f.path, row.size)
+	}
+	return row, err
 }
 
 func (c *Catalog) discover(ctx context.Context) (_ []candidate, err error) {

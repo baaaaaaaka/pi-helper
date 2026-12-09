@@ -9,7 +9,7 @@
 - 使用 `HTTPSource` 加载 HTTP 清单。Git 来源由调用方提供 `FetchSource`。
   `Options.Transport` 使用调用方选定的 CONNECT 代理。验证先列模型，再调用
   `Options.Generate`。生成适配器见 Node 出站模块 README。
-- `Sync` 供手动命令和日程任务调用。`Status` 读拒绝原因。`Policies` 读已生效的
+- `Sync` 供手动命令调用。`SyncDue` 供 daemon 调用，按订阅持久保存下次尝试时间。`Status` 读拒绝原因。`Policies` 读已生效的
   origin，供宿主启动使用。`ModelHints` 读取推荐模型、默认级别和代理要求。
   调用方在启动时执行 `Recover`。写入后刷新 Pi 模型表。
 - `SecretGet` 是 `pih secret get <name>` 的处理函数。命令入口由 M19 装配。
@@ -20,12 +20,15 @@
 
 初次批准后 origin 集合固定。越界同步停止于探针之前，只写状态提示。
 `models.json` 只存命令形式的 key。取 key 前核对 provider 的 baseUrl 及模型覆盖地址。
+密钥按配置库路径隔离。旧共享库没有归属记录，已有 provider 通过原包地址重新执行
+`pih provider add` 授权密钥。同步保持已登记的 `models.json` 路径和字段归属。
 
 写入者锁定共享配置库和 models 路径，锁内重读。每个 provider 字段和按 ID 识别的
 每个模型字段独立归属。对象字段作为一个值。原地编辑、删除和新增保留。
 有用户编辑的已下架模型完整保留。发布使用同目录的原子替换，核对实际被替换
 文件的摘要。若发现并发保存，恢复该编辑并重做合并。
 待发布行存类型化状态、目标路径和摘要。恢复按原目标路径核对暂存文件和摘要。
+首次发布后原地编辑时保留已发布的文件。系统拒绝原子交换时结清失败记录，保留原文件。
 更改时会重新排版 JSON，Pi 兼容的行注释不保留。请传入真实模型文件路径。
 
 ## 测试

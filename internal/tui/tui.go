@@ -75,6 +75,7 @@ type Options struct {
 	PreviewMessages     int
 	ProxyEnabled        bool
 	ProxyConfigured     bool
+	ProxyPending        bool
 	RefreshInterval     time.Duration
 	DefaultCwd          string
 	// OnReady runs once after drawing the first frame, before handling input.
@@ -275,6 +276,7 @@ type uiState struct {
 
 	proxyEnabled    bool
 	proxyConfigured bool
+	proxyPending    bool
 
 	expandedSessions  map[string]bool
 	previewCache      map[string]previewCacheEntry
@@ -383,7 +385,7 @@ func newSelector(ctx context.Context, screen tcell.Screen, opts Options) *select
 		loadingStartedAt: opts.now(),
 		projects:         opts.InitialProjects,
 		focus:            "projects", lastListFocus: "projects",
-		proxyEnabled: opts.ProxyEnabled, proxyConfigured: opts.ProxyConfigured,
+		proxyEnabled: opts.ProxyEnabled, proxyConfigured: opts.ProxyConfigured, proxyPending: opts.ProxyPending,
 		expandedSessions:  make(map[string]bool),
 		previewCache:      make(map[string]previewCacheEntry),
 		previewError:      make(map[string]previewErrorEntry),

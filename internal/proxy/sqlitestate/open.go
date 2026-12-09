@@ -22,14 +22,19 @@ func Open(path string, readonly bool) (*sql.DB, error) {
 	if readonly {
 		mode = "ro"
 	}
-	return open(path, mode)
+	return open(path, mode, "5000")
 }
 
-func open(path, mode string) (*sql.DB, error) {
+// OpenReadOnlyNow returns immediately on SQLite lock contention.
+func OpenReadOnlyNow(path string) (*sql.DB, error) {
+	return open(path, "ro", "0")
+}
+
+func open(path, mode, busyMillis string) (*sql.DB, error) {
 	if err := prepareFile(path, mode); err != nil {
 		return nil, err
 	}
-	uri, err := sqliteURI(path, mode)
+	uri, err := sqliteURI(path, mode, busyMillis)
 	if err != nil {
 		return nil, err
 	}
@@ -84,7 +89,7 @@ func prepareFile(path, mode string) error {
 	return nil
 }
 
-func sqliteURI(path, mode string) (string, error) {
+func sqliteURI(path, mode, busyMillis string) (string, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return "", err
@@ -98,7 +103,7 @@ func sqliteURI(path, mode string) (string, error) {
 		u.Host, u.Path, _ = strings.Cut(strings.TrimPrefix(slash, "//"), "/")
 		u.Path = "/" + u.Path
 	}
-	q := url.Values{"_txlock": {"immediate"}, "_pragma": {"busy_timeout(5000)", "foreign_keys(1)", "synchronous(FULL)"}}
+	q := url.Values{"_txlock": {"immediate"}, "_pragma": {"busy_timeout(" + busyMillis + ")", "foreign_keys(1)", "synchronous(FULL)"}}
 	q.Set("mode", mode)
 	u.RawQuery = q.Encode()
 	return u.String(), nil

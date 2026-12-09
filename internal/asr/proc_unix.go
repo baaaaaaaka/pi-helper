@@ -29,6 +29,7 @@ func startProc(cmd *exec.Cmd, lifetime processLifetime) (*proc, error) {
 	for attempt := 1; ; attempt++ {
 		c := exec.Command(cmd.Path, cmd.Args[1:]...)
 		c.Env, c.Dir, c.Stdin, c.Stdout, c.Stderr, c.SysProcAttr = cmd.Env, cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr, cmd.SysProcAttr
+		c.WaitDelay = cmd.WaitDelay
 		err := c.Start()
 		if err == nil {
 			return &proc{cmd: c}, nil

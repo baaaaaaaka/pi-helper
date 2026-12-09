@@ -450,7 +450,7 @@ func (p *HTTPProxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	clientConn, _, err := hj.Hijack()
+	clientConn, buffered, err := hj.Hijack()
 	if err != nil {
 		_ = upstream.Close()
 		http.Error(w, "hijack: "+err.Error(), http.StatusInternalServerError)
@@ -468,7 +468,7 @@ func (p *HTTPProxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	p.copyTunnel(tunnel)
+	p.copyTunnel(tunnel, buffered.Reader)
 }
 
 func (p *HTTPProxy) registerTunnel(clientConn, upstream net.Conn) (*proxyTunnel, bool) {
@@ -497,7 +497,7 @@ func (p *HTTPProxy) unregisterTunnel(tunnel *proxyTunnel) {
 	p.mu.Unlock()
 }
 
-func (p *HTTPProxy) copyTunnel(tunnel *proxyTunnel) {
+func (p *HTTPProxy) copyTunnel(tunnel *proxyTunnel, clientReader io.Reader) {
 	if tunnel == nil {
 		return
 	}
@@ -519,19 +519,19 @@ func (p *HTTPProxy) copyTunnel(tunnel *proxyTunnel) {
 	}
 	resetDeadline()
 	done := make(chan struct{}, 2)
-	copyDirection := func(dst, src net.Conn) {
+	copyDirection := func(dst net.Conn, src io.Reader) {
 		if err := copyTunnelDirection(dst, src, resetDeadline); err != nil {
 			once.Do(closeBoth)
 		}
 		done <- struct{}{}
 	}
-	go copyDirection(upstream, clientConn)
+	go copyDirection(upstream, clientReader)
 	go copyDirection(clientConn, upstream)
 	<-done
 	<-done
 }
 
-func copyTunnelDirection(dst net.Conn, src net.Conn, markActive func()) error {
+func copyTunnelDirection(dst net.Conn, src io.Reader, markActive func()) error {
 	buf := make([]byte, 32*1024)
 	for {
 		n, readErr := src.Read(buf)
@@ -601,7 +601,10 @@ func (p *HTTPProxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
 
 	copyHeader(w.Header(), resp.Header)
 	w.WriteHeader(resp.StatusCode)
-	_, _ = io.Copy(w, resp.Body)
+	if _, err := io.Copy(w, resp.Body); err != nil {
+		// Closing the response normally would mark a truncated body complete.
+		panic(http.ErrAbortHandler)
+	}
 }
 
 func (p *HTTPProxy) notifyBackendFailureContext(ctx context.Context, target string, err error) {

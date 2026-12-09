@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/baaaaaaaka/pi-helper/internal/proxy/sqlitestate"
 	"github.com/gofrs/flock"
@@ -70,16 +71,20 @@ func (p *Manager) apply(ctx context.Context, plan Plan, op operation, old *Statu
 		if err != nil {
 			return err
 		}
+		if add, ok := op.(install); ok {
+			store, err := p.secretStore()
+			if err != nil {
+				return err
+			}
+			if err := store.Put(ctx, plan.manifest.Secret.Name, add.key); err != nil {
+				return err
+			}
+		}
 		if !merged.changed() && active.digest == plan.digest && merged.sameBase {
 			if active.Notice == "" {
 				return nil
 			}
 			return setNotice(ctx, db, active.Provider, "")
-		}
-		if add, ok := op.(install); ok {
-			if err := p.keys.Put(ctx, plan.manifest.Secret.Name, add.key); err != nil {
-				return err
-			}
 		}
 		change, err = p.publish(ctx, db, plan, active.Origins, merged)
 		return err
@@ -97,10 +102,10 @@ func (p *Manager) checkInstall(ctx context.Context, db *sql.DB, plan Plan, old *
 		if !sameStatus(active, *old) {
 			return Status{}, ErrStale
 		}
-		return active, nil
+		return active, p.checkModelsPath(ctx, db, active.Provider)
 	}
 	if err == nil {
-		return Status{}, errors.New("provider package already installed")
+		return p.checkReapproval(ctx, db, plan, active)
 	}
 	if !errors.Is(err, ErrUninstalled) {
 		return Status{}, err
@@ -120,6 +125,52 @@ func (p *Manager) checkInstall(ctx context.Context, db *sql.DB, plan Plan, old *
 		return Status{}, errors.New("too many installed provider packages")
 	}
 	return Status{Origins: m.Origins}, nil
+}
+
+func (p *Manager) checkModelsPath(ctx context.Context, db *sql.DB, id string) error {
+	current, err := canonicalPublicationPath(p.modelsPath)
+	if err != nil {
+		return err
+	}
+	var bound string
+	err = db.QueryRowContext(ctx, "SELECT path FROM pih_provider_models_path WHERE provider=?", id).Scan(&bound)
+	if errors.Is(err, sql.ErrNoRows) {
+		doc, err := readDocument(p.modelsPath)
+		if err != nil {
+			return err
+		}
+		if _, ok := doc.providers[id]; !ok {
+			return errors.New("installed provider is missing from this models.json")
+		}
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if bound != current {
+		return fmt.Errorf("provider is installed in %s", bound)
+	}
+	return nil
+}
+
+func (p *Manager) checkReapproval(ctx context.Context, db *sql.DB, plan Plan, active Status) (Status, error) {
+	if err := p.checkModelsPath(ctx, db, active.Provider); err != nil {
+		return Status{}, err
+	}
+	_, err := p.secret(ctx, active.Secret)
+	if err == nil || plan.source != active.Source || plan.manifest.Secret.Name != active.Secret {
+		return Status{}, errors.New("provider package already installed")
+	}
+	if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, sql.ErrNoRows) {
+		return Status{}, err
+	}
+	// An old shared key cannot be assigned to a configuration from its name.
+	for _, origin := range plan.manifest.Origins {
+		if !slices.Contains(active.Origins, origin) {
+			return Status{}, ErrOrigin
+		}
+	}
+	return active, nil
 }
 
 type mergeResult struct {
@@ -163,7 +214,7 @@ func (p *Manager) merge(ctx context.Context, db *sql.DB, plan Plan) (mergeResult
 func (p *Manager) stagePath() string { return p.modelsPath + ".pih-stage" }
 
 func (p *Manager) publish(ctx context.Context, db *sql.DB, plan Plan, origins []string, result mergeResult) (Change, error) {
-	path, err := filepath.Abs(p.modelsPath)
+	path, err := canonicalPublicationPath(p.modelsPath)
 	if err != nil {
 		return Change{}, err
 	}
@@ -179,7 +230,7 @@ func (p *Manager) publish(ctx context.Context, db *sql.DB, plan Plan, origins []
 			return err
 		}
 		if !result.changed() {
-			return finishLedger(ctx, tx, plan.manifest.ID, publishJournal)
+			return finishPublication(ctx, tx, plan.manifest.ID, path, publishJournal)
 		}
 		return savePublication(ctx, tx, path, plan.manifest.ID, result.before, after)
 	})
@@ -233,7 +284,7 @@ func (p *Manager) recover(ctx context.Context, db *sql.DB) (err error) {
 		return err
 	}
 	target := *p
-	current, err := filepath.Abs(p.modelsPath)
+	current, err := canonicalPublicationPath(p.modelsPath)
 	if err != nil {
 		return err
 	}
@@ -245,17 +296,36 @@ func (p *Manager) recover(ctx context.Context, db *sql.DB) (err error) {
 		}
 		defer func() { err = errors.Join(err, lock.Close()) }()
 	}
-	decision, err := target.recoverFile(before, after)
-	if err != nil {
-		return err
+	decision, fileErr := target.recoverFile(before, after)
+	if decision == "" || (fileErr != nil && !errors.Is(fileErr, errors.ErrUnsupported)) {
+		return fileErr
 	}
-	if err := transaction(ctx, db, func(tx *sql.Tx) error { return finishLedger(ctx, tx, id, decision) }); err != nil {
-		return err
+	pathToBind := current
+	if path.Valid {
+		pathToBind = path.String
 	}
-	if decision == discardJournal {
-		return errors.Join(ErrStale, cleanPublication(target.stagePath()))
+	return finishRecovery(ctx, db, target.stagePath(), id, pathToBind, decision, fileErr)
+}
+
+func finishRecovery(ctx context.Context, db *sql.DB, stage, id, path string, decision journalDecision, fileErr error) error {
+	if err := transaction(ctx, db, func(tx *sql.Tx) error {
+		return finishPublication(ctx, tx, id, path, decision)
+	}); err != nil {
+		return errors.Join(fileErr, err)
 	}
-	return cleanPublication(target.stagePath())
+	if decision == discardJournal && fileErr == nil {
+		fileErr = ErrStale
+	}
+	return errors.Join(fileErr, cleanPublication(stage))
+}
+
+func finishPublication(ctx context.Context, tx *sql.Tx, id, path string, decision journalDecision) error {
+	if decision == publishJournal {
+		if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO pih_provider_models_path VALUES(?,?)", id, path); err != nil {
+			return err
+		}
+	}
+	return finishLedger(ctx, tx, id, decision)
 }
 
 func (p *Manager) recoverFile(before, after string) (journalDecision, error) {
@@ -263,21 +333,18 @@ func (p *Manager) recoverFile(before, after string) (journalDecision, error) {
 	if decision, err := checkDisplaced(stage, p.modelsPath, before, after); decision != "" || err != nil {
 		return decision, err
 	}
-	staged, err := readFile(stage, maxModelsFile)
-	missing := errors.Is(err, os.ErrNotExist)
-	if !missing {
-		if err != nil {
-			return "", err
-		}
-		if digest(staged) != after {
-			return "", errors.New("provider publish staging checksum mismatch")
-		}
+	staged, err := fileDigest(stage)
+	if err != nil {
+		return "", err
+	}
+	if staged != "" && staged != after {
+		return checkEditedFirstPublication(stage, p.modelsPath, before)
 	}
 	current, err := fileDigest(p.modelsPath)
 	if err != nil {
 		return "", err
 	}
-	if missing {
+	if staged == "" {
 		if current == before {
 			return discardJournal, nil
 		}
@@ -290,16 +357,41 @@ func (p *Manager) recoverFile(before, after string) (journalDecision, error) {
 	if current != before {
 		return discardJournal, nil
 	}
-	if err := replaceModels(stage, p.modelsPath, before, after); err != nil {
+	return p.publishStaged(stage, before, after)
+}
+
+func (p *Manager) publishStaged(stage, before, after string) (journalDecision, error) {
+	if err := replaceModels(p.exchange, stage, p.modelsPath, before, after); err != nil {
 		if errors.Is(err, ErrStale) {
 			return discardJournal, nil
 		}
-		return "", fmt.Errorf("publish models.json: %w", err)
+		failure := fmt.Errorf("publish models.json: %w", err)
+		if errors.Is(err, errors.ErrUnsupported) {
+			return discardJournal, failure
+		}
+		return "", failure
 	}
 	if decision, err := checkDisplaced(stage, p.modelsPath, before, after); decision != "" || err != nil {
 		return decision, err
 	}
 	return publishJournal, syncDirectory(filepath.Dir(p.modelsPath))
+}
+
+func checkEditedFirstPublication(stage, target, before string) (journalDecision, error) {
+	if before == "" {
+		staged, err := os.Stat(stage)
+		if err != nil {
+			return "", err
+		}
+		published, err := os.Stat(target)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+		if err == nil && os.SameFile(staged, published) {
+			return publishJournal, syncDirectory(filepath.Dir(target))
+		}
+	}
+	return "", errors.New("provider publish staging checksum mismatch")
 }
 
 func fileDigest(path string) (string, error) {

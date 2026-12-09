@@ -49,6 +49,7 @@ type NodeMath struct {
 	// failed install is retried after mathInstallBackoff.
 	mu       sync.Mutex
 	root     string
+	broken   os.FileInfo
 	pending  chan struct{} // closed when the running install ends
 	failures int
 	retryAt  time.Time
@@ -62,10 +63,11 @@ type NodeMath struct {
 var mathjsFiles embed.FS
 
 const (
-	mathRuntimeName = "mathjax-4.1.2_resvg-js-2.6.2_ch1"
-	mathInstallTime = 2 * time.Minute
-	mathRenderTime  = 20 * time.Second
-	maxMathOutput   = 64 << 20
+	mathRuntimeName       = "mathjax-4.1.2_resvg-js-2.6.2_ch1"
+	mathInstallTime       = 2 * time.Minute
+	mathRenderTime        = 20 * time.Second
+	maxMathOutput         = 64 << 20
+	mathBrokenRuntimeExit = 78
 )
 
 // Prepare begins installation without holding the answer that triggered it.
@@ -180,7 +182,15 @@ func (n *NodeMath) run(ctx context.Context, root string, sources []string, idx [
 	var out, stderr limitedBuffer
 	out.max, stderr.max = maxMathOutput, 4<<10
 	cmd.Stdout, cmd.Stderr = &out, &stderr
+	rootInfo, err := os.Stat(root)
+	if err != nil {
+		return nil, nil, err
+	}
 	if err := runMathCommand(cmd); err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == mathBrokenRuntimeExit {
+			n.invalidateRuntime(root, rootInfo)
+		}
 		return nil, nil, fmt.Errorf("teams math: renderer failed: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	return parseMathOutput(out.Bytes(), len(idx))
@@ -279,15 +289,16 @@ func (n *NodeMath) runtime(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if root := filepath.Join(base, mathRuntimeName); mathRuntimeReady(root) {
+	if root := filepath.Join(base, mathRuntimeName); reusableMathRuntime(root, n.broken) {
 		n.root = root
 		return root, nil
 	}
 	done := make(chan struct{})
 	n.pending = done
+	broken := n.broken
 	go func() {
 		defer close(done)
-		root, err := n.install(ctx, base)
+		root, err := n.install(ctx, base, broken)
 		n.mu.Lock()
 		defer n.mu.Unlock()
 		n.pending = nil
@@ -297,7 +308,7 @@ func (n *NodeMath) runtime(ctx context.Context) (string, error) {
 			n.retryAt = n.clock().Add(mathInstallBackoff(n.failures))
 			return
 		}
-		n.root, n.failures, n.lastErr, n.retryAt = root, 0, nil, time.Time{}
+		n.root, n.broken, n.failures, n.lastErr, n.retryAt = root, nil, 0, nil, time.Time{}
 	}()
 	return "", errMathInstalling
 }
@@ -341,7 +352,26 @@ func mathRuntimeReady(dir string) bool {
 	return true
 }
 
-func (n *NodeMath) install(ctx context.Context, base string) (string, error) {
+func (n *NodeMath) invalidateRuntime(root string, failed os.FileInfo) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	info, err := os.Stat(root)
+	if n.root == root && err == nil && os.SameFile(info, failed) {
+		n.root, n.broken = "", failed
+	}
+}
+
+func reusableMathRuntime(root string, broken os.FileInfo) bool {
+	if broken != nil {
+		info, err := os.Stat(root)
+		if err != nil || os.SameFile(info, broken) {
+			return false
+		}
+	}
+	return mathRuntimeReady(root)
+}
+
+func (n *NodeMath) install(ctx context.Context, base string, broken os.FileInfo) (string, error) {
 	root := filepath.Join(base, mathRuntimeName)
 	ctx, cancel := context.WithTimeout(ctx, mathInstallTime)
 	defer cancel()
@@ -361,7 +391,7 @@ func (n *NodeMath) install(ctx context.Context, base string) (string, error) {
 		return "", fmt.Errorf("teams math: install lock: %v", cmp.Or(err, ctx.Err()))
 	}
 	defer lock.Unlock()
-	if mathRuntimeReady(root) {
+	if reusableMathRuntime(root, broken) {
 		return root, nil
 	}
 	stage, err := os.MkdirTemp(base, ".install-")
@@ -386,14 +416,32 @@ func (n *NodeMath) install(ctx context.Context, base string) (string, error) {
 	if err := runMathCommand(cmd); err != nil {
 		return "", fmt.Errorf("teams math: npm ci: %w: %s", err, strings.TrimSpace(log.String()))
 	}
-	_ = os.RemoveAll(root)
+	if err := n.checkRuntime(ctx, stage); err != nil {
+		return "", err
+	}
+	if err := os.RemoveAll(root); err != nil {
+		return "", err
+	}
 	if err := os.Rename(stage, root); err != nil {
 		return "", err
 	}
-	if !mathRuntimeReady(root) {
-		return "", errors.New("teams math: installed runtime is incomplete")
-	}
 	return root, nil
+}
+
+func (n *NodeMath) checkRuntime(ctx context.Context, stage string) error {
+	if !mathRuntimeReady(stage) {
+		return errors.New("teams math: installed runtime is incomplete")
+	}
+	cmd := exec.CommandContext(ctx, n.Node, filepath.Join(stage, "renderer.mjs"), "--check-runtime")
+	cmd.Dir = stage
+	nodecache.SetUser(cmd, "")
+	var stderr limitedBuffer
+	stderr.max = 4 << 10
+	cmd.Stderr = &stderr
+	if err := runMathCommand(cmd); err != nil {
+		return fmt.Errorf("teams math: installed runtime is incomplete: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return nil
 }
 
 type limitedBuffer struct {

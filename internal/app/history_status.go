@@ -48,7 +48,6 @@ type HistoryStatusReader struct {
 	runtimeDir, stateDir string
 	mu                   sync.Mutex
 	teamsPath            string
-	resolvedTeams        bool
 	bindings             historyBindingsReader
 }
 
@@ -74,7 +73,7 @@ func (r *HistoryStatusReader) Read(ctx context.Context) (HistoryStatus, error) {
 func (r *HistoryStatusReader) readTeams() ([]session.SessionID, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if !r.resolvedTeams {
+	if r.teamsPath == "" {
 		profile := chteams.AuthProfile()
 		tenant, err := chteams.ReadConfiguredTenant(profile)
 		if err != nil {
@@ -84,7 +83,6 @@ func (r *HistoryStatusReader) readTeams() ([]session.SessionID, error) {
 			cfg := teamsScope(r.stateDir, tenant, profile)
 			r.teamsPath = cfg.historyBindingsPath()
 		}
-		r.resolvedTeams = true
 	}
 	if r.teamsPath == "" {
 		return nil, nil

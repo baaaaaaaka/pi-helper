@@ -1,5 +1,15 @@
-import MathJax from "mathjax/node-main.mjs";
-import { Resvg } from "@resvg/resvg-js";
+let MathJax, Resvg;
+try {
+  ({ default: MathJax } = await import("mathjax/node-main.mjs"));
+  ({ Resvg } = await import("@resvg/resvg-js"));
+  if (typeof MathJax?.init !== "function" || typeof Resvg !== "function") {
+    throw new Error("incomplete MathJax or resvg module");
+  }
+} catch (error) {
+  console.error(error);
+  process.exit(78);
+}
+if (process.argv[2] === "--check-runtime") process.exit(0);
 
 const MAX_SOURCE_BYTES = 8 * 1024;
 const MAX_DIMENSION = 4096;
@@ -12,6 +22,11 @@ const VERTICAL_PADDING_UNITS = 400;
 
 function fail(index, code, message) {
   return { index, error: { code, message: String(message || code).slice(0, 500) } };
+}
+
+function invalidDimensions(width, height) {
+  return !Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0 ||
+    width > MAX_DIMENSION || height > MAX_DIMENSION || width * height > MAX_PIXELS;
 }
 
 function hasSemanticError(svg) {
@@ -109,17 +124,23 @@ for (const item of Array.isArray(request.items) ? request.items : []) {
       MAX_RENDER_WIDTH / probe.width,
       MAX_RENDER_HEIGHT / probe.height,
     ));
+    const width = Math.ceil(probe.width * zoom);
+    const height = Math.ceil(probe.height * zoom);
+    if (invalidDimensions(width, height)) {
+      results.push(fail(index, "invalid_dimensions", `${width}x${height}`));
+      continue;
+    }
     const renderer = new Resvg(svg, {
       background: "white",
       fitTo: { mode: "zoom", value: zoom },
       font: fontOptions,
     });
     const rendered = renderer.render();
-    const png = rendered.asPng();
-    if (rendered.width <= 0 || rendered.height <= 0 || rendered.width > MAX_DIMENSION || rendered.height > MAX_DIMENSION || rendered.width * rendered.height > MAX_PIXELS) {
+    if (invalidDimensions(rendered.width, rendered.height)) {
       results.push(fail(index, "invalid_dimensions", `${rendered.width}x${rendered.height}`));
       continue;
     }
+    const png = rendered.asPng();
     if (png.length > MAX_PNG_BYTES) {
       results.push(fail(index, "png_too_large", `${png.length} bytes`));
       continue;

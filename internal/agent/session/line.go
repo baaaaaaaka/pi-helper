@@ -15,9 +15,11 @@ const (
 )
 
 type lineScan struct {
-	end      int64
-	data     []byte
-	oversize bool
+	end          int64
+	data         []byte
+	oversize     bool
+	deferred     bool
+	deferredFrom int64
 }
 
 func (s *lineScan) append(chunk []byte) {
@@ -25,7 +27,12 @@ func (s *lineScan) append(chunk []byte) {
 	if s.oversize || len(chunk) == 0 {
 		return
 	}
-	chunk = bytes.TrimSuffix(chunk, []byte{'\n'})
+	payload := bytes.TrimSuffix(chunk, []byte{'\n'})
+	if s.deferred {
+		s.oversize = s.end-s.deferredFrom-int64(len(chunk)-len(payload)) > MaxLine
+		return
+	}
+	chunk = payload
 	size := len(s.data) + len(chunk)
 	if size > MaxLine {
 		head := make([]byte, 0, entryHead)
@@ -48,8 +55,8 @@ func (s *lineScan) append(chunk []byte) {
 	s.data = append(s.data, chunk...)
 }
 
-func (s *lineScan) entry(f io.ReaderAt) (Entry, error) {
-	record := Entry{End: s.end, Oversize: s.oversize}
+func (s *lineScan) entry(f io.ReaderAt, start int64) (Entry, error) {
+	record := Entry{Start: start, End: s.end, Oversize: s.oversize}
 	var err error
 	if s.oversize {
 		err = decodeHead(s.data, &record)
@@ -57,7 +64,14 @@ func (s *lineScan) entry(f io.ReaderAt) (Entry, error) {
 			err = decodePiCustomTail(f, s.end, &record, s.data)
 		}
 	} else {
-		record.Raw = bytes.TrimSuffix(s.data, []byte{'\r'})
+		data := s.data
+		if s.deferred {
+			data = make([]byte, s.end-start-1)
+			if _, err := f.ReadAt(data, start); err != nil {
+				return Entry{}, &tailReadError{err}
+			}
+		}
+		record.Raw = bytes.TrimSuffix(data, []byte{'\r'})
 		err = decodeEntry(record.Raw, &record)
 	}
 	if err != nil {

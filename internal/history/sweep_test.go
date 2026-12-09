@@ -1,6 +1,8 @@
 package history
 
 import (
+	"context"
+	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -180,5 +182,173 @@ func TestSummaryReadsNameBetweenLargeEntries(t *testing.T) {
 	check(t, err)
 	if got.ThreadName != "new title" || got.FirstPrompt != "hello" {
 		t.Fatalf("summary: %+v", got)
+	}
+}
+
+type countedHistoryContext struct {
+	context.Context
+	checks int
+}
+
+func (c *countedHistoryContext) Err() error {
+	c.checks++
+	return c.Context.Err()
+}
+
+func TestSummaryOnlyScansAppendedTitleRange(t *testing.T) {
+	root := t.TempDir()
+	path := writeFixture(t, root, "project", "test", "", "hello", 1)
+	appendHistory(t, path, "{\"type\":\"session_info\",\"id\":\"rename\",\"parentId\":\"one\",\"name\":\"old title\"}\n")
+	const blocks = 40
+	appendHistory(t, path, previewMessage("bulk", "rename", strings.Repeat("x", blocks*titleScanBlock)))
+	c, err := NewCatalog(Config{Root: root, CachePath: filepath.Join(root, "cache.sqlite")})
+	check(t, err)
+	info, err := os.Stat(path)
+	check(t, err)
+	rows, err := c.summarizeCandidates(t.Context(), []candidate{{path, info}}, nil)
+	check(t, err)
+	if len(rows) != 1 || rows[0].ThreadName != "old title" {
+		t.Fatalf("initial summary: %+v", rows)
+	}
+	appendHistory(t, path, previewMessage("appended", "bulk", "more"))
+	info, err = os.Stat(path)
+	check(t, err)
+	ctx := &countedHistoryContext{Context: t.Context()}
+	rows, err = c.summarizeCandidates(ctx, []candidate{{path, info}}, map[string]catalogRow{path: rows[0]})
+	check(t, err)
+	if len(rows) != 1 || rows[0].ThreadName != "old title" || ctx.checks >= blocks/2 {
+		t.Fatalf("append rescanned old title range: %d cancellation checks, %+v", ctx.checks, rows)
+	}
+}
+
+func TestPreviewOnlyScansNewIncompleteBytes(t *testing.T) {
+	path := writeFixture(t, t.TempDir(), "project", "test", "", "hello", 1)
+	id := session.SessionID{Path: path, HeaderID: "test"}
+	const length = 2 << 20
+	appendHistory(t, path, `{"type":"message","id":"two","parentId":"one","message":{"role":"user","content":"`+strings.Repeat("x", length))
+	st, err := os.Stat(path)
+	check(t, err)
+	state, err := scanPreview(t.Context(), id, st, savedPreview{})
+	check(t, err)
+	appendHistory(t, path, "y")
+	st, err = os.Stat(path)
+	check(t, err)
+	ctx := &countedHistoryContext{Context: t.Context()}
+	state, err = scanPreview(ctx, id, st, state)
+	check(t, err)
+	if ctx.checks > 8 {
+		t.Fatalf("old incomplete prefix was scanned again: %d cancellation checks", ctx.checks)
+	}
+	appendHistory(t, path, "z\"}}\n")
+	st, err = os.Stat(path)
+	check(t, err)
+	state, err = scanPreview(t.Context(), id, st, state)
+	check(t, err)
+	if body := state.tree.nodes["two"].body.Content; !strings.HasSuffix(body, "xyz") {
+		t.Fatalf("completed append preview has %d bytes", len(body))
+	}
+}
+
+func TestPreviewKeepsShortMessagesOnActiveBranch(t *testing.T) {
+	path := writeFixture(t, t.TempDir(), "project", "test", "", "first", 1)
+	appendHistory(t, path, previewMessage("sibling", "", strings.Repeat("x", PreviewMaxBytes/2+1)))
+	appendHistory(t, path, previewMessage("latest", "one", "last"))
+	got, err := ReadSessionPreviewText(t.Context(), path, 2, 256)
+	check(t, err)
+	if !strings.Contains(got, "first") || !strings.Contains(got, "last") {
+		t.Fatalf("active branch preview = %q", got)
+	}
+}
+
+func TestRecentRowsKeepRootAcrossConcurrentScopeChange(t *testing.T) {
+	dir := t.TempDir()
+	cache := filepath.Join(dir, "cache.sqlite")
+	aRoot, bRoot := filepath.Join(dir, "a"), filepath.Join(dir, "b")
+	aPath := writeFixture(t, aRoot, "a", "a", "", "a", 1)
+	writeFixture(t, bRoot, "b", "b", "", "b", 1)
+	a, err := NewCatalog(Config{Root: aRoot, CachePath: cache})
+	check(t, err)
+	b, err := NewCatalog(Config{Root: bRoot, CachePath: cache})
+	check(t, err)
+	_, err = a.Refresh(t.Context())
+	check(t, err)
+	writer, err := a.open("rw")
+	check(t, err)
+	_, err = writer.ExecContext(t.Context(), "PRAGMA journal_mode=WAL")
+	check(t, err)
+	check(t, writer.Close())
+	db, err := a.open("ro")
+	check(t, err)
+	defer db.Close()
+	snapshot, err := db.BeginTx(t.Context(), &sql.TxOptions{ReadOnly: true})
+	check(t, err)
+	defer snapshot.Rollback()
+	var root string
+	check(t, snapshot.QueryRowContext(t.Context(), "SELECT root FROM meta").Scan(&root))
+	_, err = b.Refresh(t.Context())
+	check(t, err)
+	old, err := recentRows(t.Context(), snapshot, cacheVersion, root, "")
+	check(t, err)
+	if len(old) != 1 || old[0].Sessions[0].FilePath != aPath {
+		t.Fatalf("reader switched roots after concurrent rebuild: %+v", old)
+	}
+	check(t, snapshot.Rollback())
+	changed, err := recentRows(t.Context(), db, cacheVersion, root, "")
+	check(t, err)
+	if len(changed) != 0 {
+		t.Fatalf("query leaked another root's sessions: %+v", changed)
+	}
+}
+
+func TestRecentReadsVersionOneUntilWriterUpgrades(t *testing.T) {
+	dir := t.TempDir()
+	writeFixture(t, dir, "project", "test", "", "hello", 1)
+	c, err := NewCatalog(Config{Root: dir, CachePath: filepath.Join(dir, "cache.sqlite")})
+	check(t, err)
+	_, err = c.Refresh(t.Context())
+	check(t, err)
+	db, err := c.open("rw")
+	check(t, err)
+	_, err = db.ExecContext(t.Context(), "ALTER TABLE catalog DROP COLUMN title_proof; PRAGMA user_version=1")
+	check(t, err)
+	check(t, db.Close())
+	got, err := c.Recent(t.Context(), "")
+	check(t, err)
+	if len(got) != 1 {
+		t.Fatalf("version one startup page = %+v", got)
+	}
+	_, err = c.Refresh(t.Context())
+	check(t, err)
+	db, err = c.open("ro")
+	check(t, err)
+	defer db.Close()
+	v, err := version(t.Context(), db)
+	check(t, err)
+	if v != cacheVersion {
+		t.Fatalf("cache schema = %d", v)
+	}
+}
+
+func BenchmarkSummaryAfterAppend(b *testing.B) {
+	root := b.TempDir()
+	path := writeFixture(b, root, "project", "test", "", "hello", 1)
+	appendHistory(b, path, previewMessage("bulk", "one", strings.Repeat("x", 40*titleScanBlock)))
+	st, err := os.Stat(path)
+	check(b, err)
+	old, err := summarizeCandidate(b.Context(), candidate{path, st}, catalogRow{})
+	check(b, err)
+	appendHistory(b, path, previewMessage("latest", "bulk", "new message"))
+	st, err = os.Stat(path)
+	check(b, err)
+	for _, variant := range []struct {
+		name  string
+		prior catalogRow
+	}{{"full-scan", catalogRow{}}, {"resume", old}} {
+		b.Run(variant.name, func(b *testing.B) {
+			for b.Loop() {
+				_, err := summarizeCandidate(b.Context(), candidate{path, st}, variant.prior)
+				check(b, err)
+			}
+		})
 	}
 }
