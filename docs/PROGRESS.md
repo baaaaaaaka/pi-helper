@@ -113,3 +113,4 @@
 - 13:00 实测工具：/tmp/pih-research/live/graph.py（用 pih 的 full token 以 owner 身份 send/list；control chat id 在 /tmp/pih-research/live/control.id）。control chat 就绪消息正确
 - 13:01 实测：help 回复正确；new /tmp/pih-live/proj1 创建 work chat s001（id 在 /tmp/pih-research/live/work1.id）
 - 13:02 实测通过：work chat 中提问 → 原消息 ACK「⏳ Pi is working. Request accepted.」→ 真实模型执行工具（hello.txt 已创建）→「🤖 ✅ Pi answer」+ H5 模型附加行 + 完成行
+- 13:03 实测：通知卡（@Jason Wei、生成的标题、Open answer 链接）正确；短任务的追加输入落在最终回答阶段 → 按设计转为下一轮（cxp 原文提示 + ▶️ Next to run），结果正确
