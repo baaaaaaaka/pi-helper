@@ -46,6 +46,32 @@ function Publish-File([string]$Source, [string]$Target) {
   }
 }
 
+function Expand-Runtime([string]$Archive, [string]$Destination) {
+  $start = [Diagnostics.ProcessStartInfo]::new()
+  $start.FileName = Join-Path ([Environment]::SystemDirectory) 'tar.exe'
+  $start.WorkingDirectory = [IO.Path]::GetDirectoryName($Archive)
+  # A relative archive name avoids tar interpreting the drive letter as a remote host.
+  $start.Arguments = '-xf "./{0}" -C "{1}"' -f [IO.Path]::GetFileName($Archive), $Destination
+  $start.UseShellExecute = $false
+  $start.CreateNoWindow = $true
+  $start.RedirectStandardInput = $true
+  $timeout = [TimeSpan]::FromSeconds(30)
+  Write-Verbose 'Extracting the runtime archive with Windows tar.'
+  $process = [Diagnostics.Process]::Start($start)
+  try {
+    $process.StandardInput.Close()
+    if (-not $process.WaitForExit([int]$timeout.TotalMilliseconds)) {
+      try { $process.Kill() } catch { if (-not $process.HasExited) { throw } }
+      $terminationGraceMs = 5000
+      if (-not $process.WaitForExit($terminationGraceMs)) { throw 'Windows tar did not exit after termination.' }
+      throw "Windows tar timed out after $($timeout.TotalSeconds) seconds."
+    }
+    if ($process.ExitCode -ne 0) { throw "Could not extract the release runtime (tar exit code $($process.ExitCode))." }
+  } finally {
+    $process.Dispose()
+  }
+}
+
 function Repair-RuntimeEntry([string]$Source, [string]$RuntimeDir, [string]$Entry) {
   $dest = Join-Path $RuntimeDir $Entry
   $parent = $RuntimeDir
@@ -65,8 +91,10 @@ function Repair-RuntimeEntry([string]$Source, [string]$RuntimeDir, [string]$Entr
 }
 
 function Publish-Runtime([string]$Archive) {
-  $runtimeDir = Join-Path $dir '.pih-runtime'
+  Write-Verbose 'Hashing the runtime archive.'
   $hash = (Get-FileHash -LiteralPath $Archive -Algorithm SHA256).Hash.ToLowerInvariant()
+  Write-Verbose 'Checking installed runtime entries.'
+  $runtimeDir = Join-Path ([IO.Path]::GetFullPath($dir)) '.pih-runtime'
   $target = Join-Path $runtimeDir $hash
   $null = New-Item -ItemType Directory -Force -Path $runtimeDir
   $entries = @('node/pi-launcher/src/main.ts', 'node/pih-control/src/egress-preload.ts',
@@ -76,15 +104,15 @@ function Publish-Runtime([string]$Archive) {
   if ($missing.Count -gt 0) {
     $unpack = Join-Path $tmp 'runtime'
     $null = New-Item -ItemType Directory -Path $unpack
-    $tar = Join-Path ([Environment]::SystemDirectory) 'tar.exe'
-    & $tar -xzf $Archive -C $unpack
-    if ($LASTEXITCODE -ne 0) { throw 'Could not extract the release runtime.' }
+    Expand-Runtime $Archive $unpack
+    Write-Verbose 'Checking the extracted runtime entries.'
     foreach ($entry in $entries) {
       if (-not (Test-Path -LiteralPath (Join-Path $unpack $entry) -PathType Leaf)) {
         throw "The release runtime is missing $entry."
       }
     }
     if (Test-Path -LiteralPath $target -PathType Container) {
+      Write-Verbose 'Repairing installed runtime entries.'
       foreach ($entry in $entries) {
         Repair-RuntimeEntry (Join-Path $unpack $entry) $runtimeDir "$hash/$entry"
       }
@@ -92,6 +120,7 @@ function Publish-Runtime([string]$Archive) {
       [IO.Directory]::Move($unpack, $target)
     }
   }
+  Write-Verbose 'Publishing the runtime bridge and version pointer.'
   $bridge = Join-Path $runtimeDir 'pih-bridge'
   $null = New-Item -ItemType Directory -Force -Path (Join-Path $bridge 'src')
   foreach ($entry in @('package.json', 'src/identity.ts', 'src/index.ts')) {
@@ -103,6 +132,7 @@ function Publish-Runtime([string]$Archive) {
   [IO.File]::WriteAllText($pointer, "$hash`n")
   Publish-File $pointer (Join-Path $runtimeDir 'current')
   $env:PIH_EGRESS_DIR = Join-Path $target 'node/pih-control/src'
+  Write-Verbose 'Runtime publication completed.'
 }
 
 function New-PiLauncher([string]$Target) {
