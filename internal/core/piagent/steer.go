@@ -29,7 +29,7 @@ func (a *Adapter) CurrentTurn(convID int64, thread string) string {
 
 func (a *Adapter) Steer(ctx context.Context, req engine.TurnRequest, expected string) error {
 	r := a.activeAttempt(req.ConvID)
-	if r == nil || !r.matchesThread(req.ThreadID) {
+	if r == nil || r.remote != nil || !r.matchesThread(req.ThreadID) {
 		return engine.ErrSteerExpired
 	}
 	q, err := delivery(req)

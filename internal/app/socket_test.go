@@ -104,7 +104,8 @@ func TestTerminalRejectsHostThatSwitchedSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer listener.Close()
-	host := &managedHost{id: want, endpoint: piagent.Endpoint{Socket: path, Token: "secret"}}
+	other := session.SessionID{Path: filepath.Join(dir, "b.jsonl"), HeaderID: "b"}
+	host := &managedHost{id: other, endpoint: piagent.Endpoint{Socket: path, Token: "secret"}}
 	issuedAttach := make(chan bool, 1)
 	go func() {
 		conn, err := listener.Accept()
@@ -113,9 +114,9 @@ func TestTerminalRejectsHostThatSwitchedSessions(t *testing.T) {
 			return
 		}
 		defer conn.Close()
-		issuedAttach <- serveSwitchedHost(conn, filepath.Join(dir, "b.jsonl"))
+		issuedAttach <- serveSwitchedHost(conn, other.Path)
 	}()
-	ref := &hostLease{host: host}
+	ref := &hostLease{host: host, target: want}
 	link, err := attach.Open(t.Context(), ref.Endpoint(), attach.Size{Columns: 80, Rows: 24})
 	if link != nil {
 		link.Close()
@@ -141,4 +142,62 @@ func serveSwitchedHost(conn net.Conn, changedPath string) bool {
 	}
 	_ = hostframe.Write(conn, map[string]string{"type": "response", "id": next.ID})
 	return next.Type == "attach"
+}
+
+func TestBrokerHoldsPiAdmissionsUntilUpgradeClientCloses(t *testing.T) {
+	dir, err := os.MkdirTemp("", "pih-gate-")
+	testOK(t, err)
+	t.Cleanup(func() { testOK(t, os.RemoveAll(dir)) })
+	log := &diagnostics{out: io.Discard, now: func() time.Time { return time.Unix(1, 0) }}
+	b, err := listenAttach(dir, nil, log)
+	testOK(t, err)
+	defer b.close()
+	pool := &hostPool{}
+	resumed := make(chan struct{})
+	b.drainPi = func(ctx context.Context) (func(), error) {
+		resume, err := pool.drainPi(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return func() { resume(); close(resumed) }, nil
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- b.run(ctx) }()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	resume, err := (PiUpgradeGate{RuntimeDir: dir}).Drain(ctx)
+	testOK(t, err)
+	if pool.admissions.begin() {
+		pool.admissions.end()
+		t.Fatal("new Pi work admitted during upgrade")
+	}
+	resume()
+	<-resumed
+	if !pool.admissions.begin() {
+		t.Fatal("Pi work was not resumed after the upgrader disconnected")
+	}
+	pool.admissions.end()
+}
+
+func TestPiAdmissionsWaitForExistingWork(t *testing.T) {
+	var admissions piAdmissions
+	if !admissions.begin() {
+		t.Fatal("initial work was blocked")
+	}
+	drained, resume, err := admissions.pause()
+	testOK(t, err)
+	defer resume()
+	select {
+	case <-drained:
+		t.Fatal("drain completed while existing work held a reference")
+	default:
+	}
+	if admissions.begin() {
+		t.Fatal("new work admitted while draining")
+	}
+	admissions.end()
+	<-drained
 }

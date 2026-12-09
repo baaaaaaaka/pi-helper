@@ -19,7 +19,7 @@ type Store struct{ db *sql.DB }
 
 const (
 	exchangeName  = "exchange.sqlite"
-	schemaVersion = 1
+	schemaVersion = 2
 	busyTimeoutMS = 5000
 )
 
@@ -135,6 +135,9 @@ func openSchema(db *sql.DB, path string, mode fileMode) error {
 		return err
 	}
 	if mode == readOnly {
+		if v == 1 {
+			return nil // Readers only use the original CLI and receipt tables.
+		}
 		return checkVersion(v)
 	}
 	if v == 0 {
@@ -146,8 +149,12 @@ func openSchema(db *sql.DB, path string, mode fileMode) error {
 			if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
 				return err
 			}
-			return checkVersion(v)
+			if v == 0 {
+				return checkVersion(v)
+			}
 		}
+	}
+	if v < schemaVersion {
 		if err := initSchema(db); err != nil {
 			return err
 		}
@@ -167,10 +174,16 @@ func initSchema(db *sql.DB) (err error) {
 	if err = tx.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
 		return err
 	}
-	if v != 0 {
+	switch v {
+	case 0:
+		if _, err = tx.Exec(exchangeDDL); err != nil {
+			return err
+		}
+	case 1:
+	default:
 		return checkVersion(v)
 	}
-	if _, err = tx.Exec(exchangeDDL); err != nil {
+	if _, err = tx.Exec(hostImagesDDL); err != nil {
 		return err
 	}
 	if _, err = tx.Exec(fmt.Sprintf("PRAGMA user_version=%d", schemaVersion)); err != nil {

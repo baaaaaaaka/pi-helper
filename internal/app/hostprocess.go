@@ -31,6 +31,7 @@ type managedHost struct {
 	cmd      *exec.Cmd
 	id       session.SessionID
 	endpoint piagent.Endpoint
+	runtime  PiRuntime
 	done     chan struct{}
 	err      error
 	mu       sync.Mutex
@@ -44,16 +45,12 @@ func (h *hostPool) start(ctx context.Context, req hostctl.Reservation) (hostctl.
 	path := req.Session.Path
 	ctx, cancel := context.WithTimeout(ctx, hostStartLimit)
 	defer cancel()
-	pi, err := h.pi(ctx)
-	if err != nil {
-		return nil, err
-	}
 	dir, err := os.MkdirTemp(h.cfg.RuntimeDir, "h-")
 	if err != nil {
 		return nil, err
 	}
 	ep := piagent.Endpoint{Socket: filepath.Join(dir, "s"), Token: rand.Text()}
-	host, err := h.spawn(ctx, pi, ep, req, dir)
+	host, err := h.spawn(ctx, ep, req, dir)
 	if err != nil {
 		return nil, err
 	}
@@ -72,8 +69,18 @@ func (h *hostPool) start(ctx context.Context, req hostctl.Reservation) (hostctl.
 	return host, nil
 }
 
-func (h *hostPool) spawn(ctx context.Context, pi PiRuntime, ep piagent.Endpoint, req hostctl.Reservation, dir string) (*managedHost, error) {
+func (h *hostPool) spawn(ctx context.Context, ep piagent.Endpoint, req hostctl.Reservation, dir string) (_ *managedHost, err error) {
+	pi, err := h.pi(ctx)
+	if err != nil {
+		return nil, errors.Join(err, os.Remove(dir))
+	}
 	path, cwd := req.Session.Path, req.Cwd
+	var started bool
+	defer func() {
+		if !started && pi.Close != nil {
+			err = errors.Join(err, pi.Close())
+		}
+	}()
 	// V8's two idle compactions fall in the same one-second CPU window.
 	// The first recovers the bulk of the memory used during Pi startup.
 	cmd := exec.Command(pi.Node, nodecache.PiGCFlag, h.cfg.HostEntry, ep.Socket, cwd, h.cfg.SessionsDir(), path, "--restore")
@@ -103,9 +110,10 @@ func (h *hostPool) spawn(ctx context.Context, pi PiRuntime, ep piagent.Endpoint,
 	if err := cmd.Start(); err != nil {
 		return nil, errors.Join(err, os.Remove(dir))
 	}
-	host := &managedHost{pool: h, cmd: cmd, id: session.SessionID{Path: path}, endpoint: ep, done: make(chan struct{})}
+	started = true
+	host := &managedHost{pool: h, cmd: cmd, id: session.SessionID{Path: path}, endpoint: ep, runtime: pi, done: make(chan struct{})}
 	go host.wait(dir, path)
-	if err := host.awaitReady(ctx, ready, path); err != nil {
+	if err := host.awaitReady(ctx, ready, req.Session); err != nil {
 		return nil, errors.Join(err, host.forceStop())
 	}
 	return host, nil
@@ -124,7 +132,7 @@ func teamsHostPath(ctx context.Context, config string, cmd *exec.Cmd) error {
 	return nil
 }
 
-func (h *managedHost) awaitReady(ctx context.Context, ready <-chan struct{}, path string) error {
+func (h *managedHost) awaitReady(ctx context.Context, ready <-chan struct{}, want session.SessionID) error {
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
@@ -135,8 +143,8 @@ func (h *managedHost) awaitReady(ctx context.Context, ready <-chan struct{}, pat
 		if err != nil {
 			return err
 		}
-		if id.Path != path {
-			return errors.New("Pi host bound to an unexpected path")
+		if id.Path != want.Path || (want.HeaderID != "" && id.HeaderID != want.HeaderID) {
+			return errors.New("Pi host bound to an unexpected session")
 		}
 		h.id = id
 		return nil
@@ -145,6 +153,9 @@ func (h *managedHost) awaitReady(ctx context.Context, ready <-chan struct{}, pat
 
 func (h *managedHost) wait(dir, path string) {
 	err := h.cmd.Wait()
+	if h.runtime.Close != nil {
+		err = errors.Join(err, h.runtime.Close())
+	}
 	remove := os.Remove(h.endpoint.Socket)
 	if errors.Is(remove, os.ErrNotExist) {
 		remove = nil
@@ -236,6 +247,10 @@ func (h *managedHost) Reserve(req hostctl.Reservation) (hostctl.Lease, error) {
 	ref, err := h.acquire(req.ConversationID)
 	if err != nil {
 		return nil, err
+	}
+	ref.target = req.Session
+	if req.Session.HeaderID == "" {
+		ref.target = h.id
 	}
 	return ref, nil
 }
@@ -332,13 +347,18 @@ func (h *managedHost) acquire(conv int64) (*hostLease, error) {
 }
 
 type hostLease struct {
-	host *managedHost
-	conv int64
-	once sync.Once
+	host   *managedHost
+	conv   int64
+	target session.SessionID
+	once   sync.Once
 }
 
 func (l *hostLease) Endpoint() attach.Endpoint {
-	return l.host.attachEndpoint()
+	ep := l.host.attachEndpoint()
+	if l.target.HeaderID != "" {
+		ep.Target = attach.SessionTarget{Path: l.target.Path, ID: l.target.HeaderID}
+	}
+	return ep
 }
 
 func (l *hostLease) Release() {

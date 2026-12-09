@@ -40,15 +40,15 @@ local daemon. `pih history open <session-id>` uses the same entry point.
   comes from the launcher's `PIH_CLI_PATH` or the daemon executable. The host
   receives that path and its directory through `PIH_CLI_PATH` and `PIH_CLI_DIR`.
 - A failed terminal start checks the session write lease for an SSH hint.
-  A replayed Teams fork command reuses the child it already published.
+  A replayed Teams fork command reuses its published child.
+- The Teams owner routes remote turns through the shared mailbox. Each daemon
+  claims its host's requests, including while on standby.
+- Managed Pi upgrades hold an authenticated connection while work drains and the
+  version switches. New hosts take a reference to the current version at launch.
 - Snapshot timestamps advance only when changed content is published.
   Writes are at least ten seconds apart. The Teams publisher refreshes its
   business projection after a store commit and checks gate expiry each tick.
-- On Unix, send `SIGUSR1` to the daemon to write a goroutine dump to
-  `goroutines.txt` in the private runtime directory. The daemon keeps running.
-
-The Teams publisher checks the lease generation without holding the lease I/O lock.
-The history probe has a 100 ms budget and reads activity without starting or pinning a Pi host.
+- On Unix, `SIGUSR1` writes `goroutines.txt` in the private runtime directory.
 
 ## Tests
 

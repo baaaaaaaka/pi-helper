@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/baaaaaaaka/pi-helper/internal/app"
 	"golang.org/x/mod/semver"
 
 	"github.com/spf13/cobra"
@@ -63,7 +64,13 @@ func (r *cliRuntime) upgradeManagedPi(ctx context.Context, want string) (string,
 	if err := configureManagedPiUpdate(r.agentDir); err != nil {
 		return "", fmt.Errorf("configure Pi self-update: %w", err)
 	}
-	return r.piManager().Upgrade(ctx, want)
+	dir, err := localRuntimeDir()
+	if err != nil {
+		return "", err
+	}
+	manager := r.piManager()
+	manager.Gate = app.PiUpgradeGate{RuntimeDir: dir}
+	return manager.Upgrade(ctx, want)
 }
 
 func validPiVersion(s string) bool {

@@ -17,9 +17,26 @@ const (
 	HandoffUnknown      HandoffState = "unknown"
 )
 
-// HostRequest routes one input to a session identified by canonical path and header ID.
+type HostOperation string
+
+const (
+	HostInput     HostOperation = ""
+	HostCancel    HostOperation = "cancel"
+	MaxHostImages               = 32
+)
+
+const hostImagesDDL = `CREATE TABLE host_images(
+ request_id TEXT NOT NULL REFERENCES requests(id) ON DELETE CASCADE,
+ position INTEGER NOT NULL CHECK(position>=0 AND position<32), path TEXT NOT NULL,
+ PRIMARY KEY(request_id,position));`
+
+// HostRequest identifies the session by its path under the shared root and header ID.
 type HostRequest struct {
 	ID, Host, SessionPath, SessionID, Message string
+	Operation                                 HostOperation
+	TargetInput, Model, Effort                string
+	Queue                                     bool
+	Images                                    [MaxHostImages]string
 }
 
 type HostReceipt struct {
@@ -28,12 +45,62 @@ type HostReceipt struct {
 }
 
 func (s *Store) SubmitHost(r HostRequest) error {
-	if r.Host == "" || r.SessionPath == "" || r.SessionID == "" {
-		return errors.New("exchange: host, session path and session ID are required")
+	inserted, err := s.putHost(r)
+	if err == nil && !inserted {
+		return errors.New("exchange: host request already exists")
 	}
-	return s.submit(r.ID, `INSERT INTO requests(id,op,selector,chat_id,history,activate,force,file,message,host,session_path,session_id)
- SELECT ?,'','','',0,0,0,'',?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM results WHERE id=?)`,
-		r.ID, r.Message, r.Host, r.SessionPath, r.SessionID, r.ID)
+	return err
+}
+
+func (s *Store) EnsureHost(r HostRequest) error {
+	_, err := s.putHost(r)
+	return err
+}
+
+func (s *Store) putHost(r HostRequest) (inserted bool, err error) {
+	if r.Host == "" || r.SessionPath == "" || r.SessionID == "" {
+		return false, errors.New("exchange: host, session path and session ID are required")
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer rollback(tx, &err)
+	result, err := tx.Exec(`INSERT INTO requests(id,op,selector,chat_id,history,activate,force,file,message,host,session_path,session_id)
+ SELECT ?,?,?,?,0,0,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM results WHERE id=?) ON CONFLICT(id) DO NOTHING`,
+		r.ID, r.Operation, r.TargetInput, r.Effort, r.Queue, r.Model, r.Message, r.Host, r.SessionPath, r.SessionID, r.ID)
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	if err != nil || n == 0 {
+		return false, err
+	}
+	for i, path := range r.Images {
+		if path != "" {
+			if _, err := tx.Exec(`INSERT INTO host_images VALUES(?,?,?)`, r.ID, i, path); err != nil {
+				return false, err
+			}
+		}
+	}
+	err = tx.Commit()
+	return err == nil, err
+}
+
+func (s *Store) WithdrawHost(host, id string) (bool, error) {
+	res, err := s.db.Exec(`DELETE FROM requests WHERE id=? AND host=? AND host<>'' AND handoff_state=?`, id, host, handoffPending)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n != 0, err
+}
+
+func (s *Store) IsHostCancel(host, id string) (bool, error) {
+	var found bool
+	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM requests WHERE id=? AND host=? AND op=?)`,
+		id, host, HostCancel).Scan(&found)
+	return found, err
 }
 
 // HostIDs pages through requests for one host, including interrupted handoffs.
@@ -66,18 +133,41 @@ func (s *Store) claimHost(ctx context.Context, host, id string) (r HostRequest, 
 	defer rollback(tx, &err)
 	r, ok, err = scanHostRequest(tx.QueryRowContext(ctx, `UPDATE requests SET handoff_state=?
  WHERE id=? AND host=? AND host<>'' AND handoff_state=?
- RETURNING id,host,session_path,session_id,message`, handoffStarted, id, host, handoffPending))
+ RETURNING `+hostFields, handoffStarted, id, host, handoffPending))
 	if err != nil || !ok {
+		return r, false, err
+	}
+	if err := readHostImages(ctx, tx, &r); err != nil {
 		return r, false, err
 	}
 	err = tx.Commit()
 	return r, err == nil, err
 }
 
+func readHostImages(ctx context.Context, tx *sql.Tx, r *HostRequest) (err error) {
+	rows, err := tx.QueryContext(ctx, `SELECT position,path FROM host_images WHERE request_id=? LIMIT ?`, r.ID, MaxHostImages)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var pos int
+		var path string
+		if err := rows.Scan(&pos, &path); err != nil {
+			return err
+		}
+		if pos < 0 || pos >= len(r.Images) {
+			return errors.New("exchange: invalid image position")
+		}
+		r.Images[pos] = path
+	}
+	return rows.Err()
+}
+
 // RecoverHost requires that the previous delivery attempt has stopped. Lookup
 // checks receipts or pih.input evidence by request ID, without invoking the host.
 func (s *Store) RecoverHost(ctx context.Context, host, id string, at time.Time, lookup func(context.Context, HostRequest) (CLIResult, bool, error)) error {
-	r, ok, err := scanHostRequest(s.db.QueryRowContext(ctx, `SELECT id,host,session_path,session_id,message
+	r, ok, err := scanHostRequest(s.db.QueryRowContext(ctx, `SELECT `+hostFields+`
  FROM requests WHERE id=? AND host=? AND host<>'' AND handoff_state=?`, id, host, handoffStarted))
 	if err != nil || !ok {
 		return err
@@ -92,8 +182,10 @@ func (s *Store) RecoverHost(ctx context.Context, host, id string, at time.Time, 
 	return s.complete(id, host, handoffStarted, HandoffAcknowledged, receipt, at)
 }
 
+const hostFields = "id,host,session_path,session_id,message,op,selector,file,chat_id,force"
+
 func scanHostRequest(row *sql.Row) (r HostRequest, ok bool, err error) {
-	err = row.Scan(&r.ID, &r.Host, &r.SessionPath, &r.SessionID, &r.Message)
+	err = row.Scan(&r.ID, &r.Host, &r.SessionPath, &r.SessionID, &r.Message, &r.Operation, &r.TargetInput, &r.Model, &r.Effort, &r.Queue)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, false, nil
 	}

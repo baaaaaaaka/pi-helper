@@ -9,9 +9,10 @@ SQLite 使用 DELETE 回滚日志和 FULL 同步。共享文件系统必须提�
 - CLI 使用 `Submit`、`Result`、`Ack`。owner 用 `IDs` 分页，用 `RunCLI`
   处理请求。持有 lease 的 owner 串行调用 `RunCLI`。业务实现按请求 ID
   保存进度和最终结果，新 owner 先查最终结果，再决定是否继续业务。
-- owner 用 `SubmitHost` 指定主机和会话。会话标识由规范路径和会话头 ID 组成。
-  目标主机用 `HostIDs` 分页，通过 `DeliverHost` 调用宿主。owner 用
-  `HostResult` 读取回执，并通过 `Ack` 确认。
+- owner 用 `EnsureHost` 幂等提交输入或定向取消。会话标识由共享根目录
+  下的相对路径和会话头 ID 组成。目标主机用 `HostIDs` 分页，通过
+  `DeliverHost` 调用宿主。owner 用 `HostResult` 读取回执。
+  `WithdrawHost` 只撤回尚未领取的请求。
 - 宿主调用结束后才能用 `RecoverHost` 恢复该请求。对账回调按请求 ID
   查持久回执或 `pih.input` 证据。
 - `Workflow`、`SetWorkflow`、`ClearWorkflow` 保留按 revision 确认的

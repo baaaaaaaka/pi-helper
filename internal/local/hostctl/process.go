@@ -62,6 +62,9 @@ func (c ProcessConfig) start(ctx context.Context, req Reservation) (Host, error)
 	var nonce [32]byte
 	rand.Read(nonce[:])
 	endpoint := attach.Endpoint{Path: filepath.Join(dir, "s"), Token: hex.EncodeToString(nonce[:])}
+	if req.Session.HeaderID != "" {
+		endpoint.Target = attach.SessionTarget{Path: spec.SessionFile, ID: req.Session.HeaderID}
+	}
 	ready := make(chan struct{})
 	cmd := c.command(spec, endpoint, &startupOutput{ready: ready})
 	if err := cmd.Start(); err != nil {

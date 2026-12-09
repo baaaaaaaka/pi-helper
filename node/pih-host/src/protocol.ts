@@ -53,7 +53,7 @@ export type Request = { id: string } & (
     | { type: "set_thinking"; target: SessionTarget; level: Thinking }
     | { type: "fork_point"; target: SessionTarget; runId?: string }
     | { type: "generate_title" | "name_if_empty"; target: SessionTarget; text: string }
-    | { type: "idle_check" }
+    | { type: "idle_check" | "pause_input" | "resume_input" }
     | { type: "save_and_stop"; token: string }
     | { type: "attach"; columns: number; rows: number; target?: SessionTarget; environment?: TerminalEnvironment }
     | { type: "detach" }
@@ -174,6 +174,8 @@ function valid(q: Record<string, unknown>) {
     switch (q.type) {
         case "hello": return typeof q.token === "string" && q.token.length > 0;
         case "save_and_stop": return typeof q.token === "string" && q.token.length > 0;
+        case "pause_input":
+        case "resume_input":
         case "idle_check": return true;
         case "deliver": return deliver(q);
         case "fork_point": return target(q.target) && (q.runId === undefined || typeof q.runId === "string" && q.runId.length > 0);

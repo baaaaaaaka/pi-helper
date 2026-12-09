@@ -36,6 +36,7 @@ type HostControl interface {
 type Config struct {
 	Hosts          HostControl
 	Questions      engine.QuestionAgent
+	Remote         *Remote
 	Pi             PiModels
 	ResolveSession func(session.SessionID) (session.SessionID, error)
 }

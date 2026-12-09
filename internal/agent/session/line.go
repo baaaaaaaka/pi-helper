@@ -9,8 +9,9 @@ import (
 )
 
 const (
-	entryHead  = 8 << 10
-	maxIDBytes = 4 << 10
+	entryHead       = 8 << 10
+	maxIDBytes      = 4 << 10
+	largeLineBuffer = 4 << 20
 )
 
 type lineScan struct {
@@ -34,9 +35,15 @@ func (s *lineScan) append(chunk []byte) {
 		return
 	}
 	if size > cap(s.data) {
-		grown := make([]byte, len(s.data), min(MaxLine, max(size, 2*cap(s.data))))
+		capacity := max(size, 2*cap(s.data))
+		// Reserve the remaining capacity before the accumulated prefix is
+		// large enough to make a single growth copy exceed the tick budget.
+		if capacity > largeLineBuffer {
+			capacity = MaxLine
+		}
+		grown := make([]byte, capacity)
 		copy(grown, s.data)
-		s.data = grown
+		s.data = grown[:len(s.data)]
 	}
 	s.data = append(s.data, chunk...)
 }

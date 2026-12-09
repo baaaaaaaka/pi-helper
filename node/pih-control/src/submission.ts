@@ -39,6 +39,7 @@ export class Submissions {
     private starting?: { delivery: Delivery; submission: Submit };
     private current?: { session: AgentSession; target: SessionTarget; prompt: AgentSession["prompt"]; refresh: () => Promise<void> };
     private run?: ActiveRun;
+    private pauseOwner?: AbortSignal;
     private state: "open" | "replacing" | "closed" = "open";
     private readonly newId: () => string;
     private readonly now: () => number;
@@ -48,6 +49,20 @@ export class Submissions {
         this.newId = newId;
         this.now = now;
         this.report = report;
+    }
+
+    pauseInput(owner: AbortSignal) {
+        this.checkAdmission();
+        this.pauseOwner = owner;
+    }
+
+    resumeInput(owner: AbortSignal) {
+        if (this.pauseOwner !== owner) throw new Error("Pi input pause belongs to a different host connection");
+        this.pauseOwner = undefined;
+    }
+
+    private checkAdmission() {
+        if (this.pauseOwner && !this.pauseOwner.aborted) throw new Error("Pi input is paused for an upgrade");
     }
 
     private serialize(action: () => Promise<unknown>) {
@@ -211,15 +226,20 @@ export class Submissions {
     use(session: AgentSession, target: SessionTarget, refresh: () => Promise<void>) {
         this.installAgent(session, target);
         const prompt = session.prompt.bind(session);
-        session.prompt = (text, options) => {
+        session.prompt = async (text, options) => {
             const existing = options && this.deferred.get(options);
             if (existing) return this.work.run(existing, () => prompt(text, options));
+            this.checkAdmission();
             const input = { inputId: this.newId(), source: "tui", text } as const;
             const submission = this.submitPrompt(session, prompt, text, options, input);
             void submission.admitted.catch(() => {});
             return submission.done;
         };
         const methods = new Map();
+        methods.set("executeBash", async (...args: Parameters<AgentSession["executeBash"]>) => {
+            this.checkAdmission();
+            return session.executeBash(...args);
+        });
         for (const name of ["steer", "followUp"] as const) {
             methods.set(name, (text: string, images?, options?) =>
                 this.submitQueued(session, name, text, images, options));
@@ -264,7 +284,8 @@ export class Submissions {
         }
     }
 
-    private submitQueued(session: AgentSession, name: "steer" | "followUp", text: string, images?, options?) {
+    private async submitQueued(session: AgentSession, name: "steer" | "followUp", text: string, images?, options?) {
+        this.checkAdmission();
         const input = { inputId: this.newId(), source: "tui", text } as const;
         return this.serialize(async () => {
             this.checkCurrent(session);
@@ -295,6 +316,7 @@ export class Submissions {
     }
 
     deliver(input: Delivery) {
+        this.checkAdmission();
         if (this.state === "closed") throw new Error("Host is closing");
         if (!this.current || !sameTarget(this.current.target, input.target)) return "wrong_target";
         const key = JSON.stringify([input.target.path, input.target.id, input.inputId]);

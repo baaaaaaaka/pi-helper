@@ -356,6 +356,12 @@ class HostedSession {
             return { ...this.idleCheck(), target: this.target, runSource: this.parts.submissions.runSource };
         }
         if (request.type === "save_and_stop") return this.saveAndStop(request.token);
+        if (request.type === "pause_input" || request.type === "resume_input") {
+            if (!signal) throw new Error("Input pause requires a host connection");
+            if (request.type === "pause_input") submissions.pauseInput(signal);
+            else submissions.resumeInput(signal);
+            return {};
+        }
         if (request.type !== "fork_point") activity.touch();
         switch (request.type) {
             case "deliver": return { status: submissions.deliver(request) };

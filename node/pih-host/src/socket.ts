@@ -25,6 +25,7 @@ class Peer {
     authenticatedTarget?: SessionTarget;
     private readonly lifetime = new AbortController();
     private pending = 0;
+    private upgradePeer = false;
     private readonly socket: Socket;
     private readonly host: Host;
     private readonly token: Buffer;
@@ -67,6 +68,10 @@ class Peer {
         }
     }
 
+    broadcast(event: WireEvent) {
+        if (this.authenticatedTarget && !this.upgradePeer) this.send(event);
+    }
+
     private respond(q: Request, result: unknown) {
         const response = { type: "response", id: q.id, result } as const;
         if (q.type !== "save_and_stop" || (result as { status: string }).status !== "stopping" || !this.stop) {
@@ -89,7 +94,8 @@ class Peer {
         if (!this.authenticatedTarget) throw new Error("Host authentication required");
         if (q.type === "attach") {
             const target = q.target ?? this.authenticatedTarget;
-            if (target.path !== this.host.target.path || target.id !== this.host.target.id) {
+            if (target.path !== this.authenticatedTarget.path || target.id !== this.authenticatedTarget.id ||
+                target.path !== this.host.target.path || target.id !== this.host.target.id) {
                 this.send({ type: "response", id: q.id, error: "Session target changed" });
                 return;
             }
@@ -97,6 +103,8 @@ class Peer {
         }
         if (this.pending >= MAX_PENDING) throw new Error("Too many host socket requests");
         this.pending++;
+        // This connection only holds the pause while other clients drain.
+        if (q.type === "pause_input") this.upgradePeer = true;
         void this.host.command(q, this.terminal, this.lifetime.signal).then(
             (result) => this.respond(q, result),
             (error) => this.send({ type: "response", id: q.id, error: String(error) }),
@@ -144,9 +152,7 @@ export async function listen(path: string, token: string, host: Host, stop?: Sto
     }
     return {
         broadcast(event: WireEvent) {
-            for (const peer of peers.values()) {
-                if (peer.authenticatedTarget) peer.send(event);
-            }
+            for (const peer of peers.values()) peer.broadcast(event);
         },
         close() {
             for (const socket of peers.keys()) socket.destroy();

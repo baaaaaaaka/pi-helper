@@ -8,6 +8,7 @@ test("process evidence can resolve a session lease across host labels", (t) => {
         t.skip("requires Linux process identity");
         return;
     }
+    assert.equal(gone({ ...owner, boot: "previous-boot" }, 1), false);
     const earlier = { ...owner, host: "previous-label" };
     assert.equal(gone(earlier, 1), false);
     const reused = { ...earlier, start: "0" };

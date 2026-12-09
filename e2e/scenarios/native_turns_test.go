@@ -3,7 +3,6 @@ package scenarios
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -76,7 +75,7 @@ func retireManagedPiWriter(s *scenario, path string) {
 	testOK(s.T, err)
 	meta, err := transcript.ReadMeta(path)
 	testOK(s.T, err)
-	key := fmt.Sprintf("%x", sha256.Sum256([]byte(path+"\x00"+meta.HeaderID)))
+	key := sessionlease.SessionKey(s.Env.SessionsDir, path, meta.HeaderID)
 	snap, err := locks.Inspect(key)
 	testOK(s.T, err)
 	if snap.State != sessionlease.Held || lease.ProcessGone(self, snap.Owner, snap.ClaimedAt) {

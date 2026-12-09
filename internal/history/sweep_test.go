@@ -167,3 +167,18 @@ func BenchmarkPreviewAfterAppend(b *testing.B) {
 func previewMessage(id, parent, text string) string {
 	return fmt.Sprintf("{\"type\":\"message\",\"id\":%q,\"parentId\":%q,\"message\":{\"role\":\"user\",\"content\":%q}}\n", id, parent, text)
 }
+
+func TestSummaryReadsNameBetweenLargeEntries(t *testing.T) {
+	path := writeFixture(t, t.TempDir(), "project", "test", "", "hello", 1)
+	large := strings.Repeat("x", 2*summaryBytes)
+	appendHistory(t, path, fmt.Sprintf(`{"type":"custom","id":"first","parentId":null,"data":%q}`+"\n", large))
+	appendHistory(t, path, `{"type":"session_info","id":"rename","parentId":"first","name":"new title"}`+"\n")
+	appendHistory(t, path, fmt.Sprintf(`{"type":"custom","id":"second","parentId":"rename","data":%q}`+"\n", large))
+	st, err := os.Stat(path)
+	check(t, err)
+	got, err := readSummary(t.Context(), path, st)
+	check(t, err)
+	if got.ThreadName != "new title" || got.FirstPrompt != "hello" {
+		t.Fatalf("summary: %+v", got)
+	}
+}

@@ -1,11 +1,14 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
-import { join } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
+import { contains, sessionStorageRoot } from "./session-path.ts";
 
 const disk = { ...fs };
 
-const MAX_GENERATION = 1n << 62n;
-const MAX_SCAN = 63;
+const MAX_GENERATION = 1n << 40n;
+const MAX_SCAN = 41;
+const KEEP_GENERATIONS = 2n;
+const RECLAIM_BATCH = 64n;
 const MAX_RECORD = 1024;
 const PREFIX = 21;
 const HELD = 1;
@@ -41,12 +44,12 @@ function exists(path: string) {
 }
 
 function latest(base: string) {
-    let low = 0n;
-    let high = 1n;
-    for (let step = 0; step < MAX_SCAN && high <= MAX_GENERATION; step++) {
+    let low = watermark(base + ".head");
+    let high = low;
+    for (let distance = 1n; distance <= MAX_GENERATION && low < MAX_GENERATION; distance *= 2n) {
+        high = low + distance < MAX_GENERATION ? low + distance : MAX_GENERATION;
         if (!exists(generation(base, high))) break;
         low = high;
-        high *= 2n;
     }
     for (let step = 0; step < MAX_SCAN && low + 1n < high && low < MAX_GENERATION; step++) {
         const mid = (low + high) / 2n;
@@ -54,6 +57,65 @@ function latest(base: string) {
         else high = mid;
     }
     return low;
+}
+
+function missing(error: unknown) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT";
+}
+
+function watermark(path: string): bigint {
+    let fd: number;
+    try {
+        fd = disk.openSync(path, "r");
+    } catch (error) {
+        if (missing(error)) return 0n;
+        throw error;
+    }
+    try {
+        const stat = disk.fstatSync(fd, { bigint: true });
+        if (!stat.isFile() || stat.size > MAX_GENERATION) throw new Error("Invalid session lease watermark: " + path);
+        return stat.size;
+    } finally {
+        disk.closeSync(fd);
+    }
+}
+
+// File length cannot move backwards when an old NFS write arrives late.
+function advance(path: string, n: bigint) {
+    const fd = disk.openSync(path, disk.constants.O_WRONLY | disk.constants.O_CREAT, 0o600);
+    try {
+        if (disk.writeSync(fd, Buffer.of(1), 0, 1, Number(n - 1n)) !== 1) throw new Error("Short session lease watermark write");
+    } finally {
+        disk.closeSync(fd);
+    }
+}
+
+function reclaim(base: string, through: bigint) {
+    const gc = base + ".gc";
+    const cursor = watermark(gc);
+    const limit = through < cursor + RECLAIM_BATCH ? through : cursor + RECLAIM_BATCH;
+    for (let n = cursor + 1n; n <= limit; n++) removeGeneration(base, n);
+    if (limit > cursor) advance(gc, limit);
+}
+
+function removeGeneration(base: string, n: bigint) {
+    try {
+        disk.unlinkSync(generation(base, n));
+    } catch (error) {
+        if (!missing(error)) throw error;
+    }
+}
+
+function commit(base: string, n: bigint) {
+    const head = base + ".head";
+    // Reopen the stable watermark after linking to reject obsolete claims
+    // made with stale directory entries.
+    if (n <= watermark(head)) {
+        removeGeneration(base, n);
+        throw busy(base);
+    }
+    advance(head, n);
+    if (n > KEEP_GENERATIONS) reclaim(base, n - KEEP_GENERATIONS);
 }
 
 function encode(owner: Owner, now: number) {
@@ -92,7 +154,13 @@ function read(path: string) {
 }
 
 function release(path: string) {
-    const fd = disk.openSync(path, "r+");
+    let fd: number;
+    try {
+        fd = disk.openSync(path, "r+");
+    } catch (error) {
+        if (missing(error)) return;
+        throw error;
+    }
     try {
         if (disk.writeSync(fd, Buffer.of(RELEASED), 0, 1, 0) !== 1) {
             throw new Error("Short session lease release: " + path);
@@ -111,7 +179,6 @@ function writeRecord(fd: number, data: Buffer) {
 }
 
 function publish(dir: string, file: string, options: LeaseOptions) {
-    disk.mkdirSync(dir, { mode: 0o700, recursive: true });
     const temp = join(dir, ".claim-" + options.nonce());
     const record = encode(options.owner, options.now());
     const fd = disk.openSync(temp, "wx", 0o600);
@@ -138,22 +205,42 @@ export function createSessionLeases(root: string, options: LeaseOptions) {
     const dir = join(root, ".pih-locks");
     return {
         acquire(kind: "id" | "path", key: string): Lease {
-            const digest = createHash("sha256").update(key).digest("hex");
+            const value = kind === "path" ? pathKey(root, key) : key;
+            const digest = createHash("sha256").update(value).digest("hex");
             const base = join(dir, kind + "-" + digest + ".lease");
+            disk.mkdirSync(dir, { mode: 0o700, recursive: true });
+            disk.closeSync(disk.openSync(base + ".head", disk.constants.O_RDWR | disk.constants.O_CREAT, 0o600));
             const n = latest(base);
-            if (n > 0n) {
-                const current = read(generation(base, n));
-                if (current.state === HELD && !options.gone(current.owner, current.claimedAt)) throw busy(key);
-            }
+            if (n > 0n) checkWriter(base, n, key, options);
             if (n === MAX_GENERATION) throw new Error("Session lease generation limit: " + key);
             const file = generation(base, n + 1n);
             publish(dir, file, options);
+            try {
+                commit(base, n + 1n);
+            } catch (error) {
+                release(file);
+                throw error;
+            }
             return { release: () => release(file) };
         },
     };
 }
 
-// The caller supplies a canonical path. M02 uses the returned value as an ID key.
-export function sessionLeaseKey(path: string, id: string) {
-    return createHash("sha256").update(path).update("\0").update(id).digest("hex");
+function checkWriter(base: string, n: bigint, key: string, options: LeaseOptions) {
+    try {
+        const current = read(generation(base, n));
+        if (current.state === HELD && !options.gone(current.owner, current.claimedAt)) throw busy(key);
+    } catch (error) {
+        if (missing(error)) throw busy(key);
+        throw error;
+    }
+}
+
+function pathKey(root: string, path: string) {
+    return (contains(root, path) ? relative(root, path) : path).split(sep).join("/");
+}
+
+// The root and path must use the same mount prefix.
+export function sessionLeaseKey(path: string, id: string, root = sessionStorageRoot(dirname(path))) {
+    return createHash("sha256").update(pathKey(root, path)).update("\0").update(id).digest("hex");
 }

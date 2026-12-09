@@ -14,6 +14,7 @@ type attempt struct {
 	mu         sync.Mutex
 	target     target
 	thread     string
+	remote     *remoteTurn
 	key        string
 	endpoint   Endpoint
 	admission  chan struct{}
@@ -130,6 +131,9 @@ func (a *Adapter) Interrupt(ctx context.Context, convID int64) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-r.admission:
+		if r.remote != nil {
+			return r.cancelRemote()
+		}
 		return r.interrupt(ctx)
 	}
 }
