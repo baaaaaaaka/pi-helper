@@ -165,3 +165,4 @@
 - 22:12 S2B、S2C、S2D 已合并（S2C：24 项均复现，修 20 项，C23 由 D 区修复；C2、C3、C21 待跨分区处理——涉及宿主组装/邮箱消费交界）。S2A（含 critical 租约问题）仍在运行。下一步：S2A 完成合并后，派 S2E 处理 S2 各分区遗留（读 /tmp/pih-research/work/S2{A,B,C,D}.out.md 中"待"项），全量 CI 通过后打 v0.0.1-rc.4，重装并在 Teams 回归。
 - 22:32 S2A 完成并尝试合并（结果见 /tmp/pih-research/work/S2A.out.md；critical 租约问题的结论需在汇报中说明，并注明 cxp 是否同样受影响）
 - 22:32 S2A 合并（24 条均真实，23 条已修，含 critical：心跳校验失败时拒绝接管、保留最新库）。派发 S2E（第 2 轮遗留 + 核对 cxp 是否有同样的租约缺陷）。之后：rc.4、重装、Teams 回归
+- 22:42 S2E 在运行（进程存活）。恢复要点：S2E 完成后 accept.sh mod/S2E；推送并确认 CI；打 v0.0.1-rc.4（git -c 身份 tag -a）；本机用 release install.sh 重装、重启 daemon；Teams 回归（graph.py：help、提问、steer、cancel、fork 后父子 chat、公式、park）；汇报两轮扫描结论与 cxp 租约缺陷结论
