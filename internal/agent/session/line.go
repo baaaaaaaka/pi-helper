@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
+	"strings"
 )
 
 const (
@@ -39,11 +41,14 @@ func (s *lineScan) append(chunk []byte) {
 	s.data = append(s.data, chunk...)
 }
 
-func (s *lineScan) entry() (Entry, error) {
+func (s *lineScan) entry(f io.ReaderAt) (Entry, error) {
 	record := Entry{End: s.end, Oversize: s.oversize}
 	var err error
 	if s.oversize {
 		err = decodeHead(s.data, &record)
+		if err != nil && isPiCustomHead(s.data) {
+			err = decodePiCustomTail(f, s.end, &record, s.data)
+		}
 	} else {
 		record.Raw = bytes.TrimSuffix(s.data, []byte{'\r'})
 		err = decodeEntry(record.Raw, &record)
@@ -70,6 +75,47 @@ func decodeEntry(raw []byte, record *Entry) error {
 	}
 	return json.Unmarshal(raw, record)
 }
+
+func isPiCustomHead(head []byte) bool {
+	return bytes.HasPrefix(head, []byte(`{"type":"custom",`)) ||
+		bytes.HasPrefix(head, []byte(`{"type":"custom_message",`))
+}
+
+// Pi serializes the custom payload before the three tree fields. Parse that
+// fixed suffix without decoding the payload or inferring keys from its contents.
+func decodePiCustomTail(f io.ReaderAt, end int64, record *Entry, head []byte) error {
+	const metadataBytes = 3*maxIDBytes + entryHead
+	tail := make([]byte, metadataBytes)
+	if _, err := f.ReadAt(tail, end-int64(len(tail))); err != nil {
+		return &tailReadError{err}
+	}
+	i := bytes.LastIndex(tail, []byte(`,"id":`))
+	if i < 0 {
+		return errors.New("missing Pi custom entry suffix")
+	}
+	tail[i] = '{'
+	var fields struct {
+		ID        string
+		ParentID  json.RawMessage
+		Timestamp string
+	}
+	if err := json.Unmarshal(tail[i:], &fields); err != nil {
+		return err
+	}
+	if fields.ParentID == nil || fields.Timestamp == "" {
+		return errors.New("incomplete Pi custom entry suffix")
+	}
+	if err := json.Unmarshal(fields.ParentID, &record.ParentID); err != nil {
+		return err
+	}
+	record.Type, _, _ = strings.Cut(string(head[len(`{"type":"`):]), `"`)
+	record.ID = fields.ID
+	return nil
+}
+
+type tailReadError struct{ error }
+
+func (e *tailReadError) Unwrap() error { return e.error }
 
 func decodeHead(raw []byte, record *Entry) error {
 	decoder := json.NewDecoder(bytes.NewReader(raw))

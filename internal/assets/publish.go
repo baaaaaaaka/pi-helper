@@ -7,24 +7,29 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
+
+	"github.com/gofrs/flock"
 )
 
 const maxObjects = 4096
 
+var errExtraction = errors.New("published extraction differs from verified archive")
+
 func (m *Manager) ensure(ctx context.Context, a Asset, sources []string, dir string) (err error) {
-	if err := inspect(dir, a); !errors.Is(err, os.ErrNotExist) {
+	if err := inspect(ctx, dir, a); err != os.ErrNotExist {
 		return err
 	}
 	work := filepath.Join(m.root, "work", a.ID())
 	if err := os.MkdirAll(work, 0700); err != nil {
 		return &Error{Disk, "create work directory", err}
 	}
-	stage, err := os.MkdirTemp(work, "partial-")
+	stage, releaseStage, err := privateStage(work, m.writers(a.ID()))
 	if err != nil {
 		return &Error{Disk, "create private stage", err}
 	}
 	defer func() {
-		if cleanErr := os.RemoveAll(stage); cleanErr != nil {
+		if cleanErr := errors.Join(os.RemoveAll(stage), releaseStage()); cleanErr != nil {
 			err = errors.Join(err, &Error{Disk, "remove private stage", cleanErr})
 		}
 	}()
@@ -46,6 +51,74 @@ func (m *Manager) ensure(ctx context.Context, a Asset, sources []string, dir str
 	return m.publishVerified(ctx, a, part, stage, dir)
 }
 
+const writerPrefix = "writer-"
+
+func privateStage(work, writers string) (string, func() error, error) {
+	if err := pruneInactiveWriters(work, writers); err != nil {
+		return "", nil, err
+	}
+	if err := os.MkdirAll(writers, 0o700); err != nil {
+		return "", nil, err
+	}
+	f, err := os.CreateTemp(writers, writerPrefix)
+	if err != nil {
+		return "", nil, err
+	}
+	name := f.Name()
+	if err := f.Close(); err != nil {
+		return "", nil, errors.Join(err, os.Remove(name))
+	}
+	lock := flock.New(name, flock.SetFlag(os.O_RDWR))
+	ok, err := lock.TryLock()
+	if err != nil || !ok {
+		return "", nil, errors.Join(err, errBusy, lock.Close(), os.Remove(name))
+	}
+	release := func() error { return errors.Join(lock.Close(), removeIfPresent(name)) }
+	stage := filepath.Join(work, "partial-"+filepath.Base(name))
+	if err := os.Mkdir(stage, 0o700); err != nil {
+		return "", nil, errors.Join(err, release())
+	}
+	return stage, release, nil
+}
+
+func pruneInactiveWriters(work, writers string) error {
+	entries, err := objects(work)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.IsDir() && strings.HasPrefix(entry.Name(), "partial-"+writerPrefix) {
+			stage := filepath.Join(work, entry.Name())
+			name := filepath.Join(writers, strings.TrimPrefix(entry.Name(), "partial-"))
+			if err := pruneWriter(stage, name); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (m *Manager) writers(id string) string { return filepath.Join(m.root, "writers", id) }
+
+func pruneWriter(stage, name string) error {
+	lock := flock.New(name, flock.SetFlag(os.O_RDWR))
+	ok, err := lock.TryLock()
+	if errors.Is(err, os.ErrNotExist) {
+		return os.RemoveAll(stage)
+	}
+	if err != nil || !ok {
+		return err
+	}
+	return errors.Join(os.RemoveAll(stage), lock.Close(), removeIfPresent(name))
+}
+
+func removeIfPresent(path string) error {
+	if err := os.Remove(path); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
 func (m *Manager) publishVerified(ctx context.Context, a Asset, part, stage, dir string) error {
 	if err := syncFile(part); err != nil {
 		return &Error{Disk, "sync verified payload", err}
@@ -61,7 +134,7 @@ func (m *Manager) publishVerified(ctx context.Context, a Asset, part, stage, dir
 	if err := ctx.Err(); err != nil {
 		return &Error{Network, "publish asset", err}
 	}
-	if err := publish(stage, dir, a); err != nil {
+	if err := publish(ctx, stage, dir, a); err != nil {
 		return err
 	}
 	if err := m.report("Installed %s."); err != nil {
@@ -70,11 +143,11 @@ func (m *Manager) publishVerified(ctx context.Context, a Asset, part, stage, dir
 	return nil
 }
 
-func inspect(dir string, a Asset) error {
+func inspect(ctx context.Context, dir string, a Asset) error {
 	st, err := os.Lstat(dir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return err
+			return os.ErrNotExist
 		}
 		return &Error{Disk, "read install directory", err}
 	}
@@ -91,15 +164,58 @@ func inspect(dir string, a Asset) error {
 	if a.Format == FormatFile {
 		return nil
 	}
-	st, err = os.Lstat(filepath.Join(dir, a.filename()))
+	files := filepath.Join(dir, a.filename())
+	st, err = os.Lstat(files)
 	switch {
 	case errors.Is(err, os.ErrNotExist) || (err == nil && !st.IsDir()):
-		return &Error{Checksum, "missing published files", errBadPin}
+		return &Error{Checksum, "missing published files", errExtraction}
 	case err != nil:
 		return &Error{Disk, "read published files", err}
 	default:
-		return nil
+		if err := verifyExtraction(ctx, a.Format, payload, files); KindOf(err) == Checksum {
+			return errors.Join(err, errExtraction)
+		} else {
+			return err
+		}
 	}
+}
+
+func (m *Manager) recycleExtraction(ctx context.Context, a Asset) (err error) {
+	id := a.ID()
+	lock, err := m.lock(id)
+	if err != nil {
+		return err
+	}
+	ok, err := lock.TryLock()
+	if err != nil || !ok {
+		return &Error{Disk, "repair published files", errors.Join(err, errBusy)}
+	}
+	defer func() { err = errors.Join(err, lock.Close()) }()
+	dir := filepath.Join(m.root, "objects", id)
+	if err := inspect(ctx, dir, a); !errors.Is(err, errExtraction) {
+		if err == os.ErrNotExist {
+			return nil
+		}
+		return err
+	}
+	work := filepath.Join(m.root, "work", id)
+	if err := os.MkdirAll(work, 0o700); err != nil {
+		return err
+	}
+	// Keep the verified payload available even after the invalid extraction
+	// has been moved out of the objects directory.
+	resume := filepath.Join(work, "resume")
+	if err := os.Link(filepath.Join(dir, "payload"), resume); err != nil && !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	discard := filepath.Join(work, "discard")
+	if err := os.RemoveAll(discard); err != nil {
+		return err
+	}
+	if err := os.Rename(dir, discard); err != nil {
+		return err
+	}
+	return os.RemoveAll(discard)
 }
 
 func syncFile(file string) error {
@@ -110,12 +226,12 @@ func syncFile(file string) error {
 	return errors.Join(f.Sync(), f.Close())
 }
 
-func publish(stage, dir string, a Asset) error {
+func publish(ctx context.Context, stage, dir string, a Asset) error {
 	if err := os.MkdirAll(filepath.Dir(dir), 0700); err != nil {
 		return &Error{Disk, "create objects directory", err}
 	}
 	if err := os.Rename(stage, dir); err != nil {
-		if verifyErr := inspect(dir, a); verifyErr != nil {
+		if verifyErr := inspect(ctx, dir, a); verifyErr != nil {
 			return &Error{Disk, "publish asset", errors.Join(err, verifyErr)}
 		}
 	}
@@ -139,12 +255,49 @@ func (m *Manager) Collect(keep []string) error {
 	}
 	for _, entry := range entries {
 		id := entry.Name()
-		if _, ok := retained[id]; ok || !entry.IsDir() || !validID(id) {
+		if !entry.IsDir() || !validID(id) {
+			continue
+		}
+		if _, ok := retained[id]; ok {
+			lock, err := m.lock(id)
+			if err != nil {
+				return err
+			}
+			if err := m.pruneAbandoned(lock, id); err != nil {
+				return err
+			}
 			continue
 		}
 		if err := m.remove(id); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func (m *Manager) pruneAbandoned(lock *flock.Flock, id string) (err error) {
+	ok, err := lock.TryLock()
+	if err != nil {
+		return &Error{Disk, "lock abandoned stages", err}
+	}
+	if !ok {
+		return nil
+	}
+	defer func() { err = errors.Join(err, lock.Unlock()) }()
+	work := filepath.Join(m.root, "work", id)
+	entries, err := objects(work)
+	if err != nil {
+		return &Error{Disk, "list abandoned stages", err}
+	}
+	for _, entry := range entries {
+		if entry.IsDir() && strings.HasPrefix(entry.Name(), "partial-") {
+			if err := os.RemoveAll(filepath.Join(work, entry.Name())); err != nil {
+				return &Error{Disk, "remove abandoned stage", err}
+			}
+		}
+	}
+	if err := os.RemoveAll(m.writers(id)); err != nil {
+		return &Error{Disk, "remove abandoned stage markers", err}
 	}
 	return nil
 }
@@ -196,5 +349,5 @@ func (m *Manager) unpublish(id string) error {
 	if err := os.Rename(dir, aside); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	return os.RemoveAll(work)
+	return errors.Join(os.RemoveAll(work), os.RemoveAll(m.writers(id)))
 }

@@ -158,6 +158,15 @@ func fakeCmd(t *testing.T) string {
 	return p
 }
 
+func TestCommandRejectsTruncatedOutput(t *testing.T) {
+	t.Setenv("ASR_FAKE_CMD", "large-json")
+	voice := voiceFile(t, t.TempDir(), "v.ogg", "x")
+	got, err := NewCommand(fakeCmd(t), nil).Transcribe(t.Context(), Request{Path: voice})
+	if err == nil || got.Text != "" {
+		t.Fatalf("oversized response was accepted (%d bytes), err: %v", len(got.Text), err)
+	}
+}
+
 func TestCommandBackend(t *testing.T) {
 	cmd := fakeCmd(t)
 	voice := voiceFile(t, t.TempDir(), "v.ogg", "x")

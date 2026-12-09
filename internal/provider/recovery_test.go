@@ -6,12 +6,84 @@ import (
 	"database/sql"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/baaaaaaaka/pi-helper/internal/proxy/sqlitestate"
 	"github.com/gofrs/flock"
 )
+
+func TestProviderWritersShareConfigLock(t *testing.T) {
+	h := newHarness(t)
+	other := alternateModelsPath(t, h.p)
+	err := h.p.write(t.Context(), func(*sql.DB) error {
+		return other.Recover(t.Context())
+	})
+	if !errors.Is(err, ErrBusy) {
+		t.Fatalf("second writer acquired shared configuration: %v", err)
+	}
+}
+
+func TestRecoverKeepsPublicationForDifferentModelsPath(t *testing.T) {
+	h := newHarness(t)
+	h.add(t)
+	_, after := preparePending(t, h)
+	other := alternateModelsPath(t, h.p)
+	if err := other.Recover(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := modelsFile(t, h.p); !bytes.Equal(got, after) {
+		t.Fatal("publication for original models path was lost")
+	}
+	if _, err := os.Stat(other.modelsPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("recovery wrote to the wrong directory: %v", err)
+	}
+}
+
+func TestReplaceModelsPreservesEditAfterDigestRead(t *testing.T) {
+	h := newHarness(t)
+	h.add(t)
+	before, after := preparePending(t, h)
+	edited := append(bytes.Clone(before), '\n')
+	if err := os.WriteFile(h.p.modelsPath, edited, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := replaceModels(h.p.stagePath(), h.p.modelsPath, digest(before), digest(after))
+	if !errors.Is(err, ErrStale) || !bytes.Equal(modelsFile(t, h.p), edited) {
+		t.Fatalf("late edit was not preserved: %v", err)
+	}
+}
+
+func TestRecoverRestoresEditDisplacedDuringReplacement(t *testing.T) {
+	h := newHarness(t)
+	h.add(t)
+	before, _ := preparePending(t, h)
+	edited := append(bytes.Clone(before), '\n')
+	if err := os.WriteFile(h.p.modelsPath, edited, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	candidate := h.p.stagePath() + ".swap"
+	if err := os.Link(h.p.stagePath(), candidate); err != nil {
+		t.Fatal(err)
+	}
+	if err := exchangeModels(candidate, h.p.modelsPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.p.Recover(t.Context()); !errors.Is(err, ErrStale) || !bytes.Equal(modelsFile(t, h.p), edited) {
+		t.Fatalf("displaced edit was not restored: %v", err)
+	}
+	if err := h.p.Recover(t.Context()); err != nil {
+		t.Fatalf("stale journal still blocks recovery: %v", err)
+	}
+}
+
+func alternateModelsPath(t *testing.T, p *Manager) Manager {
+	t.Helper()
+	other := *p
+	other.modelsPath = filepath.Join(t.TempDir(), "models.json")
+	return other
+}
 
 func preparePending(t *testing.T, h *harness) ([]byte, []byte) {
 	t.Helper()
@@ -39,8 +111,7 @@ func preparePending(t *testing.T, h *harness) ([]byte, []byte) {
 		if err := saveLedger(ctx, tx, plan, h.manifest.Origins, result.base); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO pih_provider_publish VALUES(1,?,?,?)`, "fake", result.before, digest(result.data))
-		return err
+		return savePublication(ctx, tx, h.p.modelsPath, "fake", result.before, digest(result.data))
 	}); err != nil {
 		t.Fatal(err)
 	}

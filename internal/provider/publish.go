@@ -23,15 +23,16 @@ func (install) installMode() {}
 func (update) installMode()  {}
 
 func (p *Manager) write(ctx context.Context, fn func(*sql.DB) error) (err error) {
-	lock := flock.New(p.modelsPath + ".pih-lock")
-	ok, err := lock.TryLock()
+	lock, err := lockPublication(p.configPath + ".pih-provider-lock")
 	if err != nil {
 		return err
 	}
-	if !ok {
-		return ErrBusy
-	}
 	defer func() { err = errors.Join(err, lock.Close()) }()
+	models, err := lockPublication(p.modelsPath + ".pih-lock")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, models.Close()) }()
 	db, err := sqlitestate.Open(p.configPath, false)
 	if err != nil {
 		return err
@@ -44,6 +45,18 @@ func (p *Manager) write(ctx context.Context, fn func(*sql.DB) error) (err error)
 		return err
 	}
 	return fn(db)
+}
+
+func lockPublication(path string) (*flock.Flock, error) {
+	lock := flock.New(path)
+	ok, err := lock.TryLock()
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, ErrBusy
+	}
+	return lock, nil
 }
 
 func (p *Manager) apply(ctx context.Context, plan Plan, op operation, old *Status) (Change, error) {
@@ -150,6 +163,10 @@ func (p *Manager) merge(ctx context.Context, db *sql.DB, plan Plan) (mergeResult
 func (p *Manager) stagePath() string { return p.modelsPath + ".pih-stage" }
 
 func (p *Manager) publish(ctx context.Context, db *sql.DB, plan Plan, origins []string, result mergeResult) (Change, error) {
+	path, err := filepath.Abs(p.modelsPath)
+	if err != nil {
+		return Change{}, err
+	}
 	after := result.before
 	if result.changed() {
 		if err := writeStage(p.stagePath(), result.data); err != nil {
@@ -157,15 +174,14 @@ func (p *Manager) publish(ctx context.Context, db *sql.DB, plan Plan, origins []
 		}
 		after = digest(result.data)
 	}
-	err := transaction(ctx, db, func(tx *sql.Tx) error {
+	err = transaction(ctx, db, func(tx *sql.Tx) error {
 		if err := saveLedger(ctx, tx, plan, origins, result.base); err != nil {
 			return err
 		}
 		if !result.changed() {
 			return finishLedger(ctx, tx, plan.manifest.ID, publishJournal)
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO pih_provider_publish VALUES(1,?,?,?)`, plan.manifest.ID, result.before, after)
-		return err
+		return savePublication(ctx, tx, path, plan.manifest.ID, result.before, after)
 	})
 	if err != nil || !result.changed() {
 		return Change{}, err
@@ -205,16 +221,31 @@ func (p *Manager) Recover(ctx context.Context) error {
 	return p.write(ctx, func(*sql.DB) error { return nil })
 }
 
-func (p *Manager) recover(ctx context.Context, db *sql.DB) error {
+func (p *Manager) recover(ctx context.Context, db *sql.DB) (err error) {
 	var id, before, after string
-	err := db.QueryRowContext(ctx, `SELECT provider,before,after FROM pih_provider_publish WHERE id=1`).Scan(&id, &before, &after)
+	var path sql.NullString
+	err = db.QueryRowContext(ctx, `SELECT provider,before,after,path FROM pih_provider_publish
+ LEFT JOIN pih_provider_publish_path USING(id) WHERE id=1`).Scan(&id, &before, &after, &path)
 	if errors.Is(err, sql.ErrNoRows) {
-		return removeStage(p.stagePath())
+		return cleanPublication(p.stagePath())
 	}
 	if err != nil {
 		return err
 	}
-	decision, err := p.recoverFile(before, after)
+	target := *p
+	current, err := filepath.Abs(p.modelsPath)
+	if err != nil {
+		return err
+	}
+	if path.Valid && path.String != current {
+		target.modelsPath = path.String
+		lock, err := lockPublication(target.modelsPath + ".pih-lock")
+		if err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, lock.Close()) }()
+	}
+	decision, err := target.recoverFile(before, after)
 	if err != nil {
 		return err
 	}
@@ -222,13 +253,17 @@ func (p *Manager) recover(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	if decision == discardJournal {
-		return errors.Join(ErrStale, removeStage(p.stagePath()))
+		return errors.Join(ErrStale, cleanPublication(target.stagePath()))
 	}
-	return removeStage(p.stagePath())
+	return cleanPublication(target.stagePath())
 }
 
 func (p *Manager) recoverFile(before, after string) (journalDecision, error) {
-	staged, err := readFile(p.stagePath(), maxModelsFile)
+	stage := p.stagePath()
+	if decision, err := checkDisplaced(stage, p.modelsPath, before, after); decision != "" || err != nil {
+		return decision, err
+	}
+	staged, err := readFile(stage, maxModelsFile)
 	missing := errors.Is(err, os.ErrNotExist)
 	if !missing {
 		if err != nil {
@@ -255,8 +290,14 @@ func (p *Manager) recoverFile(before, after string) (journalDecision, error) {
 	if current != before {
 		return discardJournal, nil
 	}
-	if err := replaceFile(p.stagePath(), p.modelsPath); err != nil {
+	if err := replaceModels(stage, p.modelsPath, before, after); err != nil {
+		if errors.Is(err, ErrStale) {
+			return discardJournal, nil
+		}
 		return "", fmt.Errorf("publish models.json: %w", err)
+	}
+	if decision, err := checkDisplaced(stage, p.modelsPath, before, after); decision != "" || err != nil {
+		return decision, err
 	}
 	return publishJournal, syncDirectory(filepath.Dir(p.modelsPath))
 }

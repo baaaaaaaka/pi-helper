@@ -62,6 +62,7 @@ type Options struct {
 	InitialProjects []history.Project
 	ReadPreview     func(context.Context, session.SessionID, int) (string, error)
 	LoadStatus      func(context.Context) (StatusSnapshots, error)
+	OpenSkills      func(context.Context) error
 	Report          func(error)
 	Monochrome      bool
 	// LoadProjects returns a snapshot; callers must not mutate its slices after return.

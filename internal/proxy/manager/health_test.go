@@ -7,9 +7,25 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 )
+
+func TestHealthCheckRejectsRedirect(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/destination" {
+			http.Redirect(w, r, "/destination", http.StatusFound)
+			return
+		}
+		_, _ = w.Write([]byte(`{"ok":true,"instanceId":"test"}`))
+	}))
+	defer server.Close()
+	port := server.Listener.Addr().(*net.TCPAddr).Port
+	if err := (HealthClient{}).CheckHTTPProxy(port, "test"); err == nil {
+		t.Fatal("health check accepted a redirected response")
+	}
+}
 
 func TestHealthClient_CheckHTTPProxy(t *testing.T) {
 	port, closeFn := startHealthOnlyServer(t, "inst-1")

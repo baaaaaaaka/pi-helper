@@ -5,6 +5,7 @@ import (
 	"archive/zip"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -28,14 +29,22 @@ func unpack(ctx context.Context, format Format, file, dir string) error {
 	if err := os.Mkdir(dir, 0700); err != nil {
 		return &Error{Disk, "create extraction directory", err}
 	}
+	return archiveEntries(ctx, format, file, func(rel string, r io.Reader, mode os.FileMode, size int64) error {
+		return writeEntry(filepath.Join(dir, rel), r, mode, size)
+	})
+}
+
+type archiveEntry func(string, io.Reader, os.FileMode, int64) error
+
+func archiveEntries(ctx context.Context, format Format, file string, entry archiveEntry) error {
 	var err error
 	switch format {
 	case FormatTarGz:
-		err = unpackGzip(file, dir)
+		err = unpackGzip(file, entry)
 	case FormatTarXZ:
-		err = unpackXZ(ctx, file, dir)
+		err = unpackXZ(ctx, file, entry)
 	case FormatZip:
-		err = unpackZip(file, dir)
+		err = unpackZip(file, entry)
 	default:
 		return &Error{Unsupported, "extract archive", fmt.Errorf("unknown format %q", format)}
 	}
@@ -45,7 +54,7 @@ func unpack(ctx context.Context, format Format, file, dir string) error {
 	return err
 }
 
-func unpackGzip(file, dir string) (err error) {
+func unpackGzip(file string, entry archiveEntry) (err error) {
 	f, err := os.Open(file)
 	if err != nil {
 		return &Error{Disk, "open verified archive", err}
@@ -59,10 +68,10 @@ func unpackGzip(file, dir string) (err error) {
 	if err != nil {
 		return err
 	}
-	return errors.Join(unpackTar(gz, dir), gz.Close())
+	return errors.Join(unpackTar(gz, entry), gz.Close())
 }
 
-func unpackXZ(ctx context.Context, file, dir string) error {
+func unpackXZ(ctx context.Context, file string, entry archiveEntry) error {
 	cmd := exec.CommandContext(ctx, "xz", "-dc", "--memlimit-decompress="+xzMemoryLimit, "--", file)
 	cmd.Env = append(cmd.Environ(), "XZ_DEFAULTS=", "XZ_OPT=")
 	stream, err := cmd.StdoutPipe()
@@ -73,7 +82,7 @@ func unpackXZ(ctx context.Context, file, dir string) error {
 		return &Error{Unsupported, "start xz", err}
 	}
 	r := &io.LimitedReader{R: stream, N: maxExtract + 1}
-	if err := unpackTar(r, dir); err != nil {
+	if err := unpackTar(r, entry); err != nil {
 		return errors.Join(err, stream.Close(), cmd.Wait())
 	}
 	_, readErr := io.Copy(io.Discard, r)
@@ -101,7 +110,7 @@ func stripTop(name string) (string, error) {
 	return filepath.Localize(rest)
 }
 
-func unpackTar(r io.Reader, dir string) error {
+func unpackTar(r io.Reader, entry archiveEntry) error {
 	limited := &io.LimitedReader{R: r, N: maxExtract + 1}
 	tr := tar.NewReader(limited)
 	for i := 0; i <= maxEntries; i++ {
@@ -122,14 +131,14 @@ func unpackTar(r io.Reader, dir string) error {
 		if rel == "" || h.Typeflag != tar.TypeReg {
 			continue
 		}
-		if err := writeEntry(filepath.Join(dir, rel), tr, os.FileMode(h.Mode), h.Size); err != nil {
+		if err := entry(rel, tr, os.FileMode(h.Mode), h.Size); err != nil {
 			return err
 		}
 	}
 	return errors.New("archive exceeds extraction limits")
 }
 
-func unpackZip(file, dir string) (err error) {
+func unpackZip(file string, consume archiveEntry) (err error) {
 	z, err := zip.OpenReader(file)
 	if err != nil {
 		return err
@@ -154,7 +163,7 @@ func unpackZip(file, dir string) (err error) {
 		if entry.UncompressedSize64 > remaining {
 			return errors.New("archive too large")
 		}
-		if err := extractZipEntry(filepath.Join(dir, rel), entry); err != nil {
+		if err := readZipEntry(rel, entry, consume); err != nil {
 			return err
 		}
 		remaining -= entry.UncompressedSize64
@@ -162,12 +171,52 @@ func unpackZip(file, dir string) (err error) {
 	return nil
 }
 
-func extractZipEntry(file string, entry *zip.File) error {
+func readZipEntry(rel string, entry *zip.File, consume archiveEntry) error {
 	r, err := entry.Open()
 	if err != nil {
 		return err
 	}
-	return errors.Join(writeEntry(file, r, entry.Mode(), int64(entry.UncompressedSize64)), r.Close())
+	return errors.Join(consume(rel, r, entry.Mode(), int64(entry.UncompressedSize64)), r.Close())
+}
+
+func verifyExtraction(ctx context.Context, format Format, payload, dir string) (err error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return &Error{Disk, "open published files", err}
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	return archiveEntries(ctx, format, payload, func(rel string, src io.Reader, _ os.FileMode, size int64) error {
+		if err := ctx.Err(); err != nil {
+			return &Error{Network, "verify published files", err}
+		}
+		return verifyEntry(root, rel, src, size)
+	})
+}
+
+func verifyEntry(root *os.Root, rel string, src io.Reader, size int64) (err error) {
+	info, err := root.Lstat(rel)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || info.Size() != size {
+		return fmt.Errorf("invalid extracted file %q", rel)
+	}
+	file, err := root.Open(rel)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	want, got := sha256.New(), sha256.New()
+	if _, err := io.Copy(want, io.LimitReader(src, size+1)); err != nil {
+		return err
+	}
+	if _, err := io.Copy(got, io.LimitReader(file, size+1)); err != nil {
+		return err
+	}
+	if string(got.Sum(nil)) != string(want.Sum(nil)) {
+		return fmt.Errorf("extracted file checksum differs: %q", rel)
+	}
+	return nil
 }
 
 func writeEntry(file string, r io.Reader, mode os.FileMode, size int64) error {

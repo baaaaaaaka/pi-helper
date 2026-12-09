@@ -23,16 +23,19 @@ const (
 type SessionActivity struct {
 	Running, WaitingForAnswer bool
 	StartedByTeams            bool
+	Unknown                   bool
 }
 
 // LoadStatus supplies the local and Teams snapshots as one observation.
 type StatusSnapshots struct {
-	Local, Teams map[session.SessionID]SessionActivity
+	Local, Teams     map[session.SessionID]SessionActivity
+	LocalUnavailable bool
 }
 
 type statusResult struct {
-	marks map[session.SessionID]Mark
-	err   error
+	marks    map[session.SessionID]Mark
+	snapshot StatusSnapshots
+	err      error
 }
 
 func mergeStatus(v StatusSnapshots) map[session.SessionID]Mark {
@@ -79,7 +82,7 @@ func startStatus(ctx context.Context, opts Options) *statusWorker {
 	}
 	worker := newLatestWorker(ctx, wake, func(ctx context.Context, _ struct{}) statusResult {
 		v, err := opts.LoadStatus(ctx)
-		return statusResult{marks: mergeStatus(v), err: err}
+		return statusResult{marks: mergeStatus(v), snapshot: v, err: err}
 	})
 	started := opts.now()
 	worker.submit(struct{}{})
@@ -124,10 +127,34 @@ func (s *uiState) applyStatus(opts Options, w *latestWorker[struct{}, statusResu
 		return
 	}
 	s.statusPending = false
-	s.marks = result.marks
+	s.marks = keepUnobservedMarks(s.marks, result)
 	if result.err != nil && opts.Report != nil {
 		opts.Report(result.err)
 	}
+}
+
+func keepUnobservedMarks(previous map[session.SessionID]Mark, result statusResult) map[session.SessionID]Mark {
+	marks := result.marks
+	for id, state := range marks {
+		if state == TeamsIdle && localMarkUnknown(result.snapshot, id) {
+			delete(marks, id)
+		}
+	}
+	for id, state := range previous {
+		if activeMark(state) && localMarkUnknown(result.snapshot, id) && !activeMark(marks[id]) {
+			marks[id] = state
+		}
+	}
+	return marks
+}
+
+func localMarkUnknown(snapshot StatusSnapshots, id session.SessionID) bool {
+	local, ok := snapshot.Local[id]
+	return local.Unknown || (!ok && snapshot.LocalUnavailable)
+}
+
+func activeMark(mark Mark) bool {
+	return mark == TeamsRunning || mark == LocalRunning || mark == WaitingForAnswer
 }
 
 func (i sessionItem) identity() session.SessionID {

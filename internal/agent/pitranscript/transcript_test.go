@@ -12,6 +12,31 @@ import (
 	"github.com/baaaaaaaka/pi-helper/internal/agent/session"
 )
 
+func TestMirrorContinuesAfterLongInvalidJSON(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "mirror.jsonl")
+	const header = `{"type":"session","version":3,"id":"mirror"}` + "\n"
+	broken := `{"type":"message","id":"bad","parentId":null,"message":"` + strings.Repeat("x", 12<<10) + "\n"
+	const next = `{"type":"message","id":"next","parentId":null,"message":{"role":"user","content":"next prompt"}}` + "\n"
+	if err := os.WriteFile(path, []byte(header+broken+next), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := session.ResumeMirror(path, session.Checkpoint{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, cp, err := Read(t.Context(), r, 0)
+	if err != nil || len(out) != 1 || out[0].Text != "next prompt" || cp.Line != 3 {
+		t.Fatalf("mirror could not reach the next prompt: %v, checkpoint line %d, error %v", out, cp.Line, err)
+	}
+	strict, err := session.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := Read(t.Context(), strict, 0); err == nil {
+		t.Fatal("strict transcript decode accepted damaged JSON")
+	}
+}
+
 func TestBranchAndRunEvidence(t *testing.T) {
 	tree, err := ReadTree(t.Context(), "testdata/branch.jsonl")
 	if err != nil {

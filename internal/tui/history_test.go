@@ -113,6 +113,56 @@ func TestStatusSnapshotRateAndPrecedence(t *testing.T) {
 	}
 }
 
+func TestUnavailableLocalStatusPreservesActiveTeamsMark(t *testing.T) {
+	id := session.SessionID{Path: "project/session.jsonl", HeaderID: "session"}
+	published := make(chan struct{}, 1)
+	w := newLatestWorker(t.Context(), func(context.Context) { published <- struct{}{} }, func(context.Context, struct{}) statusResult {
+		return statusResult{
+			marks:    mergeStatus(StatusSnapshots{Teams: map[session.SessionID]SessionActivity{id: {}}}),
+			snapshot: StatusSnapshots{LocalUnavailable: true},
+			err:      context.DeadlineExceeded,
+		}
+	})
+	s := &uiState{marks: map[session.SessionID]Mark{id: WaitingForAnswer}}
+	w.submit(struct{}{})
+	<-published
+	s.applyStatus(Options{}, w)
+	if s.marks[id] != WaitingForAnswer {
+		t.Fatalf("lost active Teams mark after failed local probe: %v", s.marks[id])
+	}
+}
+
+func TestHistoryOpensSkillsAndReturnsToPicker(t *testing.T) {
+	dir := t.TempDir()
+	catalog, err := history.NewCatalog(history.Config{Root: dir, CachePath: filepath.Join(dir, "cache.sqlite")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	screen := tcell.NewSimulationScreen("")
+	opened, pages := 0, 0
+	stop := errors.New("returned to picker")
+	opts := Options{
+		Screen:       screen,
+		LoadProjects: catalog.Refresh,
+		OnReady: func() error {
+			return screen.PostEvent(tcell.NewEventKey(tcell.KeyCtrlK, 0, 0))
+		},
+	}
+	_, err = selectHistory(t.Context(), func(context.Context) error {
+		opened++
+		return nil
+	}, func() (*Selection, error) {
+		pages++
+		if pages == 2 {
+			return nil, stop
+		}
+		return selectHistoryPage(t.Context(), catalog, opts)
+	})
+	if !errors.Is(err, stop) || opened != 1 {
+		t.Fatalf("skills requested but picker did not resume: opened %d, error %v", opened, err)
+	}
+}
+
 func TestFirstFrameUsesReadyStatusAndNeverWaitsForStatus(t *testing.T) {
 	for _, mode := range []string{"ready", "pending"} {
 		t.Run(mode, func(t *testing.T) {

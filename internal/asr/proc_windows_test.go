@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/windows"
 )
 
 func TestWindowsImagePath(t *testing.T) {
@@ -54,5 +56,20 @@ func TestWindowsLaunchLongImagePath(t *testing.T) {
 	cmd.Env = append(childEnv(), child+"="+path)
 	if out, stderr, err := run(t.Context(), cmd); err != nil {
 		t.Fatalf("launch long image: %v\n%s%s", err, out, stderr)
+	}
+}
+
+func TestWindowsASRLaunchConfiguresProcessTreeAndPipeBounds(t *testing.T) {
+	cmd := exec.Command(fakeCmd(t))
+	proc, err := startProc(cmd, terminateWithOwner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proc.release()
+	if err := cmd.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	if proc.job == 0 || cmd.SysProcAttr.CreationFlags&windows.CREATE_SUSPENDED == 0 || cmd.WaitDelay <= 0 {
+		t.Fatal("ASR subprocess lacks job enrollment before execution or a pipe drain limit")
 	}
 }

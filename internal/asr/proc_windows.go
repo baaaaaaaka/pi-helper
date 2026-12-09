@@ -32,27 +32,66 @@ func startProc(cmd *exec.Cmd, _ processLifetime) (*proc, error) {
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
-	cmd.SysProcAttr.CreationFlags |= windows.CREATE_NO_WINDOW
-	job, _ := newKillOnCloseJob()
-	if err := cmd.Start(); err != nil {
-		if job != 0 {
-			_ = windows.CloseHandle(job)
-		}
+	cmd.SysProcAttr.CreationFlags |= windows.CREATE_NO_WINDOW | windows.CREATE_SUSPENDED
+	cmd.WaitDelay = serverStopTimeout
+	job, err := newKillOnCloseJob()
+	if err != nil {
 		return nil, err
 	}
-	p := &proc{cmd: cmd}
-	if job != 0 {
-		h, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(cmd.Process.Pid))
-		if err == nil && windows.AssignProcessToJobObject(job, h) == nil {
-			p.job = job
-		} else {
-			_ = windows.CloseHandle(job)
-		}
-		if err == nil {
-			_ = windows.CloseHandle(h)
-		}
+	if err := cmd.Start(); err != nil {
+		return nil, errors.Join(err, windows.CloseHandle(job))
 	}
-	return p, nil
+	pid := uint32(cmd.Process.Pid)
+	if err := enrollAndResume(job, pid); err != nil {
+		killErr := cmd.Process.Kill()
+		closeErr := windows.CloseHandle(job)
+		return nil, errors.Join(err, killErr, closeErr, cmd.Wait())
+	}
+	return &proc{cmd: cmd, job: job}, nil
+}
+
+func enrollAndResume(job windows.Handle, pid uint32) (err error) {
+	h, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, pid)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, windows.CloseHandle(h)) }()
+	if err := windows.AssignProcessToJobObject(job, h); err != nil {
+		return fmt.Errorf("assign ASR subprocess to job: %w", err)
+	}
+	return resumePrimaryThread(pid)
+}
+
+func resumePrimaryThread(pid uint32) (err error) {
+	// os/exec closes the primary thread handle. The suspended process has
+	// not executed user code, so it cannot have started additional threads.
+	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPTHREAD, 0)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, windows.CloseHandle(snapshot)) }()
+	var entry windows.ThreadEntry32
+	entry.Size = uint32(unsafe.Sizeof(entry))
+	err = windows.Thread32First(snapshot, &entry)
+	const maxThreadsToCheck = 1 << 20
+	for i := 0; i < maxThreadsToCheck && err == nil; i++ {
+		if entry.OwnerProcessID == pid {
+			return resumeThread(entry.ThreadID)
+		}
+		entry.Size = uint32(unsafe.Sizeof(entry))
+		err = windows.Thread32Next(snapshot, &entry)
+	}
+	return fmt.Errorf("find suspended ASR primary thread: %w", errors.Join(err, errors.New("thread not found")))
+}
+
+func resumeThread(id uint32) (err error) {
+	thread, err := windows.OpenThread(windows.THREAD_SUSPEND_RESUME, false, id)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, windows.CloseHandle(thread)) }()
+	_, err = windows.ResumeThread(thread)
+	return err
 }
 
 // The Windows loader can reject an app-local DLL path even when the

@@ -68,11 +68,11 @@ func (c *Catalog) Recent(ctx context.Context, cwd string) (_ []Project, err erro
 }
 
 func recentRows(ctx context.Context, db *sql.DB, cwd string) ([]Project, error) {
-	rows, err := readRows(ctx, db, "ORDER BY modified_ns DESC, path LIMIT ?", RecentLimit)
+	rows, err := readRows(ctx, db, "WHERE id<>'' ORDER BY modified_ns DESC, path LIMIT ?", RecentLimit)
 	if err != nil || cwd == "" {
 		return group(rows), err
 	}
-	current, err := readRows(ctx, db, "WHERE cwd=? ORDER BY modified_ns DESC, path LIMIT ?", cwd, RecentLimit)
+	current, err := readRows(ctx, db, "WHERE cwd=? AND id<>'' ORDER BY modified_ns DESC, path LIMIT ?", cwd, RecentLimit)
 	seen := make(map[string]struct{}, len(rows))
 	for _, r := range rows {
 		seen[r.FilePath] = struct{}{}
@@ -90,12 +90,17 @@ const MaxForkDepth = 32
 func group(rows []catalogRow) []Project {
 	byPath := make(map[string]int, len(rows))
 	for i, s := range rows {
-		byPath[s.FilePath] = i
+		if s.SessionID != "" {
+			byPath[s.FilePath] = i
+		}
 	}
 	children := make(map[int][]int)
 	var roots []int
 	for i := range rows {
 		s := &rows[i]
+		if s.SessionID == "" {
+			continue
+		}
 		if parent, ok := byPath[s.ParentPath]; ok && i != parent {
 			s.ParentSessionID = rows[parent].SessionID
 			children[parent] = append(children[parent], i)
@@ -110,7 +115,7 @@ func group(rows []catalogRow) []Project {
 		addProject(&projects, indexes, buildBranch(rows, children, seen, i, 0))
 	}
 	for i := range rows {
-		if !seen[i] {
+		if !seen[i] && rows[i].SessionID != "" {
 			addProject(&projects, indexes, buildBranch(rows, children, seen, i, 0))
 		}
 	}

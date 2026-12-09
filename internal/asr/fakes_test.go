@@ -184,6 +184,8 @@ func fakeCommand(args []string) int {
 	switch {
 	case mode == "json":
 		json.NewEncoder(os.Stdout).Encode(map[string]string{"text": strings.Join(args, " "), "language": "zh", "model": "m", "backend": "b"})
+	case mode == "large-json":
+		json.NewEncoder(os.Stdout).Encode(map[string]string{"text": strings.Repeat("x", 4<<20)})
 	case mode == "env":
 		var parts []string
 		for _, k := range []string{"OMP_NUM_THREADS", "GOMAXPROCS", "PIH_TEAMS_ASR_THREADS", "LLAMA_ARG_THREADS", "EXTRA"} {

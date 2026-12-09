@@ -20,6 +20,16 @@ import (
 )
 
 const opLoadModel = "load voice model"
+const serverStopTimeout = 10 * time.Second
+
+var errServerStopping = errors.New("llama-server did not exit after termination")
+
+type serverPhase uint8
+
+const (
+	serverActive serverPhase = iota
+	serverStopping
+)
 
 // Messages llama-server prints when a model file is unusable (corrupt or
 // truncated), as opposed to the binary itself failing to run.
@@ -32,6 +42,7 @@ var modelLoadMarkers = []string{
 // llamaServer is one resident llama-server bound to 127.0.0.1 with a
 // random API key, so other local users cannot use it.
 type llamaServer struct {
+	phase   serverPhase
 	proc    *proc
 	waitErr error
 	url     string
@@ -41,6 +52,7 @@ type llamaServer struct {
 	stderr  *boundedBuffer
 	exited  chan struct{}
 	client  *http.Client
+	after   func(time.Duration, func()) timer
 }
 
 // serverArgs sizes the server for one voice message at a time: MaxThreads
@@ -67,7 +79,7 @@ func startLlamaServer(ctx context.Context, p *paths, device string, cfg ManagedC
 	const maxBindRetries = 1
 	for attempt := 0; ; attempt++ {
 		s, err := tryStartServer(ctx, p, device, cfg)
-		if err == nil || attempt == maxBindRetries || !strings.Contains(strings.ToLower(err.Error()), "bind") {
+		if s != nil || err == nil || attempt == maxBindRetries || !strings.Contains(strings.ToLower(err.Error()), "bind") {
 			return s, err
 		}
 		// Another process took the port between probe and bind: retry once.
@@ -98,6 +110,7 @@ func tryStartServer(ctx context.Context, p *paths, device string, cfg ManagedCon
 	s := &llamaServer{
 		url: "http://127.0.0.1:" + strconv.Itoa(port), key: key, keyFile: keyFile,
 		stderr: &boundedBuffer{max: 32 << 10, keepTail: true}, exited: make(chan struct{}),
+		after: cfg.afterFunc,
 		client: &http.Client{
 			Transport:     &http.Transport{},
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -110,15 +123,20 @@ func tryStartServer(ctx context.Context, p *paths, device string, cfg ManagedCon
 	go func() { s.waitErr = s.proc.cmd.Wait(); close(s.exited) }()
 	s.record, err = recordServer(cfg.CacheDir, cfg.Hostname, s.proc.cmd.Process.Pid)
 	if err != nil {
-		return nil, newError(KindCache, "record ASR server", errors.Join(err, s.stop()), "")
+		return failedServer(s, newError(KindCache, "record ASR server", err, ""))
 	}
 	if err := s.awaitReady(ctx, cfg.LoadTimeout); err != nil {
-		if stopErr := s.stop(); stopErr != nil && cfg.Logf != nil {
-			cfg.Logf("ASR cleanup: %v", stopErr)
-		}
-		return nil, err
+		return failedServer(s, err)
 	}
 	return s, nil
+}
+
+func failedServer(s *llamaServer, err error) (*llamaServer, error) {
+	stopErr := s.stop()
+	if errors.Is(stopErr, errServerStopping) {
+		return s, errors.Join(err, stopErr)
+	}
+	return nil, errors.Join(err, stopErr)
 }
 
 func writeKey(tmp, key string) (string, error) {
@@ -232,11 +250,11 @@ func (s *llamaServer) alive() bool {
 
 func (s *llamaServer) stop() error {
 	s.client.CloseIdleConnections()
-	const stopTimeout = 10 * time.Second
+	s.phase = serverStopping
 	if s.alive() {
 		s.proc.kill()
-		if !s.exitedWithin(stopTimeout) {
-			return errors.New("llama-server did not exit after termination")
+		if !s.stoppedWithin(serverStopTimeout) {
+			return errServerStopping
 		}
 	}
 	s.proc.release()
@@ -246,6 +264,18 @@ func (s *llamaServer) stop() error {
 		s.record = nil
 	}
 	return err
+}
+
+func (s *llamaServer) stoppedWithin(d time.Duration) bool {
+	expired := make(chan struct{})
+	timeout := s.after(d, func() { close(expired) })
+	defer timeout.Stop()
+	select {
+	case <-s.exited:
+		return true
+	case <-expired:
+		return !s.alive()
+	}
 }
 
 // transcribe sends one WAV segment and returns (text, language).

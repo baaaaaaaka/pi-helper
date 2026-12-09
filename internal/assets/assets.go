@@ -129,6 +129,17 @@ func (m *Manager) Acquire(ctx context.Context, a Asset) (_ *Reference, err error
 		return nil, &Error{Network, "acquire", err}
 	}
 	id := a.ID()
+	ref, err := m.acquire(ctx, a, sources, id)
+	if !errors.Is(err, errExtraction) {
+		return ref, err
+	}
+	if repairErr := m.recycleExtraction(ctx, a); repairErr != nil {
+		return nil, errors.Join(err, repairErr)
+	}
+	return m.acquire(ctx, a, sources, id)
+}
+
+func (m *Manager) acquire(ctx context.Context, a Asset, sources []string, id string) (_ *Reference, err error) {
 	lock, err := m.lock(id)
 	if err != nil {
 		return nil, err

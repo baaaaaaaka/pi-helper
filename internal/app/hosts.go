@@ -127,13 +127,13 @@ func (h *hostPool) Find(_ context.Context, id session.SessionID) (piagent.HostLe
 }
 
 func (h *hostPool) terminal(ctx context.Context, selector string) (endpointLease, error) {
-	id, cwd, err := resolveSession(ctx, h.cfg.SessionsDir(), filepath.Join(h.cfg.RuntimeDir, "history.sqlite"), selector)
+	id, cwd, err := h.historyTerminalTarget(ctx, selector)
 	if err != nil {
 		return nil, err
 	}
 	ref, err := h.acquire(ctx, 0, id, cwd)
 	if err != nil {
-		if errors.Is(err, hostctl.ErrHostExited) {
+		if id.Path != "" && errors.Is(err, hostctl.ErrHostExited) {
 			return nil, h.terminalStartError(id, err)
 		}
 		return nil, err

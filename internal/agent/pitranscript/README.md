@@ -15,6 +15,7 @@ the engine mirror. `Decode` also works on entries in a fork snapshot.
   Fork gives the caller only that chain.
 - Checkpoints are M08's typed, newline-aligned checkpoints. If decoding
   fails, reopen at the last checkpoint the mirror successfully consumed.
+  An entry from `session.ResumeMirror` with invalid JSON emits no output.
 
 `go test -race -count=1 ./internal/agent/pitranscript/...`
 

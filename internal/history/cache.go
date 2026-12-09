@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gofrs/flock"
@@ -38,9 +39,11 @@ type Config struct {
 }
 
 type Catalog struct {
-	config Config
-	cursor string
-	sweeps int
+	config    Config
+	cursor    string
+	sweeps    int
+	previewMu sync.Mutex
+	previews  []savedPreview
 }
 
 func NewCatalog(config Config) (*Catalog, error) {
@@ -85,7 +88,11 @@ func (c *Catalog) open(mode string) (*sql.DB, error) {
 		path = "/" + path
 	}
 	u := url.URL{Scheme: "file", Path: path}
-	params := url.Values{"mode": {mode}, "_pragma": {fmt.Sprintf("busy_timeout(%d)", busyMillis)}}
+	timeout := busyMillis
+	if mode == "ro" {
+		timeout = 0
+	}
+	params := url.Values{"mode": {mode}, "_pragma": {fmt.Sprintf("busy_timeout(%d)", timeout)}}
 	u.RawQuery = params.Encode()
 	db, err := sql.Open("sqlite", u.String())
 	if err == nil {

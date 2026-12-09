@@ -88,8 +88,11 @@ func (o *rootOptions) runHistoryTUI(cmd *cobra.Command, profile string, refresh 
 		ProxyConfigured: len(cfg.Profiles) > 0,
 		ProxyEnabled:    historyProxyEnabled(cfg),
 		LoadStatus:      historyStatusLoader(app.NewHistoryStatusReader(dir, stateDir)),
+		OpenSkills:      func(ctx context.Context) error { return o.historySkills(ctx, cmd, home) },
 	}
-	terminal := tui.AttachOptions{Open: historyTerminal(dir), Output: cmd.ErrOrStderr()}
+	terminal := tui.AttachOptions{
+		Open: historyTerminal(dir), Fork: historyForkTerminal(dir), Output: cmd.ErrOrStderr(),
+	}
 	return browseHistory(cmd.Context(), opts, func(ctx context.Context, opts tui.Options) (*tui.Selection, attach.Reason, error) {
 		return tui.RunHistory(ctx, catalog, opts, terminal)
 	}, func(toggle tui.ProxyToggleRequested) error { return o.toggleHistoryProxy(cmd, toggle) })
@@ -99,14 +102,16 @@ func historyStatusLoader(reader *app.HistoryStatusReader) func(context.Context) 
 	return func(ctx context.Context) (tui.StatusSnapshots, error) {
 		status, err := reader.Read(ctx)
 		result := tui.StatusSnapshots{
-			Local: make(map[session.SessionID]tui.SessionActivity, len(status.Local)),
-			Teams: make(map[session.SessionID]tui.SessionActivity, len(status.Teams)),
+			Local:            make(map[session.SessionID]tui.SessionActivity, len(status.Local)),
+			Teams:            make(map[session.SessionID]tui.SessionActivity, len(status.Teams)),
+			LocalUnavailable: status.LocalUnavailable,
 		}
 		for _, activity := range status.Local {
 			result.Local[activity.Session] = tui.SessionActivity{
 				Running:          activity.State == app.HistoryRunningLocal || activity.State == app.HistoryRunningTeams,
 				StartedByTeams:   activity.State == app.HistoryRunningTeams,
 				WaitingForAnswer: activity.State == app.HistoryWaiting,
+				Unknown:          activity.State == app.HistoryUnknown,
 			}
 		}
 		for _, id := range status.Teams {
@@ -124,11 +129,19 @@ func historyProxyEnabled(cfg config.Config) bool {
 }
 
 func historyTerminal(dir string) func(context.Context, session.SessionID, string, attach.Size) (attach.Link, error) {
-	return func(ctx context.Context, id session.SessionID, _ string, size attach.Size) (attach.Link, error) {
+	return func(ctx context.Context, id session.SessionID, cwd string, size attach.Size) (attach.Link, error) {
 		if id.Path == "" {
-			return nil, unavailable("starting a new managed session from history")
+			link, err := app.OpenHistoryNew(ctx, dir, cwd, size)
+			return link, historyAttachError(err)
 		}
 		link, err := app.OpenTerminal(ctx, dir, piagent.ThreadID(id), size)
+		return link, historyAttachError(err)
+	}
+}
+
+func historyForkTerminal(dir string) func(context.Context, session.SessionID, string, attach.Size) (attach.Link, error) {
+	return func(ctx context.Context, id session.SessionID, _ string, size attach.Size) (attach.Link, error) {
+		link, err := app.OpenHistoryFork(ctx, dir, id, size)
 		return link, historyAttachError(err)
 	}
 }
@@ -177,9 +190,6 @@ func browseHistory(ctx context.Context, opts tui.Options,
 		}
 		if err != nil || selection == nil {
 			return err
-		}
-		if selection.Action == tui.SelectionActionFork {
-			return unavailable("history fork")
 		}
 		if reason != attach.Detached && reason != attach.Replaced {
 			return nil
