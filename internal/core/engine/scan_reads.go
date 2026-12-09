@@ -10,9 +10,32 @@ import (
 // moved earlier by the scan, an explicit read or the outage fallback.
 func scanOnlyRead() time.Time { return time.Unix(1<<62, 0) }
 
+// Graph may list new messages before it updates lastMessagePreview.
+// Established streams keep cxp's direct safety reads even when scans succeed.
 func (e *Engine) scanOnlyLocked(cs *convState, now time.Time) bool {
 	return e.scanner != nil && e.scanBlind == 0 && cs.kind == store.KindWork &&
-		!cs.autoParkOff && !e.polledLocked(cs, now)
+		cs.cursor == "" && !cs.autoParkOff && !e.polledLocked(cs, now)
+}
+
+func (e *Engine) readSweepInterval(chats int) time.Duration {
+	const tokensPerChat = 2 // leave half the account rate for live reads
+	return time.Duration(float64(chats) * tokensPerChat / e.cfg.ReadRate * float64(time.Second))
+}
+
+func (e *Engine) reportRead(message string) {
+	if e.cfg.ReadDiagnostic != nil {
+		e.cfg.ReadDiagnostic(message)
+	}
+}
+
+func (e *Engine) noteAdmittedActivity(cs *convState) {
+	e.mu.Lock()
+	safety := safetyReadLocked(cs)
+	e.mu.Unlock()
+	e.heatUser(cs.id)
+	if safety {
+		e.reportRead("Teams direct safety read found pending input")
+	}
 }
 
 func (e *Engine) requestDirectReadLocked(cs *convState, now time.Time) {

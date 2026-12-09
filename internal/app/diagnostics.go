@@ -22,14 +22,18 @@ func (d *diagnostics) event(message string) {
 }
 
 func (d *diagnostics) failure(category string) {
+	d.limitedEvent(category + " failed")
+}
+
+func (d *diagnostics) limitedEvent(message string) {
 	now := d.now()
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.next == nil {
 		d.next = make(map[string]time.Time)
 	}
-	if !now.Before(d.next[category]) {
-		fmt.Fprintln(d.out, category+" failed")
-		d.next[category] = now.Add(snapshotInterval)
+	if !now.Before(d.next[message]) {
+		fmt.Fprintln(d.out, message)
+		d.next[message] = now.Add(snapshotInterval)
 	}
 }
