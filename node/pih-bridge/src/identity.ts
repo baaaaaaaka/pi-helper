@@ -11,19 +11,26 @@ export function identify(source: "launcher" | "direct"): ExtensionFactory {
     };
 }
 
-export function updateCommand(api: Parameters<ExtensionFactory>[0], command: string) {
+export function updateCommand(api: Parameters<ExtensionFactory>[0], command: string,
+    mode: "standalone" | "hosted" = "standalone") {
+    let pending: Promise<void> | undefined;
+    const upgrade = async (args: string, ctx: Parameters<Parameters<typeof api.registerCommand>[1]["handler"]>[1]) => {
+        const version = args.trim();
+        try {
+            const result = await api.exec(command, version ? ["--upgrade-pi", version] : ["--upgrade-pi"]);
+            const message = result.code === 0 ? result.stdout : result.stderr;
+            ctx.ui.notify(message.trim() || "pih --upgrade-pi exited with status " + result.code,
+                result.code === 0 ? "info" : "error");
+        } catch (error) {
+            ctx.ui.notify(String(error), "error");
+        }
+    };
     api.registerCommand("update", {
         description: "Upgrade managed Pi",
-        async handler(args, ctx) {
-            const version = args.trim();
-            try {
-                const result = await api.exec(command, version ? ["--upgrade-pi", version] : ["--upgrade-pi"]);
-                const message = result.code === 0 ? result.stdout : result.stderr;
-                ctx.ui.notify(message.trim() || "pih --upgrade-pi exited with status " + result.code,
-                    result.code === 0 ? "info" : "error");
-            } catch (error) {
-                ctx.ui.notify(String(error), "error");
-            }
+        handler(args, ctx) {
+            if (mode === "standalone") return upgrade(args, ctx);
+            // The daemon cannot finish draining while its own command is still pending.
+            pending ??= upgrade(args, ctx).catch((error) => console.error(error)).finally(() => { pending = undefined; });
         },
     });
 }

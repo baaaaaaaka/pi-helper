@@ -3,8 +3,8 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import childProcess from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
-import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
-import { canonical, contains, parseHeader, pathString, readHeader, sessionStorageRoot } from "./session-path.ts";
+import { basename, dirname, extname, join, resolve, sep } from "node:path";
+import { canonical, contains, pathString, readHeader, sessionStorageRoot } from "./session-path.ts";
 import { createSessionLeases, sessionLeaseKey } from "./session-lease.ts";
 import type { FilePath } from "./session-path.ts";
 import type { Lease, LeaseOptions } from "./session-lease.ts";
@@ -17,6 +17,7 @@ const WRITE_ACCESS = O_ACCMODE ?? (O_WRONLY | O_RDWR);
 type Claim = { path: string; pathLease?: Lease; idLease?: Lease; id?: string };
 type Write = { claim: Claim; temp?: string; failed?: Error; appendSize?: number };
 type Operation = (...args: any[]) => any;
+type Scope = { directory: string } | { external: Set<string> };
 
 function flags(value: string | number | undefined) {
     if (typeof value === "number") return value;
@@ -51,6 +52,13 @@ function restricted(path: string) {
     return Object.assign(new Error("Unsupported session directory mutation: " + path), { code: "ENOTSUP", path });
 }
 
+function sessionStat(path: string) {
+    const stat = fs.statSync(path, { throwIfNoEntry: false });
+    // Path-based leases cannot fence writes through a second hard link.
+    if (stat?.isFile() && stat.nlink > 1) throw restricted(path);
+    return stat;
+}
+
 function replacements() {
     const undo: (() => void)[] = [];
     return {
@@ -66,23 +74,25 @@ function replacements() {
     };
 }
 
-function claimFiles(root: string, options: LeaseOptions) {
+function claimFiles(scope: Scope, options: LeaseOptions) {
     const acquire = (path: string, kind: "path" | "id", key: string) => {
-        const directory = extname(path) === ".jsonl" ? sessionStorageRoot(dirname(path)) : root;
+        const directory = extname(path) === ".jsonl" ? sessionStorageRoot(dirname(path)) :
+            "directory" in scope ? scope.directory : dirname(path);
         return createSessionLeases(directory, options).acquire(kind, key);
     };
     const pinned = new Map<string, Claim>();
+    const scoped = (path: string) => "directory" in scope ? contains(scope.directory, path) : scope.external.has(path);
     const locate = (path: FilePath) => {
         const lexical = resolve(pathString(path));
         let physical: string;
         try {
             physical = canonical(lexical);
         } catch (error) {
-            if (contains(root, lexical)) throw error;
+            if (scoped(lexical)) throw error;
             return undefined;
         }
-        if (!contains(root, lexical) && !contains(root, physical)) return undefined;
-        if (!contains(root, physical) || relative(root, physical).split(sep).includes(".pih-locks") ||
+        if (!scoped(lexical) && !scoped(physical)) return undefined;
+        if (!scoped(physical) || physical.split(sep).includes(".pih-locks") ||
             basename(physical).startsWith(INTERNAL_PREFIX)) throw restricted(lexical);
         return physical;
     };
@@ -94,10 +104,14 @@ function claimFiles(root: string, options: LeaseOptions) {
     };
     const claim = (path: string): Claim => {
         const existing = pinned.get(path);
-        if (existing) return existing;
+        if (existing) {
+            sessionStat(path);
+            return existing;
+        }
         const result: Claim = { path, pathLease: acquire(path, "path", path) };
         try {
-            if (extname(path) === ".jsonl" && fs.existsSync(path)) {
+            const stat = sessionStat(path);
+            if (stat && extname(path) === ".jsonl") {
                 const header = readHeader(path);
                 if (header) promote(result, header.id);
             }
@@ -282,13 +296,19 @@ function withMutations(paths: FilePath[], files: ReturnType<typeof claimFiles>,
 
 function patchPathMutations(patch: ReturnType<typeof replacements>, files: ReturnType<typeof claimFiles>,
     writes: SessionWrites) {
-    const methods = { unlink: 1, rm: 1, rename: 2, truncate: 1, rmdir: 1, link: 2, symlink: 2 };
+    const methods = { unlink: 1, rm: 1, rename: 2, truncate: 1, rmdir: 1, symlink: 2 };
     for (const [name, paths] of Object.entries(methods)) {
         const sync = name + "Sync";
         patch.replace(fs, sync, (apply) => (...args) => withMutations(args.slice(0, paths), files, writes,
             () => apply(...args)));
         patchPathDispatch(patch, name, (args) => args.slice(0, paths).some(files.locate));
     }
+    patch.replace(fs, "linkSync", (link) => (source, destination) => {
+        const target = files.locate(source) ?? files.locate(destination);
+        if (target) throw restricted(target);
+        return link(source, destination);
+    });
+    patchPathDispatch(patch, "link", (args) => args.slice(0, 2).some(files.locate));
 }
 
 function patchPathDispatch(patch: ReturnType<typeof replacements>, name: string, scoped: (args: unknown[]) => unknown) {
@@ -354,8 +374,35 @@ function patchDescriptors(patch: ReturnType<typeof replacements>, writes: Sessio
 }
 
 export function installWriteBarrier(sessionRoot: string, options: LeaseOptions) {
-    const root = canonical(sessionRoot);
-    const files = claimFiles(root, options);
+    return installBarrier({ directory: canonical(sessionRoot) }, options);
+}
+
+export function installFileWriteBarrier(options: LeaseOptions) {
+    const external = new Set<string>();
+    const barrier = installBarrier({ external }, options);
+    return {
+        ...barrier,
+        pin(file: string) {
+            const path = canonical(file);
+            if (external.has(path)) return barrier.pin(path);
+            if (external.size >= MAX_OPEN) throw new Error("Too many external Pi sessions");
+            external.add(path);
+            try {
+                return barrier.pin(path);
+            } catch (error) {
+                external.delete(path);
+                throw error;
+            }
+        },
+        retain(path?: string) {
+            barrier.retain(path);
+            for (const file of external) if (file !== path) external.delete(file);
+        },
+    };
+}
+
+function installBarrier(scope: Scope, options: LeaseOptions) {
+    const files = claimFiles(scope, options);
     const replacement = new AsyncLocalStorage<"replacement">();
     const writes = new SessionWrites(files, replacement);
     const patch = replacements();

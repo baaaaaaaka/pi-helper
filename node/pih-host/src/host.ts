@@ -9,7 +9,7 @@ import type { HostEvent, IdleStatus, Request, SessionTarget, TerminalEnvironment
 import { HostActivity, sessionActivity } from "./activity.ts";
 import { restoreCheckpoint, saveCheckpoint } from "./checkpoint.ts";
 import { latestForkPoint } from "./fork-point.ts";
-import { controlInteractiveMode, initialTuiMode, interactiveInput, terminalRefresh } from "./pi-tui.ts";
+import { controlInteractiveMode, initialTuiMode, interactiveInput, restoreDraft, terminalRefresh } from "./pi-tui.ts";
 import { generateTitle } from "./title.ts";
 import { VirtualTerminal } from "./virtual-terminal.ts";
 import type { TerminalClient } from "./virtual-terminal.ts";
@@ -142,7 +142,7 @@ function makeRuntime(pi: Pi, options: HostOptions, barrier: Barrier, submissions
 const REPLACEMENTS = ["switchSession", "newSession", "fork", "importFromJsonl"] as const;
 
 function guardedRuntime(runtime: AgentSessionRuntime, barrier: Barrier, report: HostOptions["report"],
-    submissions: Submissions, activity: HostActivity) {
+    submissions: Submissions, activity: HostActivity, restoreRename: () => void) {
     let state: "ready" | "replacing" = "ready";
     const operations = new Map<PropertyKey, (...args: any[]) => unknown>();
     for (const name of REPLACEMENTS) {
@@ -162,6 +162,16 @@ function guardedRuntime(runtime: AgentSessionRuntime, barrier: Barrier, report: 
             }
         });
     }
+    let disposed: Promise<void> | undefined;
+    operations.set("dispose", () => disposed ??= (async () => {
+        submissions.close();
+        try {
+            await runtime.dispose();
+        } finally {
+            restoreRename();
+            barrier.close();
+        }
+    })());
     return new Proxy(runtime, {
         get: (target, key, receiver) => operations.get(key) ?? Reflect.get(target, key, receiver),
     });
@@ -197,36 +207,36 @@ export async function createHost(options: HostOptions) {
             submissions, terminal, activity), {
             cwd: manager.getCwd(), agentDir: options.agentDir, sessionManager: manager,
         });
-        const guarded = guardedRuntime(runtime, barrier, report, submissions, activity);
-        return await startInteractive(pi, guarded, barrier, submissions, terminal, activity, options, checkpoint);
+        const restoreRename = pi.SessionSelectorComponent ? protectRename(pi.SessionSelectorComponent.prototype) : () => {};
+        const guarded = guardedRuntime(runtime, barrier, report, submissions, activity, restoreRename);
+        return await startInteractive(pi, guarded, submissions, terminal, activity, options, checkpoint);
     } catch (error) {
         barrier.close();
         throw error;
     }
 }
 
-async function startInteractive(pi: Pi, runtime: AgentSessionRuntime, barrier: Barrier, submissions: Submissions,
+async function startInteractive(pi: Pi, runtime: AgentSessionRuntime, submissions: Submissions,
     terminal: VirtualTerminal, activity: HostActivity, options: HostOptions, checkpoint: ReturnType<typeof restoreCheckpoint>) {
     pi.initTheme(runtime.services.settingsManager.getTheme(), false);
     const mode = new pi.InteractiveMode(runtime, { terminal, tuiMode: initialTuiMode(pi.InteractiveMode.prototype),
         startupDiagnostics: runtime.takeUnreportedDiagnostics() });
-    const restoreRename = pi.SessionSelectorComponent ? protectRename(pi.SessionSelectorComponent.prototype) : () => {};
     try {
         const redraw = controlInteractiveMode(mode, () => {
             options.onQuit?.();
             terminal.detach("detach");
-        }, options.report);
+        }, options.report, () => terminal.detach("suspend"));
+        if (checkpoint) restoreDraft(mode, checkpoint.draft);
         const refreshTerminal = await terminalRefresh(mode, terminal, options.piEntry);
         const parts: HostParts = {
-            runtime, mode, barrier, submissions, terminal, activity, options, redraw, checkpoint, restoreRename, refreshTerminal,
+            runtime, mode, submissions, terminal, activity, options, redraw, checkpoint, refreshTerminal,
         };
         const host = new HostedSession(parts);
         await activity.track(async () => {
             await submissions.replaceRuntime(async () => {
                 await options.onInteractive?.(host);
                 await mode.init();
-                parts.input = interactiveInput(mode, activity.track);
-                if (checkpoint) parts.input.restore(checkpoint.draft);
+                parts.input = interactiveInput(mode, activity.track, options.report);
             });
         });
         void mode.run().catch((error) => options.report({ type: "fault", message: String(error) }));
@@ -234,9 +244,8 @@ async function startInteractive(pi: Pi, runtime: AgentSessionRuntime, barrier: B
     } catch (error) {
         try {
             mode.stop("clear");
-            await runtime.dispose();
         } finally {
-            restoreRename();
+            await runtime.dispose();
         }
         throw error;
     }
@@ -247,7 +256,6 @@ type Command = Exclude<Request, { type: "hello" }>;
 type HostParts = {
     runtime: AgentSessionRuntime;
     mode: InstanceType<Pi["InteractiveMode"]>;
-    barrier: Barrier;
     submissions: Submissions;
     terminal: VirtualTerminal;
     activity: HostActivity;
@@ -255,7 +263,6 @@ type HostParts = {
     input?: ReturnType<typeof interactiveInput>;
     redraw?: () => void;
     refreshTerminal?: (environment: TerminalEnvironment) => void;
-    restoreRename: () => void;
     checkpoint: ReturnType<typeof restoreCheckpoint>;
 };
 
@@ -289,7 +296,7 @@ class HostedSession {
         if (!this.pendingTerminal || !refreshTerminal || this.closePromise || !this.terminal.attached || !input || activity.pending ||
             this.busy || input.pending() || input.question()) return false;
         const state = sessionActivity(runtime.session);
-        if (state.running || state.pendingInput || state.question || state.shell) return false;
+        if (state.running || state.pendingInput || state.nextTurn || state.question || state.shell) return false;
         const environment = this.pendingTerminal;
         this.pendingTerminal = undefined;
         refreshTerminal(environment);
@@ -317,14 +324,15 @@ class HostedSession {
         this.parts.checkpoint = undefined;
     }
 
-    private idleCheck(): IdleStatus {
+    private idleCheck(purpose: "reclaim" | "upgrade" = "reclaim"): IdleStatus {
         const { runtime, input, activity, options } = this.parts;
-        const state = sessionActivity(runtime.session);
+        const { nextTurn, ...state } = sessionActivity(runtime.session);
+        if (purpose === "reclaim") state.pendingInput ||= nextTurn;
         state.pendingInput ||= Boolean(input?.pending()) || (this.busy && !state.running && !state.shell);
         state.running ||= activity.pending;
         state.question ||= Boolean(input?.question());
         const attached = this.terminal.attached;
-        const idle = !(attached || state.running || state.pendingInput || state.question || state.shell);
+        const idle = !(attached || state.running || state.pendingInput || nextTurn || state.question || state.shell);
         if (!idle) {
             this.observation = undefined;
             return { ...state, attached, idle, lastUsed: activity.lastUsed };
@@ -353,7 +361,8 @@ class HostedSession {
         if (this.closePromise) throw new Error("Host is closing");
         const { runtime, submissions, activity } = this.parts;
         if (request.type === "idle_check") {
-            return { ...this.idleCheck(), target: this.target, runSource: this.parts.submissions.runSource };
+            const purpose = submissions.paused ? "upgrade" : "reclaim";
+            return { ...this.idleCheck(purpose), target: this.target, runSource: submissions.runSource };
         }
         if (request.type === "save_and_stop") return this.saveAndStop(request.token);
         if (request.type === "pause_input" || request.type === "resume_input") {
@@ -417,18 +426,12 @@ class HostedSession {
     }
 
     private async dispose() {
-        const { runtime, mode, barrier, submissions, restoreRename } = this.parts;
-        submissions.close();
+        const { runtime, mode } = this.parts;
         this.terminal.detach("detach");
         try {
             mode.stop("clear");
         } finally {
-            try {
-                await runtime.dispose();
-            } finally {
-                restoreRename();
-                barrier.close();
-            }
+            await runtime.dispose();
         }
     }
 }

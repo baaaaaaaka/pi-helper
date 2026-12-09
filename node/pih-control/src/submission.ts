@@ -18,8 +18,14 @@ const MAX_PENDING = 128;
 const MAX_NATIVE_QUEUE = 128;
 const MAX_RECENT_INPUTS = 4096;
 
+export class InputPausedError extends Error {}
+
 function sameTarget(a: SessionTarget, b: SessionTarget) {
     return a.path === b.path && a.id === b.id;
+}
+
+function inputKey(input: Delivery) {
+    return JSON.stringify([input.target.path, input.target.id, input.inputId]);
 }
 
 function isUser(message: unknown): message is Extract<Message, { role: "user" }> {
@@ -62,8 +68,10 @@ export class Submissions {
     }
 
     private checkAdmission() {
-        if (this.pauseOwner && !this.pauseOwner.aborted) throw new Error("Pi input is paused for an upgrade");
+        if (this.paused) throw new InputPausedError("Pi input is paused for an upgrade");
     }
+
+    get paused() { return Boolean(this.pauseOwner && !this.pauseOwner.aborted); }
 
     private serialize(action: () => Promise<unknown>) {
         if (this.admitting && this.admitting === this.work.getStore()) return action();
@@ -137,6 +145,7 @@ export class Submissions {
             const input = this.pending[i];
             if (input.expectedRun !== run.runId || !sameTarget(input.target, run.target)) continue;
             this.pending.splice(i, 1);
+            this.recent.delete(inputKey(input));
             this.report({ type: "input", status: "steer_expired", source: "teams", target: run.target, inputId: input.inputId });
         }
     }
@@ -240,6 +249,13 @@ export class Submissions {
             this.checkAdmission();
             return session.executeBash(...args);
         });
+        methods.set("navigateTree", async (...args: Parameters<AgentSession["navigateTree"]>) => {
+            try {
+                return await session.navigateTree(...args);
+            } finally {
+                this.schedulePump();
+            }
+        });
         for (const name of ["steer", "followUp"] as const) {
             methods.set(name, (text: string, images?, options?) =>
                 this.submitQueued(session, name, text, images, options));
@@ -309,7 +325,7 @@ export class Submissions {
         for (const input of this.pending.splice(0)) {
             if (sameTarget(input.target, target)) this.pending.push(input);
             else {
-                this.recent.delete(JSON.stringify([input.target.path, input.target.id, input.inputId]));
+                this.recent.delete(inputKey(input));
                 this.report({ type: "input", source: "teams", status: "wrong_target", inputId: input.inputId, target: input.target });
             }
         }
@@ -319,7 +335,7 @@ export class Submissions {
         this.checkAdmission();
         if (this.state === "closed") throw new Error("Host is closing");
         if (!this.current || !sameTarget(this.current.target, input.target)) return "wrong_target";
-        const key = JSON.stringify([input.target.path, input.target.id, input.inputId]);
+        const key = inputKey(input);
         if (this.recent.has(key)) return "already_admitted";
         if (input.expectedRun !== undefined && input.expectedRun !== this.run?.runId) return "steer_expired";
         if (this.pending.length >= MAX_PENDING) throw new Error("Teams input queue is full");

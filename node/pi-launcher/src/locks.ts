@@ -1,5 +1,4 @@
-import { dirname } from "node:path";
-import { installWriteBarrier } from "../../pih-control/src/write-barrier.ts";
+import { installFileWriteBarrier, installWriteBarrier } from "../../pih-control/src/write-barrier.ts";
 import { canonical, contains, sessionStorageRoot } from "../../pih-control/src/session-path.ts";
 import type { LeaseOptions, Owner } from "../../pih-control/src/session-lease.ts";
 
@@ -20,6 +19,7 @@ export class HeldSessionError extends Error {
 
 export class SessionLocks {
     private readonly roots = new Map<string, Barrier>();
+    private external?: Barrier;
     private contender?: Owner;
     private readonly options: LeaseOptions;
 
@@ -51,11 +51,18 @@ export class SessionLocks {
         return barrier;
     }
 
+    private scopeFile(path: string) {
+        for (const [root, barrier] of this.roots) {
+            if (contains(root, path)) return barrier;
+        }
+        return this.external ??= installFileWriteBarrier(this.options);
+    }
+
     pin(file: string) {
         const path = canonical(file);
         this.contender = undefined;
         try {
-            return this.scope(sessionStorageRoot(dirname(path))).pin(path);
+            return this.scopeFile(path).pin(path);
         } catch (error) {
             if ((error as NodeJS.ErrnoException).code !== "EBUSY") throw error;
             throw new HeldSessionError(path, this.contender, error as Error);
@@ -67,16 +74,19 @@ export class SessionLocks {
             const inside = action;
             action = () => barrier.replacing(inside);
         }
-        return action();
+        return this.external ? this.external.replacing(action) : action();
     }
 
     retain(path?: string) {
         for (const barrier of this.roots.values()) barrier.retain(path);
+        this.external?.retain(path);
     }
 
     close() {
         const errors: unknown[] = [];
-        for (const barrier of [...this.roots.values()].reverse()) {
+        const barriers = [...this.roots.values()];
+        if (this.external) barriers.push(this.external);
+        for (const barrier of barriers.reverse()) {
             try {
                 barrier.close();
             } catch (error) {
@@ -84,6 +94,7 @@ export class SessionLocks {
             }
         }
         this.roots.clear();
+        this.external = undefined;
         if (errors.length) throw new AggregateError(errors, "Cannot release Pi session locks");
     }
 }

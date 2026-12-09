@@ -8,12 +8,13 @@ const MAX_REPLY = 512;
 
 export type TerminalClient = (event: TerminalEvent) => boolean;
 
-type PendingQuery = { accepts: RegExp; partial: string };
+type PendingQuery = { accepts: RegExp; partial: string; receive?: (data: string) => void };
 
 export class VirtualTerminal {
     columns = DEFAULT_COLUMNS;
     rows = DEFAULT_ROWS;
     kittyProtocolActive = false;
+    onKittyProtocol?: (active: boolean) => void;
     private readonly parser = new TerminalSequences();
     private readonly modes = new Map<string, string>();
     private readonly queries = new Map<number, PendingQuery>();
@@ -24,6 +25,7 @@ export class VirtualTerminal {
     private silent = false;
     private queryId = 0;
     private progress = false;
+    private keyboardFallback = false;
     private title = "";
 
     private readonly changed: () => void;
@@ -56,6 +58,31 @@ export class VirtualTerminal {
         if (this.progress) replay.push("\x1b]9;4;3\x07");
         this.output(replay.join(""));
         this.framePending = this.client === client;
+        if (this.framePending) this.negotiateKeyboard();
+    }
+
+    private negotiateKeyboard() {
+        this.output(CSI + ">7u");
+        const kitty = CSI + "?u";
+        this.query(kitty, describeQuery(kitty)!, (data) => {
+            if (data === CSI + "?0u") return this.enableKeyboardFallback();
+            if (this.keyboardFallback) {
+                this.keyboardFallback = false;
+                this.output(CSI + ">4;0m");
+            }
+            if (!this.client) return;
+            this.kittyProtocolActive = true;
+            this.onKittyProtocol?.(true);
+        });
+        // The DA1 reply marks the end of negotiation on a terminal without Kitty.
+        const attributes = CSI + "c";
+        this.query(attributes, describeQuery(attributes)!, () => this.enableKeyboardFallback());
+    }
+
+    private enableKeyboardFallback() {
+        if (this.kittyProtocolActive || this.keyboardFallback) return;
+        this.keyboardFallback = true;
+        this.output(CSI + ">4;2m");
     }
 
     detach(reason: Extract<TerminalEvent, { type: "terminal_closed" }>["reason"]) {
@@ -63,10 +90,13 @@ export class VirtualTerminal {
         this.client = undefined;
         this.framePending = false;
         this.queries.clear();
-        this.kittyProtocolActive = false;
         if (!client) return;
+        this.kittyProtocolActive = false;
+        this.onKittyProtocol?.(false);
+        const keys = CSI + "<u" + (this.keyboardFallback ? CSI + ">4;0m" : "");
+        this.keyboardFallback = false;
         this.changed();
-        client({ type: "terminal_output", data: RESET + (this.progress ? "\x1b]9;4;0\x07" : "") });
+        client({ type: "terminal_output", data: keys + RESET + (this.progress ? "\x1b]9;4;0\x07" : "") });
         client({ type: "terminal_closed", reason });
     }
 
@@ -90,7 +120,8 @@ export class VirtualTerminal {
         }
         if (!query.accepts.test(query.partial)) return;
         this.queries.delete(id);
-        this.input?.(query.partial);
+        if (query.receive) query.receive(query.partial);
+        else this.input?.(query.partial);
     }
 
     resize(client: TerminalClient, columns: number, rows: number) {
@@ -122,7 +153,7 @@ export class VirtualTerminal {
         if (data && this.client) this.send({ type: "terminal_output", data });
     }
 
-    private query(data: string, query: NonNullable<ReturnType<typeof describeQuery>>) {
+    private query(data: string, query: NonNullable<ReturnType<typeof describeQuery>>, receive?: PendingQuery["receive"]) {
         if (!this.client) {
             if (query.reply) {
                 const input = this.input;
@@ -133,7 +164,7 @@ export class VirtualTerminal {
         }
         if (this.queries.size === MAX_QUERIES) this.queries.delete(this.queries.keys().next().value!);
         const queryId = ++this.queryId;
-        this.queries.set(queryId, { accepts: query.accepts, partial: "" });
+        this.queries.set(queryId, { accepts: query.accepts, partial: "", receive });
         this.send({ type: "terminal_query", queryId, data });
     }
 

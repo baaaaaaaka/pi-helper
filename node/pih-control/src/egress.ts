@@ -25,7 +25,7 @@ interface RequestTransforms {
 
 type Stream = (model: Model, context: unknown, options?: RequestTransforms) => unknown;
 const REQUEST_METHODS = ["stream", "streamSimple", "streamDeferred", "cancelDeferred", "generateImages", "classify"] as const;
-type Runtime = Partial<Record<(typeof REQUEST_METHODS)[number], Stream>>;
+type Runtime = Partial<Record<(typeof REQUEST_METHODS)[number], Stream>> & { refresh?: (...args: unknown[]) => unknown };
 type Scope = { origins: ReadonlySet<string> | undefined };
 type NativeRequest = typeof http.request;
 
@@ -151,6 +151,32 @@ function scopedOptions(model: Model, options: RequestTransforms | undefined, fet
     return model.api === "openai-codex-responses" ? { ...options, fetch, transport: "sse" } : { ...options, fetch };
 }
 
+function catalogFetch(scope: AsyncLocalStorage<Scope>, fetch: typeof globalThis.fetch,
+    origins: () => Scope["origins"]) {
+    const catalog = new AsyncLocalStorage<"refresh">();
+    const original = globalThis.fetch;
+    globalThis.fetch = (input, init) => {
+        const allowed = catalog.getStore() && origins();
+        // Pi's OpenRouter personalization uses global fetch while the public catalog has no credentials.
+        if (allowed && typeof input === "string" && new URL(input).pathname.endsWith("/models/user") &&
+            new Headers(init?.headers).has("authorization")) {
+            return scope.run({ origins: allowed }, () => fetch(input, init));
+        }
+        return original(input, init);
+    };
+    return {
+        wrap(runtime: Runtime) {
+            const refresh = runtime.refresh;
+            if (!refresh) return () => {};
+            runtime.refresh = function (...args) {
+                return catalog.run("refresh", () => refresh.apply(this, args));
+            };
+            return () => { runtime.refresh = refresh; };
+        },
+        restore() { globalThis.fetch = original; },
+    };
+}
+
 /** Install before Pi imports its native HTTP handlers. Own one instance per managed process. */
 export function installEgress(piEntry: string, proxy: string, policies: ProviderPolicy[]) {
     const proxyURL = approvedOrigin(proxy, undefined);
@@ -181,6 +207,7 @@ export function installEgress(piEntry: string, proxy: string, policies: Provider
     const guarded = dispatcher.compose(guard);
     // Use a request dispatcher because Pi can replace the process-wide dispatcher.
     const fetch: typeof globalThis.fetch = (input, init) => undici.fetch(input, { ...init, dispatcher: guarded });
+    const catalog = catalogFetch(scope, fetch, () => byProvider.get("openrouter"));
 
     return {
         wrap(original: Stream): Stream {
@@ -192,6 +219,7 @@ export function installEgress(piEntry: string, proxy: string, policies: Provider
         },
         attach(runtime: Runtime) {
             const originals = new Map<(typeof REQUEST_METHODS)[number], Stream>();
+            const restoreCatalog = catalog.wrap(runtime);
             for (const method of REQUEST_METHODS) {
                 const original = runtime[method];
                 if (typeof original !== "function") continue;
@@ -199,6 +227,7 @@ export function installEgress(piEntry: string, proxy: string, policies: Provider
                 runtime[method] = this.wrap(original);
             }
             return () => {
+                restoreCatalog();
                 for (const [method, original] of originals) runtime[method] = original;
             };
         },
@@ -206,6 +235,7 @@ export function installEgress(piEntry: string, proxy: string, policies: Provider
             byProvider = policiesByProvider(next);
         },
         async close() {
+            catalog.restore();
             restoreNative();
             nativeProxy.destroy();
             localHttp.destroy();
