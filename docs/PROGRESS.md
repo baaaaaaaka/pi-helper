@@ -105,3 +105,5 @@
 - 10:30 实测发现缺陷 #1：pih setup 读取 cxp 的代理配置时套用了 pih 的发布标记（PIH-SQLITE-1），遇到 cxp 的 CXP-SQLITE-1 直接报错退出。已修复（只读直接打开 cxp 文件；读不了就跳过提示，不让 setup 失败）并加回归测试。实测期间用本地构建覆盖已安装的 pih，最后发 rc.2
 - 10:32 实测发现问题 #2：pih setup 在选择代理后安装私有 Node/pi 约 7 分钟没有任何进度输出（只有锁文件），用户会以为卡住。待修：下载与安装要显示进度。实测用的内部推理平台 provider 包只放在 /tmp/pih-research/ihub-pack（不进仓库）
 - 10:33 实测问题 #3：provider 包地址不接受本地路径（只接受 http/https），且输入错误时整个 pih setup 直接退出（exit 255），没有让用户重新输入。待修：接受本地文件路径或 file:，错误时重新提示
+- 实测问题 #4：`pi -p "..."` 回答正确后，启动器仍以 `Error: exit status 255` 结束；`pih setup` 在保存默认模型和思考级别后也以同样的 255 结束（设置已正确写入）。
+- 实测问题 #5：每次运行 pi 都打印 undici 的 `EnvHttpProxyAgent is experimental` 警告。
