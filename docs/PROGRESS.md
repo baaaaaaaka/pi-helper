@@ -190,3 +190,4 @@
 - 04:01 W4 合并（升级扫描避免读取持锁文件；安装器修复路径加固并加诊断输出，runner 独有的超时根因待下一次 CI 日志确认）。推送等 CI
 - 04:31 CI 48392834106 全绿（Windows 安装修复路径这次也通过）。打 v0.0.1-rc.6
 - 05:02 v0.0.1-rc.6 已发布并在本机用 release install.sh 安装；pih secret get 正常；daemon 重启（/tmp/pih-research/live-daemon6.log）。开始 Teams 回归（work3 = s003）
+- 05:05 rc.6 Teams 回归通过：从 rc.3 数据升级后 key 可用；提问+工具、运行中 steer、公式图片、文件附件回传（📎 notes.txt）、fork 后父子 chat 都立即处理新消息
