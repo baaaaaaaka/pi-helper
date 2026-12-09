@@ -109,13 +109,6 @@ func newPiLaunchCmd(o *rootOptions) *cobra.Command {
 }
 
 func (o *rootOptions) launchPi(cmd *cobra.Command, args []string) error {
-	script, err := piRuntimeScript("pi-launcher")
-	if err != nil {
-		return err
-	}
-	if _, err := os.Stat(script); err != nil {
-		return fmt.Errorf("Pi launcher: %w", err)
-	}
 	return o.withRoute(cmd.Context(), func(r *cliRuntime) (err error) {
 		r.progress = cmd.ErrOrStderr()
 		closePi, err := r.openManagedPi(cmd.Context())
@@ -123,8 +116,19 @@ func (o *rootOptions) launchPi(cmd *cobra.Command, args []string) error {
 			return err
 		}
 		defer func() { err = errors.Join(err, closePi()) }()
-		return r.runPiScript(cmd, script, args, "PIH_PI_ENTRY="+r.entry)
+		return r.runPiLauncher(cmd, args)
 	})
+}
+
+func (r *cliRuntime) runPiLauncher(cmd *cobra.Command, args []string) error {
+	script, err := piRuntimeScript("pi-launcher")
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(script); err != nil {
+		return fmt.Errorf("Pi launcher: %w", err)
+	}
+	return r.runPiScript(cmd, script, args, "PIH_PI_ENTRY="+r.entry)
 }
 
 func (r *cliRuntime) runPi(cmd *cobra.Command, args []string) error {
@@ -191,16 +195,34 @@ func (r *cliRuntime) checkProxyRequirements(ctx context.Context, manager *provid
 	return nil
 }
 
+func bundledNodeRoot() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	root := filepath.Join(filepath.Dir(exe), "node")
+	if info, err := os.Stat(filepath.Join(root, "pih-control", "src", "egress-preload.ts")); err == nil && info.Mode().IsRegular() {
+		return root
+	}
+	return ""
+}
+
 func piRuntimeScript(module string) (string, error) {
-	root := "node"
-	if control := os.Getenv("PIH_EGRESS_DIR"); control != "" {
-		root = filepath.Join(control, "..", "..")
+	root := bundledNodeRoot()
+	if root == "" {
+		root = "node"
+		if control := os.Getenv("PIH_EGRESS_DIR"); control != "" {
+			root = filepath.Join(control, "..", "..")
+		}
 	}
 	return filepath.Abs(filepath.Join(root, module, "src", "main.ts"))
 }
 
 func egressScript(name string) (string, error) {
 	root := os.Getenv("PIH_EGRESS_DIR")
+	if bundled := bundledNodeRoot(); bundled != "" {
+		root = filepath.Join(bundled, "pih-control", "src")
+	}
 	if root == "" {
 		root = filepath.Join("node", "pih-control", "src")
 	}

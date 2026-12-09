@@ -111,3 +111,24 @@ func TestLocalSupervisorWaitsForOldRuntimeBeforeRestart(t *testing.T) {
 		t.Fatalf("runtime change should restart promptly, got %v", err)
 	}
 }
+
+func TestLocalSupervisorKeepsChildAfterManualRuntimeActivation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	ticks := make(chan time.Time, 1)
+	childDone := make(chan error, 1)
+	checked := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- watchLocalRuntime(ctx, cancel, childDone, ticks, "/old/pih", func() (string, error) {
+			close(checked)
+			return "", nil
+		}, io.Discard)
+	}()
+	ticks <- time.Time{}
+	<-checked
+	childDone <- nil
+	if err := <-done; err != nil || ctx.Err() != nil {
+		t.Fatalf("runtime watcher interrupted the child: %v, %v", err, ctx.Err())
+	}
+}

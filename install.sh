@@ -131,8 +131,8 @@ write_posix_path_snippet() {
   {
     printf '_pih_bin="%s"\n' "$path_escaped"
     cat <<'PATH_SNIPPET'
-case "$PATH" in
-  "$_pih_bin"|"$_pih_bin":*) ;;
+case ":${PATH-}:" in
+  *":$_pih_bin:"*) ;;
   *) export PATH="$_pih_bin${PATH:+:$PATH}" ;;
 esac
 if IFS= read -r _pih_release < "$_pih_bin/.pih-runtime/current"; then
@@ -246,6 +246,18 @@ publish_runtime() {
   publish_file "$tmpdir/current" "$runtime_dir/current"
 }
 
+select_installed_release() {
+  candidate="$tmpdir/$asset"
+  for helper in "$candidate" "$install_dir/pih"; do
+    [ -x "$helper" ] || continue
+    if "$helper" install-bootstrap --help </dev/null 2>/dev/null |
+      grep -Fq 'Select the verified installer release'; then
+      "$helper" install-bootstrap "$candidate" "$version" "$tmpdir/$runtime_asset" </dev/null
+      return
+    fi
+  done
+}
+
 first_run() {
   PATH="$install_dir:$PATH"
   export PATH
@@ -294,7 +306,6 @@ case "$(uname -m)" in
   arm64|aarch64) arch=arm64 ;;
   *) fail 'Unsupported architecture.' ;;
 esac
-[ "$os/$arch" != linux/arm64 ] || fail 'The Linux arm64 release asset is unavailable.'
 
 mkdir -p "$install_dir"
 install_dir=$(CDPATH= cd -- "$install_dir" && pwd -P)
@@ -321,12 +332,19 @@ http_get "$url/$runtime_asset" "$tmpdir/$runtime_asset"
 verify_asset "$asset"
 verify_asset "$runtime_asset"
 
+alias_path="$install_dir/pi-helper"
+if [ -e "$alias_path" ] || [ -L "$alias_path" ]; then
+  [ -L "$alias_path" ] && [ "$(readlink "$alias_path")" = pih ] ||
+    fail "Cannot replace $alias_path"
+fi
 storage=$(resolve_entry_storage_path "$install_dir/pih")
 chmod 755 "$tmpdir/$asset"
 mkdir -p "$(dirname "$storage")"
+select_installed_release
 publish_runtime
 publish_file "$tmpdir/$asset" "$storage"
 publish_file "$tmpdir/pi" "$install_dir/pi"
+[ -L "$alias_path" ] || ln -s pih "$alias_path"
 update_shell_config
 printf 'Installed %s\n' "$install_dir/pih"
 first_run

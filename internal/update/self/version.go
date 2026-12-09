@@ -191,13 +191,6 @@ func assetName(version, goos, goarch string) (string, error) {
 		return "", fmt.Errorf("unsupported architecture %q", archName)
 	}
 
-	if osName == "linux" && archName == "arm64" {
-		return "", fmt.Errorf("linux arm64 release asset not published")
-	}
-	if osName == "windows" && archName == "arm64" {
-		return "", fmt.Errorf("windows arm64 release asset not published")
-	}
-
 	name := fmt.Sprintf("pih_%s_%s_%s", version, osName, archName)
 	if osName == "windows" {
 		name += ".exe"

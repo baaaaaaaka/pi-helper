@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/baaaaaaaka/pi-helper/internal/proxy/config"
@@ -96,10 +97,11 @@ func (r *cliRuntime) setupFlow(cmd *cobra.Command) setup.Flow {
 }
 
 func (r *cliRuntime) login(cmd *cobra.Command, p setup.LoginProvider) error {
-	args := []string{"auth", "login", p.ID}
 	if p.APIKey {
-		args = append(args, "--api-key")
-	} else if r.proxyURL != "" {
+		return r.loginAPIKey(cmd, p.ID)
+	}
+	args := []string{"auth", "login", p.ID}
+	if r.proxyURL != "" {
 		if err := terminal(cmd).Print("Open the Pi sign-in link in a browser configured to use %s.\n", r.proxyURL); err != nil {
 			return err
 		}
@@ -109,6 +111,26 @@ func (r *cliRuntime) login(cmd *cobra.Command, p setup.LoginProvider) error {
 		return err
 	}
 	return r.runPi(cmd, []string{"auth", "check", "--provider", p.ID})
+}
+
+func (r *cliRuntime) loginAPIKey(cmd *cobra.Command, provider string) (err error) {
+	if err := os.MkdirAll(r.agentDir, 0o700); err != nil {
+		return err
+	}
+	stage, err := os.MkdirTemp(r.agentDir, ".login-")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(stage)) }()
+	args := []string{"auth", "login", provider, "--api-key"}
+	if err := r.runPiScript(cmd, r.cli, args, "PI_CODING_AGENT_DIR="+stage); err != nil {
+		return err
+	}
+	auth := filepath.Join(stage, "auth.json")
+	if err := r.piJSON(cmd.Context(), nil, "probe-key", provider, auth); err != nil {
+		return err
+	}
+	return setup.ImportPiCredential(r.agentDir, auth, provider)
 }
 
 func newRunCmd(o *rootOptions) *cobra.Command {
@@ -160,7 +182,7 @@ func (o *rootOptions) runLike(cmd *cobra.Command, args []string) (err error) {
 	} else if closePi, err = r.openPi(cmd.Context()); err != nil {
 		return err
 	}
-	return r.runPi(cmd, argv[1:])
+	return r.runPiLauncher(cmd, argv[1:])
 }
 
 func runArgs(all []string, dash int) (string, []string, error) {
