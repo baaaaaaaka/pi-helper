@@ -107,11 +107,14 @@ func preparePending(t *testing.T, h *harness) ([]byte, []byte) {
 	if err := writeStage(h.p.stagePath(), result.data); err != nil {
 		t.Fatal(err)
 	}
+	// An alternate spelling of the same target must reuse the held lock.
+	sep := string(filepath.Separator)
+	journalPath := filepath.Dir(h.p.modelsPath) + sep + "." + sep + filepath.Base(h.p.modelsPath)
 	if err := transaction(ctx, db, func(tx *sql.Tx) error {
 		if err := saveLedger(ctx, tx, plan, h.manifest.Origins, result.base); err != nil {
 			return err
 		}
-		return savePublication(ctx, tx, h.p.modelsPath, "fake", result.before, digest(result.data))
+		return savePublication(ctx, tx, journalPath, "fake", result.before, digest(result.data))
 	}); err != nil {
 		t.Fatal(err)
 	}

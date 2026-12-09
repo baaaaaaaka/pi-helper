@@ -93,16 +93,18 @@ func editPiSettings(agentDir string, now func() time.Time, update func(map[strin
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, owner.Close()) }()
 	check := func() error { return checkPiSettingsLock(lock, owner) }
-	defer func() {
-		if releaseErr := check(); releaseErr == nil {
-			err = errors.Join(err, os.Remove(lock))
-		} else if err == nil {
-			err = releaseErr
-		}
-	}()
+	defer func() { err = errors.Join(err, releasePiSettingsLock(lock, owner)) }()
 	return editLockedPiSettings(path, update, check)
+}
+
+func releasePiSettingsLock(path string, owner *os.Root) error {
+	checkErr := checkPiSettingsLock(path, owner)
+	// The directory handle prevents Remove on Windows.
+	if err := errors.Join(checkErr, owner.Close()); err != nil {
+		return err
+	}
+	return os.Remove(path)
 }
 
 func editLockedPiSettings(path string, update func(map[string]json.RawMessage), check func() error) error {

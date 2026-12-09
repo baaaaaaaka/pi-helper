@@ -73,8 +73,12 @@ func TestWindowsExternalPiGlobalPrefix(t *testing.T) {
 	shim := filepath.Join(dir, "pi.cmd")
 	writePiLaunchFixture(t, shim, "@echo off", 0o600)
 	writePiLaunchFixture(t, entry, "// Pi entry", 0o600)
+	want, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, target := range []string{shim, entry} {
-		if got, err := externalPiPrefix(target, "windows"); err != nil || got != dir {
+		if got, err := externalPiPrefix(target, "windows"); err != nil || got != want {
 			t.Errorf("prefix of %s = %q, %v", target, got, err)
 		}
 	}

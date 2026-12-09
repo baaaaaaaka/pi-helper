@@ -7,10 +7,36 @@ import (
 	"testing"
 	"time"
 
+	"github.com/baaaaaaaka/pi-helper/internal/agent/pitranscript"
 	"github.com/baaaaaaaka/pi-helper/internal/agent/session"
 	"github.com/baaaaaaaka/pi-helper/internal/core/engine"
 	"github.com/baaaaaaaka/pi-helper/internal/core/exchange"
 )
+
+func TestTranscriptTargetResolvesAliasAndChecksHeader(t *testing.T) {
+	dir := t.TempDir()
+	path := dir + string(filepath.Separator) + "." + string(filepath.Separator) + "work.jsonl"
+	if err := os.WriteFile(path, []byte(s2aHeader), 0600); err != nil {
+		t.Fatal(err)
+	}
+	canonical, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, read := range []func(context.Context, session.SessionID) (*pitranscript.Tree, error){
+		readTarget, readRecentTarget,
+	} {
+		id := session.SessionID{Path: path, HeaderID: "work"}
+		tree, err := read(t.Context(), id)
+		if err != nil || tree.Session.Path != canonical {
+			t.Fatalf("aliased transcript: tree=%+v err=%v", tree, err)
+		}
+		id.HeaderID = "replaced"
+		if _, err := read(t.Context(), id); err == nil {
+			t.Fatal("accepted a transcript with the wrong session header")
+		}
+	}
+}
 
 func TestS2ACancelPinsExecutionBeforeSelectingCurrentAttempt(t *testing.T) {
 	a := New(Config{})

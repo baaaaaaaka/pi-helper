@@ -2,6 +2,9 @@ package app
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -9,6 +12,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -27,9 +32,6 @@ func (l testEndpointLease) Endpoint() attach.Endpoint { return l.endpoint }
 func (l testEndpointLease) Release()                  { close(l.released) }
 
 func TestAttachSocketAuthenticatesAndHoldsEndpoint(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Unix attach")
-	}
 	root, err := os.MkdirTemp("", "pa-")
 	if err != nil {
 		t.Fatal(err)
@@ -96,16 +98,15 @@ func testOK(t testing.TB, err error) {
 }
 
 func TestTerminalRejectsHostThatSwitchedSessions(t *testing.T) {
-	dir := t.TempDir()
+	dir, err := os.MkdirTemp("", "pih-")
+	testOK(t, err)
+	t.Cleanup(func() { testOK(t, os.RemoveAll(dir)) })
 	path := filepath.Join(dir, "s")
 	want := session.SessionID{Path: filepath.Join(dir, "a.jsonl"), HeaderID: "a"}
-	listener, err := net.Listen("unix", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
+	const token = "secret"
+	listener := listenTestHost(t, path, token)
 	other := session.SessionID{Path: filepath.Join(dir, "b.jsonl"), HeaderID: "b"}
-	host := &managedHost{id: other, endpoint: piagent.Endpoint{Socket: path, Token: "secret"}}
+	host := &managedHost{id: other, endpoint: piagent.Endpoint{Socket: path, Token: token}}
 	issuedAttach := make(chan bool, 1)
 	go func() {
 		conn, err := listener.Accept()
@@ -121,9 +122,30 @@ func TestTerminalRejectsHostThatSwitchedSessions(t *testing.T) {
 	if link != nil {
 		link.Close()
 	}
-	if got := <-issuedAttach; err == nil || got {
-		t.Fatalf("attach sent to host for session b = %t, attach error = %v", got, err)
+	if err == nil || !strings.Contains(err.Error(), "Pi host changed sessions before terminal attach") {
+		t.Fatalf("expected session mismatch after hello: %v", err)
 	}
+	if <-issuedAttach {
+		t.Fatal("sent attach to host for session b")
+	}
+}
+
+func listenTestHost(t *testing.T, path, token string) net.Listener {
+	t.Helper()
+	network, address := "unix", path
+	if runtime.GOOS == "windows" {
+		network, address = "tcp4", "127.0.0.1:0"
+	}
+	listener, err := net.Listen(network, address)
+	testOK(t, err)
+	t.Cleanup(func() { testOK(t, listener.Close()) })
+	if network == "tcp4" {
+		port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
+		mac := hmac.New(sha256.New, []byte(token))
+		_, _ = io.WriteString(mac, port)
+		testOK(t, os.WriteFile(path, []byte(port+"\n"+hex.EncodeToString(mac.Sum(nil))), 0600))
+	}
+	return listener
 }
 
 func serveSwitchedHost(conn net.Conn, changedPath string) bool {

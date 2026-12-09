@@ -147,7 +147,14 @@ func (p *Manager) checkModelsPath(ctx context.Context, db *sql.DB, id string) er
 	if err != nil {
 		return err
 	}
-	if bound != current {
+	if bound == current {
+		return nil
+	}
+	resolved, err := canonicalPublicationPath(bound)
+	if err != nil {
+		return err
+	}
+	if resolved != current {
 		return fmt.Errorf("provider is installed in %s", bound)
 	}
 	return nil
@@ -287,6 +294,12 @@ func (p *Manager) recover(ctx context.Context, db *sql.DB) (err error) {
 	current, err := canonicalPublicationPath(p.modelsPath)
 	if err != nil {
 		return err
+	}
+	if path.Valid && path.String != current {
+		path.String, err = canonicalPublicationPath(path.String)
+		if err != nil {
+			return err
+		}
 	}
 	if path.Valid && path.String != current {
 		target.modelsPath = path.String

@@ -384,8 +384,8 @@ func (f *fixture) blockModel(t *testing.T, gate chan struct{}) <-chan struct{} {
 func TestFailureClassBrokenCache(t *testing.T) {
 	f := newFixture(t, nil)
 	voice := voiceFile(t, f.dir, "voice.ogg", "fix me")
-	first := f.managed(t)
-	if _, err := transcribe(t, first, voice, nil, time.Minute); err != nil {
+	first := f.managedWithManualClock(t)
+	if _, err := first.Transcribe(t.Context(), Request{Path: voice}); err != nil {
 		t.Fatal(err)
 	}
 	first.Close()
@@ -426,7 +426,7 @@ func TestFailureClassBrokenCache(t *testing.T) {
 			before := f.hits()
 			d.breakF(t)
 			rec := &recorder{}
-			res, err := transcribe(t, f.managed(t), voice, rec, time.Minute)
+			res, err := f.managedWithManualClock(t).Transcribe(t.Context(), Request{Path: voice, Notify: rec.notify})
 			if err != nil || res.Text != "fix me part 1" {
 				t.Fatalf("not repaired in the same call: %+v %v", res, err)
 			}
@@ -459,7 +459,7 @@ func TestFailureClassBrokenCache(t *testing.T) {
 			c.now, c.afterFunc = clock.now, clock.afterFunc
 		})
 		voice := voiceFile(t, g.dir, "v.ogg", "x")
-		_, err := transcribe(t, m, voice, nil, time.Minute)
+		_, err := m.Transcribe(t.Context(), Request{Path: voice})
 		e := mustKind(t, err, KindIntegrity)
 		if msg := userMessage(clock.now(), err); !strings.Contains(msg, "checksum") || !strings.Contains(msg, "will not retry setup before") {
 			t.Fatalf("message: %s", msg)
@@ -471,14 +471,14 @@ func TestFailureClassBrokenCache(t *testing.T) {
 			t.Fatalf("corrupt projector published: %v", err)
 		}
 		hits := g.hitCount("mmproj.gguf")
-		_, err = transcribe(t, m, voice, nil, time.Minute)
+		_, err = m.Transcribe(t.Context(), Request{Path: voice})
 		mustKind(t, err, KindIntegrity)
 		if g.hitCount("mmproj.gguf") != hits {
 			t.Fatal("bad mirror is hammered: integrity failures must back off")
 		}
 		// After the backoff it tries again, and the next wait doubles.
 		clock.advance(base)
-		_, err = transcribe(t, m, voice, nil, time.Minute)
+		_, err = m.Transcribe(t.Context(), Request{Path: voice})
 		e = mustKind(t, err, KindIntegrity)
 		if g.hitCount("mmproj.gguf") != hits+1 {
 			t.Fatalf("mmproj requests %d, want %d", g.hitCount("mmproj.gguf"), hits+1)
@@ -488,7 +488,7 @@ func TestFailureClassBrokenCache(t *testing.T) {
 		}
 		g.srv.set(func(s *assetServer) { delete(s.corrupt, "mmproj.gguf") })
 		clock.advance(2 * base)
-		if _, err := transcribe(t, m, voice, nil, time.Minute); err != nil {
+		if _, err := m.Transcribe(t.Context(), Request{Path: voice}); err != nil {
 			t.Fatalf("after the mirror is fixed: %v", err)
 		}
 	})
@@ -498,7 +498,7 @@ func TestFailureClassBrokenCache(t *testing.T) {
 		const hosts = 4
 		ms := make([]*Managed, hosts)
 		for i := range ms {
-			ms[i] = g.managed(t)
+			ms[i] = g.managedWithManualClock(t)
 		}
 		var wg sync.WaitGroup
 		for i, m := range ms {
@@ -506,7 +506,7 @@ func TestFailureClassBrokenCache(t *testing.T) {
 			wg.Add(1)
 			go func(i int, m *Managed) {
 				defer wg.Done()
-				res, err := transcribe(t, m, v, nil, time.Minute)
+				res, err := m.Transcribe(t.Context(), Request{Path: v})
 				if err != nil || res.Text != "host "+string(rune('0'+i))+" part 1" {
 					t.Errorf("host %d: %+v %v", i, res, err)
 				}
