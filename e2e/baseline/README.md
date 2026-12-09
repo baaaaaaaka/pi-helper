@@ -24,3 +24,20 @@ PIH_CXP_BASELINE_REPO=/home/baka/project/codex-helper \
 
 冻结行与场景登记可在宿主机校验。真实流程按 [场景说明](../scenarios/README.md)
 在一次性离线容器中运行。
+
+## R5 核对
+
+- 模型和 effort 继续使用 cxp 的生效范围与帮助文案。按 R3 从模型摘要、
+  忙碌状态和模型或 effort 的帮助及回复中删去中断并继续的承诺。
+- 按 C1、C2、C5 和 R1 使用 Pi 默认模型、实际 provider 和
+  `provider/model` 选择器。未知模型及已删除模型命令引用 Pi 的配置。
+- 默认命令的状态、设置、重置和帮助恢复 cxp 的 Teams 范围文案；
+  C5 仍由配置场景检查 Pi 设置写入。模型列表恢复原行格式和 `verified`
+  描述，未解析默认模型时保留 `exact slug unavailable`。
+- 离线场景使用缺少公式依赖的 npm 夹具。公式场景使用独立夹具检查安装和渲染；
+  重启场景仍计量三代进程的累计 CPU，默认门槛为 5 参考秒。
+
+```sh
+go test -race -count=1 ./internal/core/catalog/... ./internal/core/engine/...
+PIH_E2E_COLD_CONTROL=1 ./scripts/e2e-container.sh "$scratch" -timeout=30m -parallel=4
+```

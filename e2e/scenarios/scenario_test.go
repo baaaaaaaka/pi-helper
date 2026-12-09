@@ -55,6 +55,7 @@ func newScenario(t *testing.T, family, id string, opts harness.Options) *scenari
 	root, err := os.MkdirTemp(os.Getenv("TMPDIR"), "p25-")
 	testOK(t, err)
 	t.Cleanup(func() { testOK(t, os.RemoveAll(root)) })
+	installOfflineNPM(t, root, opts.UserEnv)
 	opts.Factory = daemonFactory(root, opts.Binary)
 	s := &scenario{}
 	opts.CheckModel = func() { checkModelRequests(t, opts.Model, s.expectedCalls) }
@@ -77,6 +78,19 @@ func newScenario(t *testing.T, family, id string, opts harness.Options) *scenari
 		s.StartSUT()
 	}
 	return s
+}
+
+func installOfflineNPM(t *testing.T, dir string, env map[string]string) {
+	t.Helper()
+	// The container has no registry or formula packages. The formula scenario
+	// supplies its own installer to exercise the install and render paths.
+	const unavailable = "process.exitCode = 1;\n"
+	testOK(t, os.WriteFile(filepath.Join(dir, "npm"), []byte(unavailable), 0o700))
+	path := env["PATH"]
+	if path == "" {
+		path = os.Getenv("PATH")
+	}
+	env["PATH"] = dir + string(os.PathListSeparator) + path
 }
 
 func linkCompileCache(cacheHome, shared string) error {
