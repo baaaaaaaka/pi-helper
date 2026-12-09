@@ -104,6 +104,7 @@ func (e *Engine) resumeChatReads() {
 }
 
 func (e *Engine) scanFailed(scan *activityScan, err error, every time.Duration) time.Duration {
+	e.reportRead("Teams activity scan failed")
 	if th, ok := channel.AsThrottled(err); ok {
 		until := e.now().Add(e.retryAfter(th))
 		if th.Scope == channel.ScopeChat {

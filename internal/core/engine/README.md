@@ -1,9 +1,7 @@
 # Engine
 
-The engine runs the receive, admission, command, turn, send,
-reconciliation, notification, maintenance and update loops. The store owns
-admission, outbox state and recovery. The engine reconciles possibly accepted
-turns before further delivery and resolves unknown sends by read-back.
+The engine handles receive, admission, commands, turns, sends, notifications,
+maintenance and updates. The store owns admission, outbox state and recovery.
 
 Use `New(Config)` with a store, a channel and an `Agent`. `QuestionAgent`
 adds interactive questions. The engine uses the M06 command grammar and
@@ -24,9 +22,14 @@ message catalog. Goal reserves its command and storage fields.
 
 ## Scheduling
 
-- Healthy activity scans cover cold work chats. Hot and control chats keep
-  timed polls. Scan outages use the existing paced and staggered fallback.
-  First reads for recovery and chats with history still catch up directly.
+- Activity scans advance reads. Hot and control chats keep their timed
+  polls. Idle streams with a cursor also get staggered direct safety reads
+  within the read budget. Empty streams can rely on activity scans until
+  the existing scan-outage fallback takes over. Parked chats get no reads.
+- Confirming the fork history marker makes the child poll at the hot
+  interval, including when confirmation comes from read-back.
+- Read and admission failures and direct safety read recovery are logged at
+  most once per category per 10 seconds, without chat IDs or message bodies.
 - Linux file events advance mirror deadlines. Idle watched sources use a
   staggered ten-minute safety check. Other sources use configured stat
   intervals. Known cold baselines use 64 offline rechecks per tick.
@@ -49,12 +52,9 @@ message catalog. Goal reserves its command and storage fields.
 
 ```sh
 go test -race -count=1 ./internal/core/engine/...
-# With 32 CPU busy loops running:
-go test -race -count=3 -timeout=30m ./internal/core/engine/...
 go test -run '^$' -bench 'BenchmarkHotMirrorNotDue|BenchmarkPi|BenchmarkQuietBindingsDispatch' -benchmem ./internal/core/engine/...
 ./scripts/check.sh
 ```
-Engine tests use local fixtures, a fake channel and a fake agent.
-The expired-steer and failed-shutdown tests use virtual time and require delivery before the maintenance fallback. Other waits use the Go test deadline.
-Mirror notification and TUI drain tests pace chats at the fixture tick.
-See [the scenario README](../../../e2e/scenarios/README.md) for offline container tests.
+Engine tests use a fake channel and agent. The offline
+[scenario runner](../../../e2e/scenarios/README.md) runs
+`TestForkFirstPromptWithStaleActivity` against fake Graph and real Pi.

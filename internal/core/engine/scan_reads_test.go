@@ -114,6 +114,53 @@ func TestEmptyStartupDefersOnlyQuietStreams(t *testing.T) {
 	}
 }
 
+func TestChatWithHistoryKeepsDirectReadWithoutActivityPreview(t *testing.T) {
+	now := time.Unix(10_000, 0)
+	e := priorityEngine()
+	e.now = func() time.Time { return now }
+	parent := e.addConv(1, &convState{seeded: true, cursor: "parent history", lastUser: now.Add(-3 * time.Minute)})
+	child := e.addConv(2, &convState{seeded: true, cursor: "child history", forkParent: parent.id})
+	parked := e.addConv(3, &convState{seeded: true, cursor: "parked history", state: store.ConvParked})
+
+	for _, cs := range []*convState{parent, child, parked} {
+		if e.scanOnlyLocked(cs, now) {
+			t.Fatalf("chat %d with a receive cursor lost direct polling", cs.id)
+		}
+		cs.nextRead = e.nextReadLocked(cs, now, now, false)
+	}
+	e.initReadSchedule()
+	now = now.Add(e.t.Cold)
+	ids, _ := e.readDispatchBatch(now)
+	if len(ids) != 1 || ids[0] != parent.id {
+		t.Fatalf("first due chat = %v, want parent %d", ids, parent.id)
+	}
+	ids, _ = e.readDispatchBatch(now)
+	if len(ids) != 1 || ids[0] != child.id {
+		t.Fatalf("second due chat = %v, want child %d", ids, child.id)
+	}
+	if ids, _ := e.readDispatchBatch(now); len(ids) != 0 {
+		t.Fatalf("unexpected due chat after parent and child: %v", ids)
+	}
+}
+
+func TestHistorySafetyReadsUseHalfTheAccountRate(t *testing.T) {
+	now := time.Unix(10_000, 0)
+	e, _ := quietReadEngine(&now)
+	for _, cs := range e.convs {
+		cs.cursor, cs.nextRead = "history", now
+		e.indexReadLocked(cs)
+	}
+	ids, _ := e.readDispatchBatch(now)
+	if len(ids) != 1 {
+		t.Fatalf("due chats = %v, want one", ids)
+	}
+	chosen := e.convs[ids[0]]
+	want := now.Add(time.Duration(2*quietBindings/4) * time.Second)
+	if next := e.nextReadLocked(chosen, now, now, true); !next.Equal(want) {
+		t.Fatalf("next safety read at %s, want %s", next.Sub(now), want.Sub(now))
+	}
+}
+
 func BenchmarkQuietBindingsDispatch(b *testing.B) {
 	now := time.Unix(10_000, 0)
 	e, _ := quietReadEngine(&now)

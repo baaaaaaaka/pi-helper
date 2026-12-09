@@ -587,9 +587,7 @@ func (e *Engine) send(ctx context.Context, r store.Outbox, chat, token string, f
 		e.forgetFailures(r.ID)
 		e.wakeRunner(r.ConvID)
 		e.wakeDeliveryNotify(r)
-		if r.Kind != store.OutAck && !r.Recovery() {
-			e.heat(r.ConvID)
-		}
+		e.heatAfterSend(r, persistErr)
 	case appended && channel.IsAmbiguous(err):
 		// PATCH may already have landed. Retry the same confirmation key;
 		// never feed an append into POST's unknown-outcome resolver.
@@ -653,6 +651,15 @@ func (e *Engine) send(ctx context.Context, r store.Outbox, chat, token string, f
 			e.logf("send %s to conversation %d failed (%d): %v; retry in %s", r.DeliveryKey, r.ConvID, n, err, back)
 		}
 		e.requeueWith(ctx, r.ID, now.Add(back), (*store.Tx).RequeueAfterSendFailure)
+	}
+}
+
+func (e *Engine) heatAfterSend(r store.Outbox, persistErr error) {
+	if persistErr == nil && e.heatConfirmedFork(r) {
+		return
+	}
+	if r.Kind != store.OutAck && !r.Recovery() {
+		e.heat(r.ConvID)
 	}
 }
 
@@ -996,6 +1003,7 @@ func (e *Engine) resolveOneWithReadback(ctx context.Context, id int64, windows m
 	}
 	if found != "" {
 		e.logf("unknown send %s resolved by read-back: delivered", r.DeliveryKey)
+		e.heatConfirmedFork(r)
 		if isQuestionMarkerMessage(r) && e.questionIsPending(r.ConvID) {
 			e.queueQuestionMarker(r.ConvID)
 		}

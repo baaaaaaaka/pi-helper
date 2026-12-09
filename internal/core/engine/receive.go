@@ -324,15 +324,18 @@ func (e *Engine) intervalLocked(cs *convState, now time.Time) time.Duration {
 
 // nextReadLocked is the next timed read of a conversation read
 // successfully at start (caller holds e.mu): one read interval later. In
-// scan mode this schedules the safety reads for chat polling overrides and
-// scan outages. A start-up or activity-triggered read brings the next
-// safety check forward by up to half an interval to spread the account's
-// read load. Each subsequent safety read keeps that spacing.
+// scan mode this schedules the safety reads for idle chats. A start-up
+// or activity-triggered read brings the next safety check forward by
+// up to half an interval. Subsequent reads keep that spacing.
 func (e *Engine) nextReadLocked(cs *convState, start, now time.Time, safety bool) time.Time {
 	iv := e.intervalLocked(cs, now)
 	if e.scanner == nil || e.polledLocked(cs, now) {
 		cs.safeAt = time.Time{}
 		return start.Add(iv)
+	}
+	if e.readSchedule != nil && !cs.autoParkOff {
+		// The current read is out of the heap until finishReadLocked.
+		iv = max(iv, e.readSweepInterval(e.readSchedule.background.Len()+1))
 	}
 	next := start.Add(iv)
 	if !safety {
@@ -399,10 +402,11 @@ func (e *Engine) read(ctx context.Context, id int64) {
 	if ctx.Err() != nil {
 		return
 	}
-	if err == nil {
-		err = e.admit(ctx, id, w)
-	}
-	if err == nil {
+	if err != nil {
+		e.reportRead("Teams chat read failed")
+	} else if err = e.admit(ctx, id, w); err != nil {
+		e.reportRead("Teams input admission failed")
+	} else {
 		e.confirmRestart(id)
 	}
 	e.mu.Lock()
@@ -755,7 +759,7 @@ func (e *Engine) admit(ctx context.Context, id int64, w channel.Window) error {
 	}
 	e.mu.Unlock()
 	if activity {
-		e.heatUser(id)
+		e.noteAdmittedActivity(cs)
 	}
 	e.wakeSender()
 	if hasFiles {
@@ -1339,7 +1343,7 @@ func (e *Engine) scanFallback(blind time.Duration) {
 			idle = append(idle, cs)
 		}
 	}
-	every := max(12*e.t.ScanInterval, time.Duration(float64(len(idle))*2/e.cfg.ReadRate*float64(time.Second)))
+	every := max(12*e.t.ScanInterval, e.readSweepInterval(len(idle)))
 	first := e.scanBlind == 0
 	e.scanBlind = every
 	moved := 0

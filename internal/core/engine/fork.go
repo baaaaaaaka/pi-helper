@@ -418,7 +418,7 @@ func (e *Engine) forkHistoryDone(tx *store.Tx, j *importJob) error {
 // (sent, or dropped for good): the child's marker releases the link in the
 // parent and the control chat's notice, once each (their delivery keys).
 func (e *Engine) forkSettled(tx *store.Tx, r store.Outbox) error {
-	if !strings.HasPrefix(r.DeliveryKey, forkMarkPrefix) || max(r.Part, 1) < max(r.Parts, 1) {
+	if !isForkMarker(r) {
 		return nil
 	}
 	c, ok, err := tx.Conversation(r.ConvID)
@@ -445,6 +445,19 @@ func (e *Engine) forkSettled(tx *store.Tx, r store.Outbox) error {
 	}
 	e.wakeSender()
 	return nil
+}
+
+func isForkMarker(r store.Outbox) bool {
+	return strings.HasPrefix(r.DeliveryKey, forkMarkPrefix) && max(r.Part, 1) >= max(r.Parts, 1)
+}
+
+func (e *Engine) heatConfirmedFork(r store.Outbox) bool {
+	if !isForkMarker(r) {
+		return false
+	}
+	// An import may outlast the hot window before the child is ready.
+	e.heatUser(r.ConvID)
+	return true
 }
 
 // When final delivery was still pending at the crash, warn before read-back

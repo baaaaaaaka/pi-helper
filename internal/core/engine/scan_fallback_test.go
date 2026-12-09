@@ -63,7 +63,7 @@ func (s *failScanner) readsIn(stream string, from, to time.Time) int {
 // prompt in an idle work chat must not wait for the SafetyRead. After the
 // scan has failed for scanBlindAfter, the idle chats are read directly at
 // the fallback interval (12 scan intervals here); once the scan works
-// again their next successful cold read leaves them to the scan.
+// again they go back to the normal receive tiers.
 func TestScanFailuresFallBackToDirectReads(t *testing.T) {
 	var sc *failScanner
 	r := newRig(t, func(c *Config) {
@@ -92,7 +92,7 @@ func TestScanFailuresFallBackToDirectReads(t *testing.T) {
 	time.Sleep(time.Second) // a working scan; the chat cools down (HotFor), one fallback read may remain
 	from := time.Now()
 	time.Sleep(2 * time.Second)
-	if n := sc.readsIn(work, from, time.Now()); n > 1 {
-		t.Fatalf("%d direct reads after recovery, want at most the remaining fallback read", n)
+	if n := sc.readsIn(work, from, time.Now()); n < 4 || n > 9 {
+		t.Fatalf("%d direct reads of the idle work chat in 2 s after recovery, want cold tier (300ms)", n)
 	}
 }

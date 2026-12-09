@@ -202,6 +202,8 @@ type Config struct {
 	WriteRate float64
 
 	ObserveTick func(loop string, sample TickSample)
+	// ReadDiagnostic receives fixed messages with no Graph IDs or content.
+	ReadDiagnostic func(message string)
 
 	finishFault func() error // tests: fails the turn-finish transaction
 }
