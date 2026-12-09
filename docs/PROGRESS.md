@@ -118,3 +118,4 @@
 - 13:06 实测通过：helper cancel 取消运行中的 sleep 60（cxp 原文回复 + Pi request canceled.）
 - 13:06 实测通过：helper model list / effort list（只列 off/low/high/max，符合 R2）/ status。实测问题 #7：model list 文案仍有 Codex 时代的说法（"Pi Official""Pi account default""Official Pi models"），且写着 "active work is interrupted and continued"，与已批准的 R3（直接用 pi 的 setModel，不中断）不符——需按 R3 与替换表重新核对模型相关文案。cancel 后 sleep 60 进程已被终止（无残留）。
 - 实测待做：公式渲染、effort set、fork、park/unpark、语音（需上传音频，可用 pih teams send-file 发送 voice.m4a 验证附件路径）、确认 cxp 未受影响；然后合并 R1/M29，修 #6 #7，发 rc.2。
+- 13:08 实测问题 #8：公式没有渲染成图片，回答里显示为 TeX 代码块（Graph 消息无 hostedContents）；daemon 日志无 math 相关记录。需要查：模型是否输出了 <m>…</m>（prompt 里有 mathContract）、安装版 runtime 里是否有 pih-math 依赖与 Node、渲染失败是否被静默回退且没有日志。
