@@ -132,3 +132,4 @@
 - 13:47 R4：pih 与 cxp 行为一致——OneDrive 引用附件（.m4a）按普通文件处理；只有 Teams 录音生成的音频卡片（application/vnd.microsoft.card.audio + hostedContents）走 ASR。真实语音需要用户在 Teams 里录一段发到 work chat。下一步：打 v0.0.1-rc.2
 - 13:47 已打 v0.0.1-rc.2 并推送（包含 R1–R4 的实测修复与英文 README）
 - 14:08 rc.2 release 的 CI 失败（TestEffortCommands：R2 改写了 effort 的 cxp 原文；TestRemovedTeamsCommands；TestHelperRestartDrain cpu-budget），未发布 → R5：R2 的文案改动只保留 R3/C 要求的部分，其余恢复 cxp 原文；之后重新打 rc.2
+- 14:38 R5 合并（R2 的 25 条文案改动逐条核对：6 条恢复 cxp 原文、10 条收窄到批准范围、9 条保留；离线 E2E 171 场景 + 冷缓存对照全过；重启场景用 npm 夹具避免每代 daemon 真实安装公式依赖）。rc.2 tag 的 release 因 CI 失败从未发布；不移动已推送的 tag，改发 v0.0.1-rc.3
