@@ -159,3 +159,4 @@
 - 21:32 S1E 完成并合并（f45f8ea：跨挂载锁键、Node 判据与 attach 目标、跨主机收件箱接通、锁文件回收、出站策略注入、updater 接入等；173 个离线 E2E 通过；64 MiB 读取线程 CPU 仍有样本超 20 ms，留待第 2 轮）。下一步：第 2 轮扫描
 - 21:32 bug 扫描第 2 轮已启动（/tmp/pih-research/sweep2/out-*.md）
 - 21:42 第 2 轮扫描：C high 8/medium 16，D high 6/medium 15 已出；A、B 仍在运行（astra 进程存活）。恢复要点：A、B 出结果后，为 A–D 各写 tasks/S2{A,B,C,D}.md（照 tasks/S1A.md 的格式，清单换成 /tmp/pih-research/sweep2/out-X.md），dispatch 并行；监控时同时检查进程存活与日志错误；合并用 scripts/accept.sh（冲突用 merge-on-branch.sh）；之后打 v0.0.1-rc.4，本机用 release install.sh 重装、重启 daemon（pgrep -x pih + cmdline 含 daemon run），在 Teams 用 /tmp/pih-research/live/graph.py 回归。
+- 21:52 第 2 轮扫描：A critical 1/high 9/medium 12/low 2；B high 8/medium 8/low 2；C high 8/medium 16；D high 6/medium 15。S2C、S2D 在跑，派发 S2A、S2B
