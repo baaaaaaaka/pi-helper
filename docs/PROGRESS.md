@@ -185,3 +185,4 @@
 - 02:38 CI 48370256234 全绿。打 v0.0.1-rc.5（rc.4 的 release 因偶发测试失败未发布，tag 不移动）
 - 03:08 **v0.0.1-rc.5 已发布**。下一步：重装并 Teams 回归
 - 03:11 **rc.5 Teams 回归发现阻断性升级缺陷**：从 rc.3 升级后 pih secret get 找不到新格式的 secret 文件，所有 Pi 请求失败（Teams 里显示 API key auth failed）。派发 U1：自动迁移 + 从 rc.3 数据升级的 CI 测试 + 复查所有持久化格式的升级路径
+- 03:31 U1 合并（旧共享 secret 库首次取用时按批准范围迁移；邮箱/会话路径/会话租约兼容；新增 TestUpgradeRC3ManagedPi 等升级场景）。先在本机用本地构建验证升级，再等 CI、打 rc.6
