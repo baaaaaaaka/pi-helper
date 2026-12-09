@@ -179,3 +179,4 @@
 - 00:38 W1 合并（Windows 原生 7 个受影响包通过；超时来自 TestTerminalRejectsHostThatSwitchedSessions；macOS 路径别名与 provider 重复取锁在 Linux 上以 symlink TMPDIR 复现并修复）。推送，等 CI
 - 01:09 CI 48351614504：Windows 只剩 TestInstallPowerShellRepairsMissingRuntimeEntry 卡 20 分钟；macOS 只剩 ssh 隧道优雅退出测试 → W2
 - 01:19 W2 合并，推送等 CI
+- 01:47 CI 48360244951 全绿（三平台原生 + Linux 离线集成）。打 v0.0.1-rc.4
