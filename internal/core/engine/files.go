@@ -81,19 +81,8 @@ func (e *Engine) asrLoop(ctx context.Context) {
 
 // fetchInbound handles every pending attachment of one inbound row.
 func (e *Engine) fetchInbound(ctx context.Context, inboundID int64) {
-	var (
-		in    store.Inbound
-		files []store.InboundFile
-	)
-	if err := e.st.Read(func(tx *store.Tx) error {
-		var err error
-		in, _, err = tx.Inbound(inboundID)
-		if err != nil {
-			return err
-		}
-		files, err = tx.InboundFiles(inboundID)
-		return err
-	}); err != nil {
+	in, files, err := e.inboundAttachments(inboundID)
+	if err != nil {
 		e.logf("attachments of %d: %v", inboundID, err)
 		return
 	}
@@ -113,61 +102,83 @@ func (e *Engine) fetchInbound(ctx context.Context, inboundID int64) {
 		if f.State != "pending" || ctx.Err() != nil {
 			continue
 		}
-		var state, local, msg string
-		var resolved *store.QuoteText
-		if q, ok := quoteOf(f); ok {
-			state, resolved, msg = e.fetchQuote(ctx, inboundID, f, q)
-		} else {
-			state, local, msg = e.fetchOne(ctx, inboundID, f)
-		}
+		f, resolved := e.fetchAttachment(ctx, in, f)
 		if ctx.Err() != nil {
 			return
 		}
-		key := fmt.Sprintf("%d/%d", inboundID, f.Idx)
-		if state == stateLater {
-			// The recognizer is not ready (first-time setup): tell the
-			// owner once, keep the row pending, retry on the next pass.
-			if err := e.update(func(tx *store.Tx) error {
-				return e.enqueueNotice(tx, in.ConvID, fmt.Sprintf("voice-wait:%d", inboundID), textVoiceWait)
-			}); err != nil {
-				e.logf("voice wait notice %d: %v", inboundID, err)
-			}
-			e.wakeSender()
+		switch f.State {
+		case stateLater:
+			// A transcriber can ask for a retry without reporting progress.
+			e.queueVoiceNotice(in, textVoiceWait)
+			continue
+		case "":
 			continue
 		}
-		if state == "" {
-			e.mu.Lock()
-			e.fileTries[key]++
-			tries := e.fileTries[key]
-			e.mu.Unlock()
-			if tries < maxFileTries {
-				continue // transient: retried on the next pass
-			}
-			state, msg = "failed", catalogText("files.fetch-inbound.the-attachment-could-not-be-downloaded")
-		}
-		e.mu.Lock()
-		delete(e.fileTries, key)
-		e.mu.Unlock()
 		left--
-		if f.Kind == "voice" && state == "ready" {
-			clips = append(clips, voiceClip{name: f.Name, path: local})
+		if f.Kind == "voice" && f.State == "ready" {
+			clips = append(clips, voiceClip{name: f.Name, path: f.LocalPath})
 		}
-		if err := e.update(func(tx *store.Tx) error {
-			if left == 0 {
-				e.labelVoice(in.ConvID, in, clips)
-			}
-			if err := tx.SetInboundFile(inboundID, f.Idx, state, local, msg); err != nil {
-				return err
-			}
-			if resolved != nil {
-				return tx.SetResolvedQuote(inboundID, f.Idx, *resolved)
-			}
-			return nil
-		}); err != nil {
-			e.logf("record attachment %d/%d: %v", inboundID, f.Idx, err)
+		var completedClips []voiceClip
+		if left == 0 {
+			completedClips = clips
 		}
+		e.recordAttachment(in, f, resolved, completedClips)
 	}
 	e.wakeRunner(in.ConvID)
+}
+
+func (e *Engine) inboundAttachments(inboundID int64) (in store.Inbound, files []store.InboundFile, err error) {
+	err = e.st.Read(func(tx *store.Tx) error {
+		var err error
+		in, _, err = tx.Inbound(inboundID)
+		if err != nil {
+			return err
+		}
+		files, err = tx.InboundFiles(inboundID)
+		return err
+	})
+	return in, files, err
+}
+
+func (e *Engine) fetchAttachment(ctx context.Context, in store.Inbound, f store.InboundFile) (store.InboundFile, *store.QuoteText) {
+	var resolved *store.QuoteText
+	if q, ok := quoteOf(f); ok {
+		f.State, resolved, f.Error = e.fetchQuote(ctx, in.ID, f, q)
+		f.LocalPath = ""
+	} else {
+		f.State, f.LocalPath, f.Error = e.fetchOne(ctx, in, f)
+	}
+	if ctx.Err() != nil || f.State == stateLater {
+		return f, resolved
+	}
+
+	key := fmt.Sprintf("%d/%d", in.ID, f.Idx)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if f.State == "" {
+		e.fileTries[key]++
+		if e.fileTries[key] < maxFileTries {
+			return f, resolved
+		}
+		f.State, f.Error = "failed", catalogText("files.fetch-inbound.the-attachment-could-not-be-downloaded")
+	}
+	delete(e.fileTries, key)
+	return f, resolved
+}
+
+func (e *Engine) recordAttachment(in store.Inbound, f store.InboundFile, resolved *store.QuoteText, clips []voiceClip) {
+	if err := e.update(func(tx *store.Tx) error {
+		e.labelVoice(in.ConvID, in, clips)
+		if err := tx.SetInboundFile(in.ID, f.Idx, f.State, f.LocalPath, f.Error); err != nil {
+			return err
+		}
+		if resolved != nil {
+			return tx.SetResolvedQuote(in.ID, f.Idx, *resolved)
+		}
+		return nil
+	}); err != nil {
+		e.logf("record attachment %d/%d: %v", in.ID, f.Idx, err)
+	}
 }
 
 // maxFileTries bounds transient download failures of one attachment; the
@@ -181,37 +192,52 @@ const stateLater = "later"
 
 var textVoiceWait = catalogText("files.text-voice-wait")
 
+func (e *Engine) queueVoiceNotice(in store.Inbound, text string) {
+	// Progress and the retry fallback share a key so a message with
+	// multiple clips or attempts still gets one notice.
+	if err := e.update(func(tx *store.Tx) error {
+		return e.enqueueNotice(tx, in.ConvID, fmt.Sprintf("voice-wait:%d", in.ID), text)
+	}); err != nil {
+		e.logf("voice wait notice %d: %v", in.ID, err)
+		return
+	}
+	e.wakeSender()
+}
+
 // fetchOne downloads (and for voice transcribes) one attachment. It returns
 // the new state ("" = retry later), the local path and an error text.
-func (e *Engine) fetchOne(ctx context.Context, inboundID int64, f store.InboundFile) (string, string, string) {
+func (e *Engine) fetchOne(ctx context.Context, in store.Inbound, f store.InboundFile) (string, string, string) {
 	ref := f.Ref
 	if e.cfg.FilesDir == "" {
 		return "failed", "", catalogText("files.fetch-one.attachments-are-not-enabled")
 	}
-	dir := filepath.Join(e.cfg.FilesDir, fmt.Sprint(inboundID))
+	dir := filepath.Join(e.cfg.FilesDir, fmt.Sprint(in.ID))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		e.logf("attachment dir: %v", err)
 		return "", "", ""
 	}
 	dst := filepath.Join(dir, fmt.Sprintf("%d-%s", f.Idx, safeName(f.Name)))
-	got, err := e.ch.FetchFile(ctx, channel.FileRef{Kind: channel.FileKind(ref.Kind), Name: ref.Name, Size: ref.Size, ContentType: ref.ContentType, Ref: ref.Ref, AttachmentID: ref.AttachmentID, URL: ref.URL}, dst)
+	_, err := e.ch.FetchFile(ctx, channel.FileRef{Kind: channel.FileKind(ref.Kind), Name: ref.Name, Size: ref.Size, ContentType: ref.ContentType, Ref: ref.Ref, AttachmentID: ref.AttachmentID, URL: ref.URL}, dst)
 	if err != nil {
 		var rej *channel.Rejected
 		if errors.As(err, &rej) && rej.Permanent || errors.Is(err, channel.ErrNotFound) {
-			e.logf("attachment %d/%d: %v", inboundID, f.Idx, err)
+			e.logf("attachment %d/%d: %v", in.ID, f.Idx, err)
 			return "failed", "", catalogText("files.fetch-inbound.the-attachment-could-not-be-downloaded")
 		}
-		e.logf("attachment %d/%d (will retry): %v", inboundID, f.Idx, err)
+		e.logf("attachment %d/%d (will retry): %v", in.ID, f.Idx, err)
 		return "", "", ""
 	}
-	_ = got
 	if f.Kind != "voice" {
 		return "ready", dst, ""
 	}
+	return e.transcribeVoice(ctx, in, f.Idx, dst)
+}
+
+func (e *Engine) transcribeVoice(ctx context.Context, in store.Inbound, idx int, dst string) (string, string, string) {
 	if e.cfg.Transcriber == nil {
 		return "failed", dst, catalogText("files.fetch-one.voice-messages-cannot-be-transcribed-on")
 	}
-	text, err := e.cfg.Transcriber.Transcribe(ctx, dst)
+	text, err := e.recognizeVoice(ctx, in, dst)
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", "", ""
@@ -222,10 +248,10 @@ func (e *Engine) fetchOne(ctx context.Context, inboundID int64, f store.InboundF
 			reason = ut.UserText()
 		}
 		if errors.Is(err, ErrTranscribeLater) {
-			e.logf("transcribe %d/%d later: %v", inboundID, f.Idx, err)
+			e.logf("transcribe %d/%d later: %v", in.ID, idx, err)
 			return stateLater, "", ""
 		}
-		e.logf("transcribe %d/%d: %v", inboundID, f.Idx, err)
+		e.logf("transcribe %d/%d: %v", in.ID, idx, err)
 		return "failed", dst, firstNonEmpty(reason, catalogText("files.fetch-one.the-voice-message-could-not-be"))
 	}
 	if strings.TrimSpace(text) == "" {
@@ -233,9 +259,19 @@ func (e *Engine) fetchOne(ctx context.Context, inboundID int64, f store.InboundF
 	}
 	txt := dst + ".txt"
 	if err := os.WriteFile(txt, []byte(strings.TrimSpace(text)), 0o600); err != nil {
+		e.logf("write transcript %d/%d: %v", in.ID, idx, err)
 		return "", "", ""
 	}
 	return "ready", txt, ""
+}
+
+func (e *Engine) recognizeVoice(ctx context.Context, in store.Inbound, path string) (string, error) {
+	if tr, ok := e.cfg.Transcriber.(interface {
+		TranscribeWithNotice(context.Context, string, func(string)) (string, error)
+	}); ok {
+		return tr.TranscribeWithNotice(ctx, path, func(text string) { e.queueVoiceNotice(in, text) })
+	}
+	return e.cfg.Transcriber.Transcribe(ctx, path)
 }
 
 // safeName keeps a file name readable but safe as one path element.

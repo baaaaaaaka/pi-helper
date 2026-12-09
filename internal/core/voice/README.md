@@ -3,6 +3,8 @@
 `voice.New` 将 ASR 识别器适配为引擎的 `Transcriber` 接口。`Transcribe`
 接收已下载的本地文件路径，返回去掉首尾空白的转写文本。空语言表示自动检测。
 识别器仍在准备时，错误携带 `engine.ErrTranscribeLater`，附件保持待处理。
+首次下载时，`TranscribeWithNotice` 把 ASR 准备说明交给引擎。
+引擎立即写入 outbox。每条入站消息最多发一次，资产就绪后再发语音不提示。
 其他失败的用户文案省略本地诊断行。`Close` 释放识别器资源。
 
 ## 附件分类
@@ -52,6 +54,7 @@ cxp 的 VOICE 场景使用以下读取结构。离线测试可调用 fake Graph 
 
 ```sh
 go test -race -count=1 ./internal/core/voice/...
+go test -race -count=1 ./internal/asr -run '^TestTeamsFirstVoicePreparationNotice$'
 go test -race -count=1 ./internal/channel/teams -run '^TestInboundAttachmentsClassified$'
 ./scripts/e2e-container.sh "$voice_e2e_scratch" -run '^TestVoiceExternalCommand$' -v
 ```
