@@ -35,7 +35,7 @@ func TestTurnSettingsMatchModelStatus(t *testing.T) {
 				t.Fatalf("TurnSettings = %s/%s, want %s/%s", m, e, c.wantModel, c.wantEffort)
 			}
 			status := chat.modelStatusText()
-			if !strings.Contains(status, "Effective: Pi Official (`"+m+"`)") || !strings.Contains(status, "Effective effort: `"+e+"`") {
+			if !strings.Contains(status, "(`"+m+"`)") || !strings.Contains(status, "Effective effort: `"+e+"`") {
 				t.Fatalf("model status does not show %s/%s:\n%s", m, e, status)
 			}
 		})

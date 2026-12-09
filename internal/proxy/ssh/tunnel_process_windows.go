@@ -71,7 +71,7 @@ func terminateTunnelProcess(cmd *exec.Cmd, handle tunnelProcessHandle, done <-ch
 	}
 	select {
 	case <-done:
-		return nil
+		return os.ErrProcessDone
 	default:
 	}
 	_ = cmd.Process.Signal(os.Interrupt)

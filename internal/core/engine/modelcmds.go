@@ -11,12 +11,8 @@ import (
 // Model and reasoning-effort commands of both chats (gap batch B, F-TRN-7,
 // F-TRN-8): v0.1.20's grammar and texts (model_profile_commands.go,
 // reasoning_effort_commands.go, model_settings_summary.go) for the Pi
-// models of the signed-in account. Third-party model profiles, providers,
-// catalogs, key intake and `model doctor` were removed by the owner.
-//
-// The chat's model and effort live on its thread row; a turn reads them
-// when it starts. Changes interrupt and continue helper-owned active work
-// (v0.1.20 captured them when a turn was queued).
+// models configured in Pi. The thread row supplies model and effort for
+// this chat's next request to Pi.
 
 // Selection sources stored on the thread (v0.1.20's values, which migrated
 // threads carry; "user" / "default" are the rebuilt core's earlier ones).
@@ -33,7 +29,7 @@ const (
 )
 
 // textModelRemoved answers the removed third-party model subcommands.
-const textModelRemoved = "Third-party model setup was removed from this helper; it uses the Pi models of the signed-in account."
+const textModelRemoved = "Third-party model setup was removed from this helper; it uses the models configured in Pi."
 
 // modelChat is what a model or effort command knows about its chat.
 type modelChat struct {
@@ -92,7 +88,7 @@ func (e *Engine) loadModelChat(ctx context.Context, cs *convState) (modelChat, s
 }
 
 // selector is a stored model name: "" (or v0.1.20's "default") is the
-// account default of Pi's model/list (TurnSettings).
+// default model configured in Pi.
 func selector(model string) string {
 	if strings.EqualFold(strings.TrimSpace(model), "default") {
 		return ""
@@ -102,7 +98,7 @@ func selector(model string) string {
 
 func (c modelChat) modelID() string { return selector(firstNonEmpty(c.th.PendingModel, c.th.Model)) }
 
-// resolve finds a selector's model: the account default for "".
+// resolve finds a selector's model: the Pi default for "".
 func resolveModel(models []Model, sel string) (Model, bool) {
 	if sel == "" {
 		return defaultModel(models)
@@ -113,8 +109,7 @@ func resolveModel(models []Model, sel string) (Model, bool) {
 func (c modelChat) model() (Model, bool) { return resolveModel(c.models, c.modelID()) }
 
 // TurnSettings is the model and effort a turn sends to Pi: the chat's
-// selector resolved as `model status` shows it ("" is the account default
-// of model/list), and its effort, else that model's default. v0.1.20 sent
+// selector resolved as `model status` shows it ("" is the Pi default), and its effort, else that model's default. v0.1.20 sent
 // both with every turn; a turn that left them out ran with whatever
 // Pi's own config or the thread chose, which the chat did not show.
 // A selector Pi does not list is sent as it is.
@@ -126,16 +121,14 @@ func TurnSettings(models []Model, sel, effort string) (string, string) {
 	return m.ID, firstNonEmpty(effort, m.Effort)
 }
 
-// officialLabel is v0.1.20's modelSnapshotExactLabel of a Pi model.
-func officialLabel(models []Model, sel string) string {
-	id := sel
+func modelLabel(models []Model, sel string) string {
 	if m, ok := resolveModel(models, sel); ok {
-		id = m.ID
+		return catalogText("modelcmds.official-label.codex-official", displayName(m), m.ID)
 	}
-	if id == "" {
+	if sel == "" {
 		return catalogText("modelcmds.official-label.codex-official-account-default-exact-slug")
 	}
-	return catalogText("modelcmds.official-label.codex-official", id)
+	return "`" + sel + "`"
 }
 
 // selectorLabel is v0.1.20's modelSnapshotSelectorLabel.
@@ -143,7 +136,7 @@ func selectorLabel(sel string) string {
 	if sel == "" {
 		return catalogText("modelcmds.selector-label.default-dynamic-codex-account-default")
 	}
-	return "official:" + sel
+	return sel
 }
 
 func modelSourceLabel(src string) string {
@@ -202,11 +195,11 @@ func (c modelChat) effort() (string, string) {
 // summary is v0.1.20's currentChatModelSummaryLines.
 func (c modelChat) summary() []string {
 	eff, src := c.effort()
-	defaultLabel := officialLabel(c.models, selector(c.defs.Model))
+	defaultLabel := modelLabel(c.models, selector(c.defs.Model))
 	return []string{
 		catalogText("modelcmds.summary.current-chat-model", c.kind),
 		catalogText("modelcmds.summary.session", c.label),
-		catalogText("modelcmds.summary.effective", officialLabel(c.models, c.modelID())),
+		catalogText("modelcmds.summary.effective", modelLabel(c.models, c.modelID())),
 		catalogText("modelcmds.summary.selector", selectorLabel(c.modelID())),
 		catalogText("modelcmds.summary.selection", modelSourceLabel(c.th.ModelSource)),
 		catalogText("modelcmds.summary.effective-effort", eff, effortSourceLabel(src)),
@@ -220,7 +213,7 @@ func (c modelChat) summary() []string {
 func (c modelChat) modelStatusText() string {
 	lines := []string{catalogText("modelcmds.model-status-text.chat", c.kind)}
 	lines = append(lines, c.summary()[1:]...)
-	lines = append(lines, catalogText("dashboard.session-details.model-profile", officialLabel(c.models, c.modelID())))
+	lines = append(lines, catalogText("dashboard.session-details.model-profile", modelLabel(c.models, c.modelID())))
 	if c.switching {
 		lines = append(lines, catalogText("modelcmds.model-status-text.switch-pending-the-saved-target-is"))
 	}
@@ -235,8 +228,7 @@ func (c modelChat) modelStatusText() string {
 	return strings.Join(lines, "\n")
 }
 
-// verifiedModels is v0.1.20's printTeamsVerifiedModels for the official
-// models.
+// verifiedModels lists the available models from the Pi registry.
 func verifiedModels(models []Model, defs globalDefaults) string {
 	lines := []string{"Verified models"}
 	def, ok := defaultModel(models)
@@ -246,16 +238,20 @@ func verifiedModels(models []Model, defs globalDefaults) string {
 	if g, ok := resolveModel(models, selector(defs.Model)); ok {
 		lines = append(lines, catalogText("modelcmds.verified-models.global-default", displayName(g), g.ID))
 	}
-	lines = append(lines, catalogText("modelcmds.verified-models.codex-account-default", displayName(def), def.ID), "", "Official Pi models")
+	lines = append(lines, catalogText("modelcmds.verified-models.codex-account-default", displayName(def), def.ID), "", catalogText("modelcmds.verified-models.official-codex-models"))
 	for _, m := range models {
 		suffix := ""
 		if m.ID == def.ID {
-			suffix = " [account default]"
+			suffix = catalogText("modelcmds.verified-models.account-default")
 		}
 		if m.Effort != "" {
 			suffix += catalogText("modelcmds.verified-models.effort", m.Effort)
 		}
-		lines = append(lines, fmt.Sprintf("  - %s (`%s`)%s", displayName(m), m.ID, suffix))
+		label := fmt.Sprintf("  - %s (`%s`)", displayName(m), m.ID)
+		if provider, _, ok := strings.Cut(m.ID, "/"); ok {
+			label += " (" + provider + ")"
+		}
+		lines = append(lines, label+suffix)
 	}
 	return strings.Join(lines, "\n")
 }
@@ -267,30 +263,11 @@ func (c modelChat) modelListText() string {
 }
 
 func modelWorkUsage() string {
-	return strings.Join([]string{
-		"Work chat model commands:",
-		"- `model status` - show this chat's pinned profile",
-		"- `model use <model> [effort]` - switch this chat and continue an active task",
-		"- `model switch <name>` - alias for `model use`",
-		"- `model reset` - switch this chat to the global default",
-		"- `model fork <name>` - create a new Work chat with another profile",
-		"- `model list` - show this chat's effective model first, then verified profiles",
-		"- `effort list|status|set|reset` - inspect or change this chat's effort",
-	}, "\n")
+	return catalogText("modelcmds.model-work-usage.work-chat-model-commands-model-status")
 }
 
 func modelControlUsage() string {
-	return strings.Join([]string{
-		"Model commands:",
-		"- `model list` - show this chat's effective model first, then verified models (global default is labeled separately)",
-		"- `model status` - show this Control chat's effective model, selection source, effort, and any active/queued model",
-		"- `model use <model> [effort]` - switch this Control chat and continue active work",
-		"- `model switch <model>` - alias for `model use`",
-		"- `model reset` - switch this Control chat to the global default",
-		"- `default model set <model>` - set the global default",
-		"- `new <directory> --model <model>` - create a chat pinned to a model",
-		"- `effort list|status|set|reset` - inspect or change Control chat effort",
-	}, "\n")
+	return catalogText("modelcmds.model-control-usage.model-commands-model-list-show-this")
 }
 
 // modelNaturalLanguageListRequest is v0.1.20's: a read-only question for
@@ -417,7 +394,7 @@ func parseModelFork(kind, ref string) (modelAction, string) {
 }
 
 // targetModel resolves `model switch|fork <ref>`: "default" is the
-// account default.
+// Pi default.
 func (c modelChat) targetModel(ref string) (string, Model, string) {
 	ref = strings.Trim(strings.TrimSpace(ref), "`")
 	if sel := selector(ref); sel == "" {
@@ -485,11 +462,11 @@ func (e *Engine) modelSwitch(ctx context.Context, j cmdJob, c modelChat, ref, so
 	if explicitEffort != "" {
 		eff, effSrc = explicitEffort, effortSrcExplicit
 	}
-	text := catalogText("modelcmds.model-switch.model-profile-switched-for-this-chat", c.kind, officialLabel(c.models, sel), eff, modelSourceLabel(source))
+	text := catalogText("modelcmds.model-switch.model-profile-switched-for-this-chat", c.kind, modelLabel(c.models, sel), eff, modelSourceLabel(source))
 	oldModel, oldEffort := TurnSettings(c.models, c.modelID(), c.th.Effort)
 	newModel, newEffort := TurnSettings(c.models, sel, eff)
 	if oldModel == newModel && oldEffort == newEffort && c.th.ModelSource == source {
-		text = catalogText("modelcmds.model-switch.model-profile-already-selected-for-this", c.kind, officialLabel(c.models, sel), modelSourceLabel(source))
+		text = catalogText("modelcmds.model-switch.model-profile-already-selected-for-this", c.kind, modelLabel(c.models, sel), modelSourceLabel(source))
 	}
 	if notice != "" && explicitEffort == "" {
 		text += "\n\n" + notice
@@ -587,13 +564,7 @@ func (e *Engine) effortCommand(ctx context.Context, j cmdJob, c modelChat, arg s
 }
 
 func reasoningEffortUsage() string {
-	return strings.Join([]string{
-		"Reasoning effort commands:",
-		"- `effort status` - show this chat's current effort",
-		"- `effort list` - list model-advertised choices",
-		"- `effort set <value>` - switch this chat and continue an active task",
-		"- `effort reset` - use the current model's advertised default",
-	}, "\n")
+	return catalogText("modelcmds.reasoning-effort-usage.reasoning-effort-commands-effort-status-show")
 }
 
 func effortNames(m Model) string {

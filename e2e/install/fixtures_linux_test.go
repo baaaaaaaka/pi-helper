@@ -72,6 +72,15 @@ func startFixtures(t *testing.T, dir string) fixtures {
 		case r.Host == "pi.dev" && r.URL.Path == "/api/latest-version":
 			c.record(r.URL.Path)
 			writeJSON(w, map[string]string{"version": "1.8.1"})
+		case r.Host == "graph.microsoft.com" && r.URL.Path == "/v1.0/me":
+			switch r.Header.Get("Authorization") {
+			case "Bearer teams-full":
+				writeJSON(w, map[string]string{"id": "fixture-id", "displayName": "Full Fixture"})
+			case "Bearer teams-read":
+				writeJSON(w, map[string]string{"id": "fixture-id", "displayName": "Read Fixture"})
+			default:
+				http.Error(w, "fixture token required", http.StatusUnauthorized)
+			}
 		default:
 			http.NotFound(w, r)
 		}

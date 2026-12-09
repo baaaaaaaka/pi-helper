@@ -123,7 +123,7 @@ func runDaemon(parent context.Context, cfg Config, network Network, self lease.I
 		if cfg.TeamsPathConfig != "" {
 			configDir = filepath.Dir(cfg.TeamsPathConfig)
 		}
-		teams := teamsRuntime{cfg: cfg.Teams, self: self, now: cfg.Now, http: network.HTTP, assets: network.Assets,
+		teams := teamsRuntime{cfg: cfg.Teams, self: self, now: cfg.Now, http: network.HTTP, assets: network.Assets, proxyEnv: network.Env,
 			log: log, seam: cfg.Seam, sessions: cfg.SessionsDir(), cache: cfg.CacheDir, version: cfg.Version,
 			configDir: configDir, home: cfg.Home, asrCommand: cfg.TeamsASRCommand, start: cfg.TeamsStart,
 			observe: local.observe, piUpgrader: cfg.PiUpgrader, agent: func(ctx context.Context) (engine.Agent, error) {

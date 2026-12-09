@@ -3,7 +3,7 @@
 package ssh
 
 import (
-	"errors"
+	"os"
 	"os/exec"
 	"syscall"
 	"time"
@@ -33,12 +33,14 @@ func terminateTunnelProcess(cmd *exec.Cmd, _ tunnelProcessHandle, done <-chan st
 	}
 	select {
 	case <-done:
-		return nil
+		return os.ErrProcessDone
 	default:
 	}
 	pid := cmd.Process.Pid
-	if err := syscall.Kill(-pid, syscall.SIGINT); err != nil && !errors.Is(err, syscall.ESRCH) {
-		_ = cmd.Process.Signal(syscall.SIGINT)
+	if err := syscall.Kill(-pid, syscall.SIGINT); err != nil {
+		if err := cmd.Process.Signal(syscall.SIGINT); err != nil {
+			return err
+		}
 	}
 	if grace > 0 {
 		timer := time.NewTimer(grace)

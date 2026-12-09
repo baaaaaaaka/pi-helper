@@ -130,6 +130,8 @@ func TestBusyModelSwitchAutomaticallyContinues(t *testing.T) {
 }
 func TestSwitchCoalescesAndUsesPendingInput(t *testing.T) {
 	gate := make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	defer release()
 	a := &switchTestAgent{fakeAgent: newAgent(), interruptGate: gate, interruptSeen: make(chan struct{})}
 	a.block["original task"] = make(chan struct{})
 	r := newRig(t, func(c *Config) {
@@ -153,8 +155,8 @@ func TestSwitchCoalescesAndUsesPendingInput(t *testing.T) {
 	r.ch.PostUser(work, first)
 	r.ch.PostUser(work, "model use model-c high")
 	r.ch.PostUser(work, "keep the original scope")
-	r.wait("latest setting committed", func() bool { return len(r.own(work, "Target model: Pi Official (`model-c`)")) > 0 })
-	close(gate)
+	r.wait("latest setting committed", func() bool { return len(r.own(work, "Target model: Model C (`model-c`)")) > 0 })
+	release()
 	r.wait("continuation with updates", func() bool { return len(a.runLog()) == 2 })
 	runs := a.runLog()
 	run := runs[1]
@@ -389,6 +391,8 @@ func TestSwitchCommandsCoalesceBeforeAdmission(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			gate := make(chan struct{})
+			release := sync.OnceFunc(func() { close(gate) })
+			defer release()
 			a := &switchTestAgent{fakeAgent: newAgent(), interruptGate: gate, interruptSeen: make(chan struct{})}
 			a.block["original task"] = make(chan struct{})
 			r := newRig(t, func(c *Config) { c.Agent = a })
@@ -410,8 +414,8 @@ func TestSwitchCommandsCoalesceBeforeAdmission(t *testing.T) {
 				r.ch.PostUser(work, cmd)
 			}
 			r.ch.PostUser(work, "model status")
-			r.wait("commands processed in order", func() bool { return len(r.own(work, "Model profile: Pi Official")) > 0 })
-			close(gate)
+			r.wait("commands processed in order", func() bool { return len(r.own(work, "Model profile: Model ")) > 0 })
+			release()
 			cs := r.e.findLabel("s001")
 			r.wait("old stopped", func() bool { r.e.mu.Lock(); defer r.e.mu.Unlock(); return cs.running == nil })
 			r.wait("one continuation", func() bool { return len(a.runLog()) == 2 })
@@ -922,7 +926,7 @@ func TestSwitchDuplicateTargetDoesNotBypassRetryBackoff(t *testing.T) {
 	r.e.mu.Unlock()
 	r.ch.PostUser(work, "model use model-b high")
 	r.ch.PostUser(work, "model status")
-	r.wait("duplicate processed", func() bool { return len(r.own(work, "Model profile:")) > 0 })
+	r.wait("duplicate processed", func() bool { return len(r.own(work, "Model profile: Model ")) > 0 })
 	r.e.mu.Lock()
 	after := cs.capWake
 	r.e.mu.Unlock()

@@ -17,7 +17,7 @@
   `provider sync/status` 和 `secret get` 调用 M16。
 - `pih doctor` 和隐藏的 `selftest` 只读。外部进程失败时保留退出码。
 - `pih teams setup` 显示 cxp 的配置步骤，并在终端中执行 R6 的默认模型选择。
-  Teams 登录、诊断、资源读取和服务状态调用已合入的模块接口。
+  写入权限登录使用 `pih teams auth`。读写客户端不同时另外运行 `pih teams auth read`。
 - `pih upgrade` 通过 M18 校验并发布手动更新。稳定入口转发至有效版本。
   `--upgrade-pi [version]` 使用 M13。显式外部路径当前支持 Unix npm 全局安装。
 

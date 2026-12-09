@@ -64,7 +64,7 @@ func proxyCertificate(t *testing.T) (tls.Certificate, string) {
 	pub, key, err := ed25519.GenerateKey(rand.Reader)
 	must(t, err)
 	cert := &x509.Certificate{
-		SerialNumber: big.NewInt(1), DNSNames: []string{"nodejs.org", "pi.dev"},
+		SerialNumber: big.NewInt(1), DNSNames: []string{"nodejs.org", "pi.dev", "graph.microsoft.com"},
 		NotBefore: time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC),
 		NotAfter:  time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC),
 		IsCA:      true, BasicConstraintsValid: true,
@@ -104,7 +104,7 @@ func (p *pipeListener) Accept() (net.Conn, error) {
 }
 
 func (p *pipeListener) Dial(_ string, address string) (net.Conn, error) {
-	if address != "nodejs.org:443" && address != "pi.dev:443" {
+	if address != "nodejs.org:443" && address != "pi.dev:443" && address != "graph.microsoft.com:443" {
 		return nil, fmt.Errorf("unexpected CONNECT target %s", address)
 	}
 	client, server := net.Pipe()
@@ -121,6 +121,9 @@ func TestMain(m *testing.M) {
 		if err := runSSH(os.Args[1:], os.Getenv("INSTALL_TEST_CONNECT")); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
+		}
+		if os.Getenv("INSTALL_TEST_SSH_EXIT_255") == "1" && !slices.Contains(os.Args, "-G") {
+			os.Exit(255)
 		}
 		os.Exit(0)
 	}

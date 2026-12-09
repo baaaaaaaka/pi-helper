@@ -88,6 +88,7 @@ type teamsRuntime struct {
 	start                    TeamsStartMode
 	now                      func() time.Time
 	http                     *http.Client
+	proxyEnv                 []string
 	assets                   *assets.Manager
 	log                      *diagnostics
 	seam                     *testseam.Seam
@@ -178,19 +179,19 @@ func (r teamsRuntime) owned(ctx context.Context, holder *lease.Holder, st *store
 	fenced := teamsFencedHTTPClient(client, st.Fence)
 	progress := &channelProgress{base: fenced.Transport, now: r.now}
 	fenced.Transport = progress
-	renderer, err := pihmath.New(pihmath.Config{Assets: r.assets, Dir: filepath.Join(r.cache, "math"), Now: r.now})
+	renderer, err := pihmath.New(pihmath.Config{
+		Assets: r.assets, Dir: filepath.Join(r.cache, "math"), Now: r.now, Env: r.proxyEnv, LogFailure: r.log.failure,
+	})
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, renderer.Close()) }()
-	ch, err := newTeamsChannel(fenced, r.cfg, renderer, r.now)
+	ch, err := r.openTeamsChannel(ctx, fenced, renderer, st)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, ch.Close()) }()
-	if err := bindAccount(ctx, st, ch); err != nil {
-		return err
-	}
+	renderer.Warm()
 	mail, err := exchange.Open(r.cfg.Anchor)
 	if err != nil {
 		return err
@@ -257,15 +258,23 @@ func (r teamsRuntime) relocateTeamSources(st *store.Store) error {
 	return nil
 }
 
-func newTeamsChannel(client *http.Client, cfg *TeamsConfig, renderer chteams.MathRenderer, now func() time.Time) (*chteams.Adapter, error) {
+func (r teamsRuntime) openTeamsChannel(ctx context.Context, client *http.Client, renderer chteams.MathRenderer, st *store.Store) (*chteams.Adapter, error) {
+	cfg := r.cfg
 	c := chteams.Config{HTTP: client, Tokens: chteams.NewDelegatedAuth(cfg.Full, client), TenantID: cfg.Full.TenantID,
 		SharePointHosts: chteams.SharePointHostsFromEnv(os.Getenv("PIH_TEAMS_ALLOWED_SHAREPOINT_HOSTS")),
-		Math:            renderer, Now: now}
+		Math:            renderer, Now: r.now}
 	if cfg.Read.ClientID != cfg.Full.ClientID {
 		c.ReadTokens = chteams.NewDelegatedAuth(cfg.Read, client)
 		c.ReadFallback = true
 	}
-	return chteams.New(c)
+	ch, err := chteams.New(c)
+	if err != nil {
+		return nil, err
+	}
+	if err := bindAccount(ctx, st, ch); err != nil {
+		return nil, errors.Join(err, ch.Close())
+	}
+	return ch, nil
 }
 
 func bindAccount(ctx context.Context, st *store.Store, ch *chteams.Adapter) error {

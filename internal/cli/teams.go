@@ -45,7 +45,7 @@ func (o *rootOptions) teamsSetup(cmd *cobra.Command, _ []string) error {
 	for _, line := range []string{
 		"Teams setup checklist",
 		"1. Configure your tenant and Teams Graph client IDs with `pih teams auth config --tenant-id <tenant-id> --read-client-id <read-client-id> --client-id <write-client-id>`.",
-		"2. Run `pih teams auth read` and `pih teams auth full` in a foreground terminal when the read and write client IDs differ. If they match, run `pih teams auth full` once.",
+		"2. Run `pih teams auth read` and `pih teams auth` in a foreground terminal when the read and write client IDs differ. If they match, run `pih teams auth` once.",
 		"3. Run `pih teams doctor --live` to verify Graph access for your account.",
 		"4. Run `pih teams service doctor` to check the background service backend for this platform.",
 		"5. Start the helper with `pih teams run`; where supported it installs and starts the background service, which keeps the helper running after the terminal closes. The helper creates this machine's control chat when it first starts.",

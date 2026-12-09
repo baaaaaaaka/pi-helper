@@ -82,10 +82,14 @@ func installFormulaStandIns(s *scenario) (string, string) {
 	testOK(t, err)
 	fifo, started := filepath.Join(bin, "release"), filepath.Join(bin, "npm-started")
 	testOK(t, syscall.Mkfifo(fifo, 0o600))
-	npm := fmt.Sprintf("#!/bin/sh\nset -eu\n: > %s\nread -r release < %s\n"+
-		"mkdir -p node_modules/mathjax node_modules/@resvg/resvg-js\n"+
-		"printf '{}' > node_modules/mathjax/package.json\nprintf '{}' > node_modules/@resvg/resvg-js/package.json\n",
-		strconv.Quote(started), strconv.Quote(fifo))
+	npm := fmt.Sprintf(`const fs = require("node:fs");
+fs.writeFileSync(%q, "");
+fs.readFileSync(%q);
+for (const dir of ["node_modules/mathjax", "node_modules/@resvg/resvg-js"]) {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(dir + "/package.json", "{}");
+}
+`, started, fifo)
 	testOK(t, os.WriteFile(filepath.Join(bin, "npm"), []byte(npm), 0o700))
 	var img bytes.Buffer
 	testOK(t, png.Encode(&img, image.NewGray(image.Rect(0, 0, 40, 20))))

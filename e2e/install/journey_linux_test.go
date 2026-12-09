@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/baaaaaaaka/pi-helper/internal/channel/teams"
 	"github.com/baaaaaaaka/pi-helper/internal/provider"
 )
 
@@ -36,6 +37,7 @@ func TestCleanInstall(t *testing.T) {
 	services := startFixtures(t, assets)
 	j := newJourney(t, assets, services)
 	j.install(t, services)
+	j.checkTeamsAuth(t)
 	t.Log("Verified private Node, managed Pi, proxy selection, provider key and defaults")
 	j.checkConversation(t, services)
 	t.Log("Verified the managed Node, M10 launcher and conversation discovery by pih history list")
@@ -108,6 +110,23 @@ func (j journey) install(t *testing.T, s fixtures) {
 	excludes(t, read(t, j.agent("models.json")), testKey)
 	j.assertCurrent(t, "1.8.0")
 	s.requests.check(t, map[string]int{"/node.tar.xz": 1, "/pi-1.8.0.tgz": 1, "/v1/models": 1, "/v1/chat/completions": 1})
+}
+
+func (j journey) checkTeamsAuth(t *testing.T) {
+	t.Helper()
+	const expiresIn2100 = 4102444800
+	db := filepath.Join(j.home, "test-teams-tokens.sqlite")
+	for _, slot := range []string{"read", "full"} {
+		must(t, teams.WriteTokenCache(teams.TokenLocation{Database: db, Slot: slot}, teams.TokenCache{
+			AccessToken: "teams-" + slot, RefreshToken: "unused", ExpiresAt: expiresIn2100,
+		}))
+	}
+	j.env = append(slices.Clone(j.env),
+		"PIH_TEAMS_TENANT_ID=fixture-tenant", "PIH_TEAMS_CLIENT_ID=fixture-full", "PIH_TEAMS_READ_CLIENT_ID=fixture-read",
+		"PIH_TEAMS_FULL_TOKEN_CACHE="+db, "PIH_TEAMS_READ_TOKEN_CACHE="+db, "INSTALL_TEST_SSH_EXIT_255=1")
+	contains(t, j.activated(t, "pih", "teams", "auth"), "Authenticated as Full Fixture")
+	contains(t, j.activated(t, "pih", "teams", "auth", "read"), "Authenticated read access as Read Fixture")
+	contains(t, j.activated(t, "pih", "teams", "doctor", "--live"), "Graph auth: ok as Read Fixture")
 }
 
 func (j journey) agent(name string) string {
