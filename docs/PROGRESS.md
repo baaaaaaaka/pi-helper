@@ -142,3 +142,4 @@
 - 15:28 用户：继续，并再做两轮 bug 扫描。派发 R6（ASR 首次准备说明）；准备第一轮 bug 扫描（只读评审，分区并行）
 - 15:29 bug 扫描第 1 轮已启动：4 个只读 astra 评审分区并行（A 引擎/存储/宿主组装，B Node 宿主与启动器，C CLI/安装/升级/服务，D 代理/资产/ASR/公式/provider/历史 TUI），结果在 /tmp/pih-research/sweep1/out-*.md
 - 15:39 bug 扫描第 1 轮结果：A high 8/medium 11/low 1；B high 13/medium 6/low 2；C high 11/medium 12/low 2；D high 8/medium 16；无 critical。派发 S1A–S1D：逐条先写复现测试核实，真实的修复，误报给证据
+- 15:49 R6 合并（首次准备 ASR 的一次性说明）
