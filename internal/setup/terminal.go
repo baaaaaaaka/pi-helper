@@ -19,6 +19,14 @@ type Terminal struct {
 	Out io.Writer
 }
 
+type terminalReadError struct {
+	label string
+	err   error
+}
+
+func (e terminalReadError) Error() string { return fmt.Sprintf("read %s: %v", e.label, e.err) }
+func (e terminalReadError) Unwrap() error { return e.err }
+
 func (t Terminal) Print(format string, args ...any) error {
 	_, err := fmt.Fprintf(t.Out, format, args...)
 	return err
@@ -38,7 +46,7 @@ func (t Terminal) Ask(label, def string) (string, error) {
 		answer = def
 	}
 	if err != nil {
-		return "", fmt.Errorf("read %s: %w", label, err)
+		return "", terminalReadError{label, err}
 	}
 	return answer, nil
 }
@@ -94,6 +102,9 @@ func (t Terminal) YesNo(label, def string) (bool, error) {
 			return true, nil
 		case "n", "no":
 			return false, nil
+		}
+		if err := t.Print("Enter y or n.\n"); err != nil {
+			return false, err
 		}
 	}
 	return false, fmt.Errorf("too many invalid answers for %s", label)

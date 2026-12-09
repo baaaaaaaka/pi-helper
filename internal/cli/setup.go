@@ -25,10 +25,7 @@ func (o *rootOptions) firstRun(cmd *cobra.Command, profile string) (err error) {
 	if err != nil {
 		return err
 	}
-	cfg, err := o.readConfig()
-	if err != nil {
-		return err
-	}
+	r.progress = cmd.ErrOrStderr()
 	var closeRoute, closePi func() error
 	defer func() {
 		if closePi != nil {
@@ -40,12 +37,20 @@ func (o *rootOptions) firstRun(cmd *cobra.Command, profile string) (err error) {
 		r.transport.CloseIdleConnections()
 	}()
 	flow := r.setupFlow(cmd)
-	flow.SelectProxy = func(ctx context.Context) error {
-		var err error
-		closeRoute, err = r.chooseSetupProxy(cmd, cfg, profile)
+	flow.SelectProxy = func(context.Context) error {
+		cfg, err := o.readConfig()
 		if err != nil {
 			return err
 		}
+		oldProxy, oldTransport := r.proxyURL, r.transport.Proxy
+		closeRoute, err = r.chooseSetupProxy(cmd, cfg, profile)
+		if err != nil {
+			r.proxyURL, r.transport.Proxy = oldProxy, oldTransport
+		}
+		return err
+	}
+	flow.PreparePi = func(ctx context.Context) error {
+		var err error
 		closePi, err = r.openPi(ctx)
 		return err
 	}
@@ -83,7 +88,6 @@ func (r *cliRuntime) chooseSetupProxy(cmd *cobra.Command, cfg config.Config, ref
 
 func (r *cliRuntime) setupFlow(cmd *cobra.Command) setup.Flow {
 	return setup.Flow{
-		SelectProxy: func(context.Context) error { return nil },
 		Inspect:     func(ctx context.Context) (setup.Inventory, error) { return r.inventory(ctx, "inspect") },
 		Login:       func(_ context.Context, p setup.LoginProvider) error { return r.login(cmd, p) },
 		AddProvider: func(ctx context.Context, source string) error { return r.addProvider(ctx, terminal(cmd), source) },
@@ -128,6 +132,7 @@ func (o *rootOptions) runLike(cmd *cobra.Command, args []string) (err error) {
 	if err != nil {
 		return err
 	}
+	r.progress = cmd.ErrOrStderr()
 	stop, err := r.chooseProxy(cmd, cfg, ref)
 	if err != nil {
 		return err
@@ -136,15 +141,24 @@ func (o *rootOptions) runLike(cmd *cobra.Command, args []string) (err error) {
 	if len(argv) > 0 && argv[0] != "pi" {
 		return r.run(cmd, argv)
 	}
-	closePi, err := r.openPi(cmd.Context())
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, closePi()) }()
+	var closePi func() error
+	defer func() {
+		if closePi != nil {
+			err = errors.Join(err, closePi())
+		}
+	}()
 	if len(argv) == 1 && interactive(cmd) {
-		if err := r.setupFlow(cmd).Run(cmd.Context(), terminal(cmd)); err != nil {
+		flow := r.setupFlow(cmd)
+		flow.PreparePi = func(ctx context.Context) error {
+			var err error
+			closePi, err = r.openPi(ctx)
 			return err
 		}
+		if err := flow.Run(cmd.Context(), terminal(cmd)); err != nil {
+			return err
+		}
+	} else if closePi, err = r.openPi(cmd.Context()); err != nil {
+		return err
 	}
 	return r.runPi(cmd, argv[1:])
 }

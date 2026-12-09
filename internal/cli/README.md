@@ -4,14 +4,14 @@
 `Execute` 接受 context、参数和终端流，返回 Cobra 或子进程的退出码。
 命令名、帮助和 Teams 检查清单取自 cxp 91d1f011，按 UX-DIFF 更新。
 
-- `pih setup` 先选代理，再准备托管 Pi，随后借助 Pi SDK 配置凭据和默认模型。
-  首次配置时可显式沿用现有 cxp SSH profile。配置源只读。
+- `pih setup` 先选代理，再逐行报告托管 Pi 安装进度，随后配置凭据和默认模型。
+  失败的步骤可重试。首次配置时可从只读配置源沿用现有 cxp SSH profile。
 - `pih`、`pih tui`、`pih history tui` 共用历史 TUI；`history list` 输出同源 JSON。
   根命令先做首次配置。已有代理选择和 Pi 默认模型时从缓存画首帧。
   按完整身份接入 pihd。Ctrl+Alt+Q 返回列表。pihd 未运行时提示 `pih daemon run`。
 - `pih run --` 默认启动 Pi。代理配置保存在 config.sqlite。显式命令继承代理环境。
 - 安装后的 `pi` 通过内部命令 `pih pi-launch` 保留版本引用和代理，交由 M10 处理会话和原生子命令。
-- `pih provider add <source>` 接受 HTTP(S) 清单或 HTTPS Git 仓库的
+- `pih provider add <source>` 接受本地路径、file: URL、HTTP(S) 清单或 HTTPS Git 仓库的
   `manifest.json`。Git 地址用 `git+https://` 或 `.git` 后缀。
   用户批准 origin 后才导入或读取密钥。探针通过 stdin 接收密钥。
   `provider sync/status` 和 `secret get` 调用 M16。

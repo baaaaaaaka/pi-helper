@@ -66,6 +66,9 @@ func (m *Manager) downloadAttempt(ctx context.Context, a Asset, source, part str
 	if offset > 0 {
 		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", offset))
 	}
+	if err := m.report("Downloading %s from %s...", req.URL.Hostname()); err != nil {
+		return err
+	}
 	resp, err := m.client.Do(req)
 	if err != nil {
 		return &Error{Network, "request asset", err}
@@ -75,7 +78,8 @@ func (m *Manager) downloadAttempt(ctx context.Context, a Asset, source, part str
 		failure.Err = errors.Join(failure.Err, resp.Body.Close())
 		return failure
 	}
-	failure = saveResponse(resp.Body, part, offset, a.Size)
+	body := m.progressReader(resp.Body, offset, a.Size)
+	failure = saveResponse(body, part, offset, a.Size)
 	closeErr := resp.Body.Close()
 	if failure != nil {
 		failure.Err = errors.Join(failure.Err, closeErr)

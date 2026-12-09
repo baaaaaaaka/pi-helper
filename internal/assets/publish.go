@@ -43,8 +43,17 @@ func (m *Manager) ensure(ctx context.Context, a Asset, sources []string, dir str
 		}
 		return err
 	}
+	return m.publishVerified(ctx, a, part, stage, dir)
+}
+
+func (m *Manager) publishVerified(ctx context.Context, a Asset, part, stage, dir string) error {
 	if err := syncFile(part); err != nil {
 		return &Error{Disk, "sync verified payload", err}
+	}
+	if a.Format != FormatFile {
+		if err := m.report("Extracting %s..."); err != nil {
+			return err
+		}
 	}
 	if err := unpack(ctx, a.Format, part, filepath.Join(stage, "files")); err != nil {
 		return err
@@ -52,7 +61,13 @@ func (m *Manager) ensure(ctx context.Context, a Asset, sources []string, dir str
 	if err := ctx.Err(); err != nil {
 		return &Error{Network, "publish asset", err}
 	}
-	return publish(stage, dir, a)
+	if err := publish(stage, dir, a); err != nil {
+		return err
+	}
+	if err := m.report("Installed %s."); err != nil {
+		return err
+	}
+	return nil
 }
 
 func inspect(dir string, a Asset) error {

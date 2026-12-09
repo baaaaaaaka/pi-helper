@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -100,6 +101,8 @@ type HTTPClient interface {
 type Manager struct {
 	root   string
 	client HTTPClient
+	output io.Writer
+	name   string
 }
 
 func New(root string, client HTTPClient) *Manager {

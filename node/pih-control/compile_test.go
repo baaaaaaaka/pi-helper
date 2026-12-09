@@ -19,6 +19,18 @@ await import(pathToFileURL(process.argv[1]));
 console.log(getCompileCacheDir() ?? "disabled");
 console.log(process.env.NODE_OPTIONS ?? "");`
 
+func TestOnlyProxyAgentWarningIsSuppressed(t *testing.T) {
+	node, entry := fixture(t)
+	const script = `process.emitWarning("EnvHttpProxyAgent is experimental", { code: "UNDICI-EHPA" });
+process.emitWarning("keep this warning", { code: "PIH_TEST_WARNING" });`
+	cmd := exec.CommandContext(t.Context(), node, "--eval", script)
+	Set(cmd, t.TempDir(), entry)
+	got, err := cmd.CombinedOutput()
+	if err != nil || strings.Contains(string(got), "UNDICI-EHPA") || !strings.Contains(string(got), "[PIH_TEST_WARNING]") {
+		t.Fatalf("node: %v\n%s", err, got)
+	}
+}
+
 func TestCompileCacheSharesOnlyTheSameVersion(t *testing.T) {
 	node, entry := fixture(t)
 	root := t.TempDir()
