@@ -137,3 +137,4 @@
 - 15:10 用 release 的 install.sh 装好 v0.0.1-rc.3，实测 daemon 重启（日志 /tmp/pih-research/live-daemon3.log），work chat s001 回答 rc3-ok。等待用户在 s001 发真实 Teams 语音验证 ASR
 - 15:21 用户选择 MIT 许可证：新增 LICENSE（Copyright (c) 2026 baaaaaaaka），README 中英文的许可证一节已更新
 - 15:26 用户发了真实 Teams 语音（attachments: application/vnd.microsoft.card.audio）：原消息已追加 ACK「⏳ Pi is working. Request accepted.」，80 s 后仍无转写和回答；daemon 日志无 asr 记录。排查中
+- 15:27 **真实 Teams 语音实测通过**：首次使用自动下载 ASR 资产（约 1 GB，耗时约 2 分钟），转写「语音测试。」追加到原语音消息下（cxp 原文格式），Pi 收到转写文本并回答。待核对：首次准备期间是否发出了 cxp 的一次性「正在准备语音识别」提示（本次在 Teams 中没看到单独的提示消息）

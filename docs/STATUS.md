@@ -1,5 +1,9 @@
 # pih 状态（每小时更新，最新在上）
 
+## 2026-12-09 15:27
+- 真实 Teams 语音实测通过：首次自动准备 ASR（约 2 分钟），转写追加到原语音消息下，Pi 收到转写文本并回答。
+- 新增 MIT 许可证。
+
 ## 2026-12-09 15:10
 - **v0.0.1-rc.3 已发布**（rc.2 的 release 因 CI 失败没有发布，未移动已推送的 tag）。本机已用 release 的 install.sh 安装 rc.3 并重启 Teams 实测，工作正常。
 - 实测发现的 9 个问题已全部修复：setup 读取 cxp 代理配置、无进度输出、provider 本地路径与重试、成功后 exit 255、undici 警告、公式渲染、teams setup 清单、模型文案、fork 后 work chat 漏读。
