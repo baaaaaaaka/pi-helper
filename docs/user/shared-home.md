@@ -6,6 +6,6 @@ Linux 和 WSL 的 pih 状态默认位于 `~/.local/state/pih`，设置 `XDG_STAT
 
 同一份 Teams 状态同一时刻由一台主机处理。运行 `pih teams status` 查看当前持有者和本机状态。当前主机释放所有权后，待命的后台服务可接管。运行 `pih teams service stop` 只停止本机服务，其他待命主机仍可接管。
 
-若需暂停共享状态上的所有桥接，运行 `pih teams stop`，或在控制聊天发送 `shutdown`。运行 `pih teams start` 清除全局停用状态。因全局停用而等待的服务可恢复读取。
+若需暂停共享状态上的所有桥接，运行 `pih teams stop`，或在控制聊天发送 `shutdown`，它会在共享 Teams 状态域中创建 `DISABLED` 文件。运行 `pih teams start` 清除停用状态。因全局停用而等待的服务可恢复读取。
 
 Pi 会话另有独立的写锁。另一台主机正在写入时，在本机可浏览已经保存的历史。要给该会话输入内容，按提示通过 SSH 登录持有写锁的主机再接入。遇到仍占用的跨主机会话，先在持有主机结束使用，再重新打开。

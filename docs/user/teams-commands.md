@@ -14,8 +14,12 @@
 | `park <session>`、`resume <session>` | 暂停或恢复读取指定工作聊天 |
 | `fork <session>` | 从指定会话派生一个新的工作聊天 |
 | `ask <question>` | 在控制聊天提问 |
-| `model list`、`model use <model>` | 列出可用模型，或切换控制聊天的模型 |
+| `model list`、`model switch <model>` | 列出可用模型，或切换控制聊天的模型 |
 | `default model set <model>`、`default effort set <level>` | 设置后续新聊天的默认模型和思考级别 |
+| `helper update now`、`helper update prerelease` | 更新 pih 到稳定版或允许预发行版 |
+| `pi update now` | 等待当前任务结束后更新托管 Pi |
+| `helper restart now` | 等待当前任务结束后重启 Teams 桥接 |
+| `shutdown` | 停用同一状态域上的桥接，直到运行 `pih teams start` |
 
 `<directory>` 用实际目录替换。`<number>` 是列表中的序号，`<session>` 可用工作聊天状态上显示的会话标识。`<model>` 使用 `model list` 中的 `provider/id`，思考级别以 `default effort list` 或聊天的 `effort list` 为准。
 
@@ -28,12 +32,12 @@
 | `helper status`、`helper stats` | 查看任务状态或按模型统计的用量 |
 | `helper cancel running`、`helper cancel queued`、`helper cancel all` | 取消运行中、排队中或全部任务 |
 | `helper retry last` | 重试最近可重试的任务 |
-| `helper model list`、`helper model use <model>` | 查看可用模型，或用新模型继续该聊天 |
-| `helper effort list`、`helper effort set <level>` | 查看或设置当前模型的思考级别 |
+| `model list`、`model use <model> [effort]` | 查看可用模型，或用新模型继续该聊天 |
+| `effort list`、`effort set <value>` | 查看或设置当前模型的思考级别 |
 | `helper file <relative-path>` | 从 Teams 上传目录发送指定文件 |
 | `helper close` | 关闭该会话的 Teams 工作聊天入口 |
 
-关联工作聊天有其他成员时，用 `@pi <prompt>` 发起任务。工作聊天中只显示引用原消息的回执和最终答案。
+在群组工作聊天中，其他成员可以用 `@pi <prompt>` 发起任务。群组中的请求回执和最终答案引用原消息。Helper 命令只接受 owner 发出的消息。
 
 ## 在终端读取消息或发送文件
 

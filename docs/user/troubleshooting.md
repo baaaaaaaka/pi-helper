@@ -21,3 +21,10 @@ Teams is not configured.
 `pih teams doctor`、`pih teams status` 和普通 `pih teams control` 可用于本地检查。需检查远端权限时使用 `pih teams doctor --live`，它会访问 Microsoft Graph。
 
 如果帮助中列出的命令返回 `unavailable in this build`，请使用当前可用的入口。例如，使用 `pih run` 为命令建立代理，使用 `pih` 预览会话历史。
+
+## 日志
+
+- 前台运行时，pih 将诊断输出到终端的标准错误。
+- systemd 用户服务可用 `journalctl --user -u pih-teams.service` 查看。
+- Linux 本地 supervisor 将日志写入系统用户缓存目录下的 `pih/service/local-supervisor.log`。Linux 默认路径是 `~/.cache/pih/service/local-supervisor.log`。
+- macOS 用 `pih teams service status` 检查 LaunchAgent `com.pih.teams`。Windows 和使用计划任务的 WSL 配置可在任务计划程序中查看名称以 `Pi Helper Teams Bridge` 开头的任务。
