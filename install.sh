@@ -131,15 +131,21 @@ write_posix_path_snippet() {
   {
     printf '_pih_bin="%s"\n' "$path_escaped"
     cat <<'PATH_SNIPPET'
-case ":${PATH-}:" in
-  *":$_pih_bin:"*) ;;
-  *) export PATH="$_pih_bin${PATH:+:$PATH}" ;;
-esac
+_pih_path=$_pih_bin
+_pih_remaining=${PATH:+$PATH:}
+while [ -n "$_pih_remaining" ]; do
+  _pih_entry=${_pih_remaining%%:*}
+  _pih_remaining=${_pih_remaining#*:}
+  if [ "$_pih_entry" != "$_pih_bin" ]; then
+    _pih_path="$_pih_path:$_pih_entry"
+  fi
+done
+export PATH=$_pih_path
 if IFS= read -r _pih_release < "$_pih_bin/.pih-runtime/current"; then
   export PIH_EGRESS_DIR="$_pih_bin/.pih-runtime/$_pih_release/node/pih-control/src"
 fi
 hash -r 2>/dev/null || true
-unset _pih_bin _pih_release
+unset _pih_bin _pih_release _pih_path _pih_remaining _pih_entry
 PATH_SNIPPET
   } > "$tmpdir/path.sh"
   publish_file "$tmpdir/path.sh" "$snippet"
@@ -227,19 +233,42 @@ publish_bridge() {
   done
 }
 
+runtime_entries='node/pi-launcher/src/main.ts node/pih-control/src/egress-preload.ts node/pih-host/src/main.ts
+node/pih-bridge/package.json node/pih-bridge/src/identity.ts node/pih-bridge/src/index.ts'
+
+runtime_complete() {
+  for _pih_missing_entry in $runtime_entries; do
+    [ -f "$1/$_pih_missing_entry" ] || return 1
+  done
+}
+
+repair_runtime() (
+  for entry in $runtime_entries; do
+    dest="$2/$entry"
+    parent=$(dirname "$dest")
+    mkdir -p "$parent"
+    real_parent=$(CDPATH= cd -- "$parent" && pwd -P)
+    [ "$real_parent" = "$parent" ] || fail "Cannot replace $dest"
+    publish_file "$1/$entry" "$dest"
+  done
+)
+
 publish_runtime() {
   runtime_dir="$install_dir/.pih-runtime"
   mkdir -p "$runtime_dir"
   runtime_hash=$(awk -v name="$runtime_asset" '$2 == name || $2 == "*" name {print $1}' "$tmpdir/checksums.txt")
-  if [ ! -d "$runtime_dir/$runtime_hash" ]; then
+  target_runtime="$runtime_dir/$runtime_hash"
+  if ! runtime_complete "$target_runtime"; then
     staged_runtime="$tmpdir/$runtime_hash"
     mkdir "$staged_runtime"
     tar -xzf "$tmpdir/$runtime_asset" -C "$staged_runtime"
-    for entry in pi-launcher/src/main.ts pih-control/src/egress-preload.ts pih-host/src/main.ts \
-      pih-bridge/package.json pih-bridge/src/identity.ts pih-bridge/src/index.ts; do
-      [ -f "$staged_runtime/node/$entry" ] || fail "The release runtime is missing node/$entry."
-    done
-    mv -n "$staged_runtime" "$runtime_dir/"
+    runtime_complete "$staged_runtime" || fail "The release runtime is missing $_pih_missing_entry."
+    if [ ! -d "$target_runtime" ]; then
+      mv -n "$staged_runtime" "$runtime_dir/"
+    fi
+    if ! runtime_complete "$target_runtime"; then
+      repair_runtime "$staged_runtime" "$target_runtime"
+    fi
   fi
   publish_bridge
   printf '%s\n' "$runtime_hash" > "$tmpdir/current"

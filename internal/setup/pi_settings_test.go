@@ -33,3 +33,35 @@ func TestPiSettingsRetriesAfterAbandonedLock(t *testing.T) {
 		t.Fatalf("settings: %v, %v", settings, err)
 	}
 }
+
+func TestPiSettingsDoesNotReclaimLiveWriter(t *testing.T) {
+	dir := t.TempDir()
+	start := time.Unix(100, 0)
+	updateClock := func() time.Time { return start }
+	err := editPiSettings(dir, updateClock, func(settings map[string]json.RawMessage) {
+		lock := filepath.Join(dir, "settings.json.lock")
+		if err := os.Chtimes(lock, start, start); err != nil {
+			t.Fatal(err)
+		}
+		later := func() time.Time { return start.Add(piSettingsLockStale + time.Second) }
+		err := editPiSettings(dir, later, func(other map[string]json.RawMessage) {
+			setPiSetting(other, "second", "value")
+		})
+		if !errors.Is(err, os.ErrExist) {
+			t.Errorf("concurrent writer = %v, want busy", err)
+		}
+		setPiSetting(settings, "first", "value")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := editPiSettings(dir, updateClock, func(settings map[string]json.RawMessage) {
+		setPiSetting(settings, "second", "value")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := readPiSettings(filepath.Join(dir, "settings.json"))
+	if err != nil || len(settings) != 2 {
+		t.Fatalf("settings = %v, %v", settings, err)
+	}
+}

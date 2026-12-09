@@ -64,16 +64,29 @@ async function probeKey(authPath, provider) {
     const modelRuntime = await pi.ModelRuntime.create({
         authPath, modelsPath: join(agentDir, "models.json"), refreshOnCreate: false,
     });
-    const available = await modelRuntime.getAvailable();
-    const model = available.find(model => model.provider === provider && (model.kind ?? "chat") === "chat");
-    if (!model) throw new Error("Pi found no chat model for the selected provider");
-    try {
-        const result = await modelRuntime.completeSimple(model, {
-            messages: [{ role: "user", content: "Reply OK", timestamp: Date.now() }],
-        }, { maxTokens: 8, signal: AbortSignal.timeout(15_000) });
-        if (result.stopReason !== "error" && result.stopReason !== "aborted") return;
-    } catch {
-        // Provider error bodies can contain the key used for the probe.
+    const probeDeadline = AbortSignal.timeout(25_000);
+    const available = await modelRuntime.getAvailable(provider, { signal: probeDeadline });
+    const maxProbes = 16;
+    const maxModels = 20_000;
+    if (available.length > maxModels) throw new Error("Pi registry exceeded setup limit");
+    const models = available.filter(model => model.provider === provider && (model.kind ?? "chat") === "chat");
+    if (!models.length) throw new Error("Pi found no chat model for the selected provider");
+    for (const model of models.slice(0, maxProbes)) {
+        if (probeDeadline.aborted) break;
+        const signal = AbortSignal.any([probeDeadline, AbortSignal.timeout(15_000)]);
+        if (await probeModel(modelRuntime, model, signal)) return;
     }
     throw new Error("Pi could not complete a request with the supplied API key");
+}
+
+async function probeModel(runtime, model, signal) {
+    try {
+        const result = await runtime.completeSimple(model, {
+            messages: [{ role: "user", content: "Reply OK", timestamp: Date.now() }],
+        }, { maxTokens: 8, signal });
+        return result.stopReason !== "error" && result.stopReason !== "aborted";
+    } catch {
+        // Provider error bodies can contain the key used for the probe.
+        return false;
+    }
 }

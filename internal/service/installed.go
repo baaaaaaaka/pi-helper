@@ -13,12 +13,12 @@ func (m *Manager) Installation(ctx context.Context) (installed, running bool, er
 		if err != nil || !installed {
 			return installed, false, err
 		}
-		_, err = m.runLaunchctl(ctx, Status)
+		report, err := m.runLaunchctl(ctx, Status)
 		if launchAgentMissing(err) {
 			err = nil
 			return true, false, nil
 		}
-		return true, err == nil, err
+		return true, err == nil && launchAgentRunning(report), err
 	case "windows":
 		return m.taskInstallation(ctx)
 	}

@@ -33,7 +33,16 @@ func newTeamsCLIRequestID(now time.Time) string {
 	return fmt.Sprintf("%d-%s", now.UnixMilli(), strings.ToLower(rand.Text()))
 }
 
-func submitTeamsCLIRequest(cmd *cobra.Command, req engine.CLIRequest) (err error) {
+func submitTeamsCLIRequest(cmd *cobra.Command, req engine.CLIRequest) error {
+	return submitTeamsCLIRequestWithFile(cmd, req, nil)
+}
+
+func submitTeamsCLIRequestWithFile(cmd *cobra.Command, req engine.CLIRequest, in *os.File) (err error) {
+	defer func() {
+		if in != nil {
+			err = errors.Join(err, in.Close())
+		}
+	}()
 	cfg, err := configuredTeams()
 	if err != nil {
 		return err
@@ -52,7 +61,15 @@ func submitTeamsCLIRequest(cmd *cobra.Command, req engine.CLIRequest) (err error
 	defer func() { err = errors.Join(err, mail.Close()) }()
 	now := time.Now()
 	req.ID = newTeamsCLIRequestID(now)
-	if err := submitMailboxRequest(mail, cfg.Anchor, req); err != nil {
+	staged := ""
+	if in == nil {
+		err = mail.Submit(exchange.CLIRequest(req))
+	} else {
+		staged = teamsStageDir(cfg.Anchor, req.ID)
+		err = errors.Join(submitMailboxAttachment(mail, cfg.Anchor, req, in, now), in.Close())
+		in = nil
+	}
+	if err != nil {
 		return err
 	}
 	if !info.Live(now, lease.ProductionStale) || info.Disabled {
@@ -61,38 +78,11 @@ func submitTeamsCLIRequest(cmd *cobra.Command, req engine.CLIRequest) (err error
 	if err := writeLine(cmd, "Waiting for the running Teams helper..."); err != nil {
 		return err
 	}
-	staged := ""
-	if req.File != "" {
-		staged = teamsStageDir(cfg.Anchor, req.ID)
-	}
 	return waitTeamsCLIResult(cmd, mail, req.ID, staged)
 }
 
 func teamsStageDir(anchor, id string) string {
 	return filepath.Join(filepath.Dir(anchor), "cli-requests", id+".d")
-}
-
-func submitMailboxRequest(mail *exchange.Store, anchor string, req engine.CLIRequest) (err error) {
-	if req.File != "" {
-		stage := teamsStageDir(anchor, req.ID)
-		if err := os.MkdirAll(filepath.Dir(stage), 0700); err != nil {
-			return err
-		}
-		if err := os.Mkdir(stage, 0700); err != nil {
-			return err
-		}
-		defer func() {
-			if err != nil {
-				err = errors.Join(err, os.RemoveAll(stage))
-			}
-		}()
-		dst := filepath.Join(stage, filepath.Base(req.File))
-		if err := copyTeamsSendFile(req.File, dst); err != nil {
-			return err
-		}
-		req.File = dst
-	}
-	return mail.Submit(exchange.CLIRequest(req))
 }
 
 func waitTeamsCLIResult(cmd *cobra.Command, mail *exchange.Store, id, staged string) error {

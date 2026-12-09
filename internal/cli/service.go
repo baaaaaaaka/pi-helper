@@ -57,6 +57,9 @@ func (o *rootOptions) installServiceCmd(name, short string) *cobra.Command {
 }
 
 func (o *rootOptions) uninstallService(cmd *cobra.Command, _ []string) error {
+	if err := rejectTeamsChildManagement("uninstall the Teams service", "helper restart now"); err != nil {
+		return err
+	}
 	manager, err := o.serviceManager("")
 	if err != nil {
 		return err

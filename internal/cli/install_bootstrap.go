@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"github.com/baaaaaaaka/pi-helper/internal/update/self"
+
 	"github.com/spf13/cobra"
 )
 
@@ -27,8 +29,11 @@ func (o *rootOptions) installBootstrap(ctx context.Context, binary, version, arc
 	if err != nil {
 		return err
 	}
+	install := store.Install
 	if _, err := currentRuntime(ctx, store, runtime.GOARCH); errors.Is(err, os.ErrNotExist) {
 		return nil
+	} else if errors.Is(err, self.ErrCorruptBoot) {
+		install = store.RepairBoot
 	} else if err != nil {
 		return err
 	}
@@ -42,6 +47,6 @@ func (o *rootOptions) installBootstrap(ctx context.Context, binary, version, arc
 	if err != nil {
 		return err
 	}
-	_, err = store.Install(ctx, binary, version, verifyRuntimeConfig(config))
+	_, err = install(ctx, binary, version, verifyRuntimeConfig(config))
 	return err
 }

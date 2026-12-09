@@ -23,9 +23,13 @@ type daemonUpdater struct {
 
 func (o *rootOptions) daemonUpdater(r *cliRuntime, version string, now func() time.Time) daemonUpdater {
 	source := self.ReleaseSource{Client: &http.Client{Transport: r.transport}, Repo: defaultReleaseRepo}
+	return o.releaseUpdater(source, version, now)
+}
+
+func (o *rootOptions) releaseUpdater(source self.ReleaseSource, version string, now func() time.Time) daemonUpdater {
 	return daemonUpdater{source: source, installed: version, now: now,
 		install: func(ctx context.Context, candidate self.AutoUpdateCandidate) error {
-			_, err := o.prepareRelease(ctx, source, candidate)
+			_, err := o.prepareRelease(ctx, source, candidate, self.Store.InstallNewer)
 			return err
 		}}
 }

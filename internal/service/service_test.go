@@ -108,6 +108,7 @@ func TestLaunchAgentInstallAndControls(t *testing.T) {
 			if !loaded {
 				return []byte("Could not find service"), errors.New("exit 113")
 			}
+			return []byte("state = running\n"), nil
 		case "bootstrap":
 			loaded = true
 		case "bootout":
@@ -300,5 +301,43 @@ func requireFileContents(t *testing.T, path string, want ...string) {
 		if !strings.Contains(string(body), expected) {
 			t.Fatalf("%s lacks %q\n%s", path, expected, body)
 		}
+	}
+}
+
+func TestStartLoadedIdleLaunchAgent(t *testing.T) {
+	var calls []string
+	cfg := config(t, "darwin", runnerFunc(func(_ context.Context, tool string, args ...string) ([]byte, error) {
+		calls = append(calls, tool+" "+strings.Join(args, " "))
+		return []byte("gui/501/com.pih.teams = {\n\tstate = not running\n}\n"), nil
+	}))
+	m := manager(t, cfg)
+	if _, err := m.Install(t.Context(), spec(cfg), service.Prompt{}); err != nil {
+		t.Fatal(err)
+	}
+	if installed, running, err := m.Installation(t.Context()); !installed || running || err != nil {
+		t.Errorf("installation = %v, %v, %v", installed, running, err)
+	}
+	if _, err := m.Run(t.Context(), service.Start); err != nil {
+		t.Fatal(err)
+	}
+	want := "launchctl kickstart gui/501/com.pih.teams"
+	if calls[len(calls)-1] != want {
+		t.Fatalf("calls %q, want %q last", calls, want)
+	}
+}
+
+func TestStartEnablesDisabledScheduledTask(t *testing.T) {
+	enabled := false
+	cfg := config(t, "windows", runnerFunc(func(_ context.Context, tool string, args ...string) ([]byte, error) {
+		if args[0] == "/Change" && args[len(args)-1] == "/ENABLE" {
+			enabled = true
+		}
+		if args[0] == "/Run" && !enabled {
+			return nil, errors.New("task is disabled")
+		}
+		return nil, nil
+	}))
+	if _, err := manager(t, cfg).Run(t.Context(), service.Start); err != nil || !enabled {
+		t.Fatalf("start: enabled=%v, %v", enabled, err)
 	}
 }

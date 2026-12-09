@@ -16,10 +16,10 @@
   用户批准 origin 后才导入或读取密钥。探针通过 stdin 接收密钥。
   `provider sync/status` 和 `secret get` 调用 M16。daemon 每日检查已订阅的包。
 - `pih doctor` 和隐藏的 `selftest` 只读。外部进程失败时保留退出码。
-- `pih teams setup` 显示 cxp 的配置步骤，并在终端中执行 R6 的默认模型选择。
+- `pih teams setup` 显示配置步骤和后台服务的安装与启动命令，并在终端中执行 R6 的默认模型选择。
   写入权限登录使用 `pih teams auth`。读写客户端不同时另外运行 `pih teams auth read`。
 - `pih upgrade` 校验 pih 二进制和 Node 配套包。稳定入口按配置目录、系统和架构选择版本。
-  `--upgrade-pi [version]` 使用 M13。显式外部路径当前支持 Unix npm 全局安装。
+  `--upgrade-pi [version]` 使用 M13。显式外部路径支持 Unix 和 Windows npm 全局安装。
 
 托管 Pi 默认位于 config.sqlite 同目录的 `pi/`。已有 Pi SDK 可用
 `PIH_PI_ENTRY` 指定其 `dist/index.js`，并将对应 Node 加入 PATH。
@@ -30,7 +30,7 @@ SSH 模式和 provider 出站验证使用 `PIH_EGRESS_DIR` 中的 M16 脚本。
 ## Teams CLI
 
 - `teams control --recreate`、`teams chat` 和 `teams send-file` 经 SQLite
-  mailbox 提交。CLI 负责确认、选择器和附件输入，owner 执行 Teams 写入。
+  mailbox 提交。CLI 从已验证的文件句柄暂存附件，每个邮箱最多暂存 16 份，owner 执行 Teams 写入。
 - `teams doctor --live` 验证账户和本机可读的控制聊天。`teams status`
   读取 lease、运行版本和轮询快照。owner 停止后读取本机 SQLite 计数。
 - `teams service park <session> <on|off|status>` 通过 SQLite mailbox 交给
@@ -45,7 +45,7 @@ SSH 模式和 provider 出站验证使用 `PIH_EGRESS_DIR` 中的 M16 脚本。
   `PIH_TEST_ONLY_SEAM`。常规请求继续使用已配置的代理。
 
 ```sh
-go test -race -count=1 ./internal/cli/... ./internal/service/...
+go test -race -count=1 ./internal/cli/... ./internal/setup/... ./internal/service/... ./internal/update/... ./e2e/install/...
 ./scripts/check.sh
 ```
 

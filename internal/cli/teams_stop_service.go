@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/baaaaaaaka/pi-helper/internal/service"
@@ -23,7 +24,7 @@ func (o *rootOptions) teamsStartService(cmd *cobra.Command) (bool, error) {
 		return true, writeLine(cmd, "The Teams service on this machine is running; it resumes within a minute.")
 	}
 	if _, err := manager.Run(cmd.Context(), service.Start); err != nil {
-		return true, writeLine(cmd, "The Teams service on this machine is not running and could not be started (%v); start it with `pih teams service start`, or run `pih teams run`.", err)
+		return true, errors.Join(err, writeLine(cmd, "The Teams service on this machine is not running and could not be started (%v); start it with `pih teams service start`, or run `pih teams run`.", err))
 	}
 	return true, writeLine(cmd, "Started the Teams service on this machine.")
 }

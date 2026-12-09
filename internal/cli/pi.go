@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -176,7 +177,18 @@ func (r *cliRuntime) piEgress(ctx context.Context) ([]string, []string, func() e
 	}
 	env = append(env, proxyEnv(address)...)
 	env = append(env, "PIH_PI_ENTRY="+r.entry, "PIH_CONNECT_PROXY="+address, "PIH_PROVIDER_POLICIES="+string(data))
-	return append(flags, "--import", path), env, stop, nil
+	return append(flags, "--import", nodeFileURL(path)), env, stop, nil
+}
+
+func nodeFileURL(path string) string {
+	path = filepath.ToSlash(path)
+	u := url.URL{Scheme: "file", Path: path}
+	if server, rest, ok := strings.Cut(strings.TrimPrefix(path, "//"), "/"); strings.HasPrefix(path, "//") && ok && server != "" {
+		u.Host, u.Path = server, "/"+rest
+	} else if !strings.HasPrefix(path, "/") {
+		u.Path = "/" + path
+	}
+	return u.String()
 }
 
 func (r *cliRuntime) checkProxyRequirements(ctx context.Context, manager *provider.Manager, policies []provider.Policy) error {

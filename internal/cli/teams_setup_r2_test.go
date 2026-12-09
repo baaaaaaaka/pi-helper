@@ -27,7 +27,8 @@ func TestTeamsSetupPrintsSafeChecklistWithoutState(t *testing.T) {
 		"teams doctor --live",
 		"teams control",
 		"creates this machine's control chat when it first starts",
-		"teams run",
+		"teams service bootstrap",
+		"teams service start",
 		"teams service doctor",
 	} {
 		if !strings.Contains(out.String(), want) {

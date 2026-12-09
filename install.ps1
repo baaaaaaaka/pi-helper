@@ -51,19 +51,35 @@ function Publish-Runtime([string]$Archive) {
   $hash = (Get-FileHash -LiteralPath $Archive -Algorithm SHA256).Hash.ToLowerInvariant()
   $target = Join-Path $runtimeDir $hash
   $null = New-Item -ItemType Directory -Force -Path $runtimeDir
-  if (-not (Test-Path -LiteralPath $target -PathType Container)) {
+  $entries = @('node/pi-launcher/src/main.ts', 'node/pih-control/src/egress-preload.ts',
+               'node/pih-host/src/main.ts', 'node/pih-bridge/package.json',
+               'node/pih-bridge/src/identity.ts', 'node/pih-bridge/src/index.ts')
+  $missing = @($entries | Where-Object { -not (Test-Path -LiteralPath (Join-Path $target $_) -PathType Leaf) })
+  if ($missing.Count -gt 0) {
     $unpack = Join-Path $tmp 'runtime'
     $null = New-Item -ItemType Directory -Path $unpack
     & tar.exe -xzf $Archive -C $unpack
     if ($LASTEXITCODE -ne 0) { throw 'Could not extract the release runtime.' }
-    foreach ($entry in @('node/pi-launcher/src/main.ts', 'node/pih-control/src/egress-preload.ts',
-                         'node/pih-host/src/main.ts', 'node/pih-bridge/package.json',
-                         'node/pih-bridge/src/identity.ts', 'node/pih-bridge/src/index.ts')) {
+    foreach ($entry in $entries) {
       if (-not (Test-Path -LiteralPath (Join-Path $unpack $entry) -PathType Leaf)) {
         throw "The release runtime is missing $entry."
       }
     }
-    [IO.Directory]::Move($unpack, $target)
+    if (Test-Path -LiteralPath $target -PathType Container) {
+      foreach ($entry in $entries) {
+        $dest = Join-Path $target $entry
+        $parent = Split-Path -Parent $dest
+        $null = New-Item -ItemType Directory -Force -Path $parent
+        $dirEntry = Get-Item -LiteralPath $parent -Force
+        while ($dirEntry.FullName -ne $runtimeDir) {
+          if ($dirEntry.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Cannot replace $dest" }
+          $dirEntry = $dirEntry.Parent
+        }
+        Publish-File (Join-Path $unpack $entry) $dest
+      }
+    } else {
+      [IO.Directory]::Move($unpack, $target)
+    }
   }
   $bridge = Join-Path $runtimeDir 'pih-bridge'
   $null = New-Item -ItemType Directory -Force -Path (Join-Path $bridge 'src')

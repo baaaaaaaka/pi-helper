@@ -59,17 +59,18 @@ jobs:
         run: |
           release="$RUNNER_TEMP/release"
           (cd "$release" && sha256sum --check checksums.txt)
+          classification=()
+          if [[ "$GITHUB_REF_NAME" == *-rc.* ]]; then
+            classification+=(--prerelease --latest=false)
+          fi
           if draft=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft); then
             if [[ "$draft" == true ]]; then
               gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber "$release"/*
-              gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
+              gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false "${classification[@]}"
             fi
             exit 0
           fi
-          args=(--verify-tag --title "$GITHUB_REF_NAME")
-          if [[ "$GITHUB_REF_NAME" == *-rc.* ]]; then
-            args+=(--prerelease --latest=false)
-          fi
+          args=(--verify-tag --title "$GITHUB_REF_NAME" "${classification[@]}")
           notes="docs/releases/$GITHUB_REF_NAME.md"
           if [[ -f "$notes" ]]; then
             args+=(--notes-file "$notes")

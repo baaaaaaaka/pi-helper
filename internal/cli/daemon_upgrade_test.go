@@ -2,9 +2,13 @@ package cli
 
 import (
 	"context"
+	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -78,4 +82,69 @@ func updateTestRelease(version string, published time.Time, prerelease bool) str
 	}
 	return fmt.Sprintf(`{"tag_name":%q,"published_at":%q,"prerelease":%t,"assets":[{"name":%q}]}`,
 		"v"+version, published.Format(time.RFC3339), prerelease, asset)
+}
+
+func TestDaemonUpdateCannotReplaceNewerActivation(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("release fixture self-tests with a POSIX script")
+	}
+	dir := t.TempDir()
+	o := rootOptions{configPath: filepath.Join(dir, "config.sqlite")}
+	store, err := o.runtimeStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := filepath.Join(dir, "newer")
+	const payload = "#!/bin/sh\ntest \"$1\" = selftest\n"
+	writePiLaunchFixture(t, current, payload, 0o700)
+	archive := filepath.Join(dir, "bundle")
+	writeInstallerBundle(t, archive)
+	bundle, err := os.ReadFile(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	published := time.Unix(100, 0).UTC()
+	u := daemonFixtureUpdater(t, o, payload, bundle, published, func() {
+		if _, err := store.Install(t.Context(), current, "1.2.5", verifyRuntimeConfig(o.configPath)); err != nil {
+			t.Fatal(err)
+		}
+	})
+	offer, err := u.Check(t.Context(), false, true)
+	if err != nil || offer.Tag != "v1.2.4" {
+		t.Fatalf("update offer = %+v, %v", offer, err)
+	}
+	if err := u.Install(t.Context(), offer); !errors.Is(err, self.ErrStale) {
+		t.Fatalf("stale background update: %v", err)
+	}
+	got, err := store.Current(t.Context())
+	if err != nil || got.Version != "v1.2.5" {
+		t.Fatalf("active runtime = %+v, %v", got, err)
+	}
+}
+
+func daemonFixtureUpdater(t *testing.T, o rootOptions, payload string, bundle []byte, at time.Time, activate func()) daemonUpdater {
+	t.Helper()
+	asset := fmt.Sprintf("pih_1.2.4_%s_%s", runtime.GOOS, runtime.GOARCH)
+	const bundleName = "pih_runtime_1.2.4.tar.gz"
+	releases := "[" + updateTestRelease("1.2.4", at, false) + "]"
+	source := self.ReleaseSource{Repo: "owner/project", Client: &http.Client{Transport: updateTestTransport(func(req *http.Request) (*http.Response, error) {
+		var body string
+		switch filepath.Base(req.URL.Path) {
+		case "update-index.json":
+			body = `{"version":1,"repo":"owner/project","releases":` + releases + "}"
+		case "releases":
+			body = releases
+		case "checksums.txt":
+			body = fmt.Sprintf("%x  %s\n%x  %s\n", sha256.Sum256([]byte(payload)), asset, sha256.Sum256(bundle), bundleName)
+		case asset:
+			activate()
+			body = payload
+		case bundleName:
+			body = string(bundle)
+		default:
+			t.Fatalf("unexpected release request %s", req.URL)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}}
+	return o.releaseUpdater(source, "1.2.3", func() time.Time { return at.Add(time.Hour) })
 }

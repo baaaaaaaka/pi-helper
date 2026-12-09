@@ -258,14 +258,16 @@ func (o upgradeOptions) selectRelease(releases []self.GitHubRelease, installed s
 }
 
 func (o *rootOptions) installRelease(ctx context.Context, cmd *cobra.Command, source self.ReleaseSource, release self.AutoUpdateCandidate) error {
-	target, err := o.prepareRelease(ctx, source, release)
+	target, err := o.prepareRelease(ctx, source, release, self.Store.Install)
 	if err != nil {
 		return err
 	}
 	return writeLine(cmd, "Updated to %s.", target.Version)
 }
 
-func (o *rootOptions) prepareRelease(ctx context.Context, source self.ReleaseSource, release self.AutoUpdateCandidate) (target self.Runtime, err error) {
+type runtimeInstall func(self.Store, context.Context, string, string, self.Verify) (self.Runtime, error)
+
+func (o *rootOptions) prepareRelease(ctx context.Context, source self.ReleaseSource, release self.AutoUpdateCandidate, install runtimeInstall) (target self.Runtime, err error) {
 	store, err := o.runtimeStore()
 	if err != nil {
 		return target, err
@@ -290,7 +292,7 @@ func (o *rootOptions) prepareRelease(ctx context.Context, source self.ReleaseSou
 	if err != nil {
 		return target, err
 	}
-	return store.Install(ctx, binary.Path, release.Version, func(ctx context.Context, candidate self.Runtime) error {
+	return install(store, ctx, binary.Path, release.Version, func(ctx context.Context, candidate self.Runtime) error {
 		if err := verifyRuntimeConfig(path)(ctx, candidate); err != nil {
 			return err
 		}

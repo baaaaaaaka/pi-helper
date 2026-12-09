@@ -11,8 +11,9 @@
   启动器或宿主在进程退出后调用 `Launch.Close`。
 - `Collect` 回收未被引用的旧版本。升级前清理更旧的版本，旧进程关闭最后一个引用时也会尝试清理。
 
-npm 使用 `--prefix <root>/versions/<version> --ignore-scripts`。
-安装成功且入口存在时才写完成标记。安装被中断或入口丢失后，重试会在版本锁内重建。
+npm 使用独立的暂存目录作为 `--prefix`，并使用 `--ignore-scripts`。
+验证 CLI 和 SDK 入口后，安装器在版本锁内写完成标记，并将目录发布为 `versions/<version>`。
+每次尝试使用独立目录。旧 npm 进程无法写入重试的目录。
 托管入口传入 `Gate`，暂停新输入并等任务完成，再原子替换 `current`。
 `current` 保存版本号。已经打开的进程继续使用启动时获取的固定路径。
 启动器、CLI、桥接命令和 Teams 在各自模块接入此接口。

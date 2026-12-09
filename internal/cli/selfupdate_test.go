@@ -138,3 +138,27 @@ func TestInstalledBridgeUsesSelectedRelease(t *testing.T) {
 		t.Fatalf("stable bridge entry = %q", data)
 	}
 }
+
+func TestInstallBootstrapRepairsCorruptBootRecord(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fixture candidate is a POSIX script")
+	}
+	dir := t.TempDir()
+	o := rootOptions{configPath: filepath.Join(dir, "config.sqlite")}
+	store, err := o.runtimeStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	boot := filepath.Join(store.Root, self.BootFile)
+	writePiLaunchFixture(t, boot, "SQLite format", 0o600)
+	binary, archive := filepath.Join(dir, "candidate"), filepath.Join(dir, "bundle")
+	writePiLaunchFixture(t, binary, "#!/bin/sh\ntest \"$1\" = selftest\n", 0o700)
+	writeInstallerBundle(t, archive)
+	if err := o.installBootstrap(t.Context(), binary, "1.2.3", archive); err != nil {
+		t.Fatal(err)
+	}
+	target, err := store.Current(t.Context())
+	if err != nil || target.Version != "v1.2.3" {
+		t.Fatalf("repaired runtime = %+v, %v", target, err)
+	}
+}

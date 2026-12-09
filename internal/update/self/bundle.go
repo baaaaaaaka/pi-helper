@@ -146,6 +146,10 @@ func unpackBundle(ctx context.Context, archive, stage string) (err error) {
 		if err != nil {
 			return err
 		}
+		// Git archives carry the commit ID in a PAX global metadata header.
+		if header.Typeflag == tar.TypeXGlobalHeader {
+			continue
+		}
 		if err := extractBundleEntry(stage, reader, header); err != nil {
 			return err
 		}
