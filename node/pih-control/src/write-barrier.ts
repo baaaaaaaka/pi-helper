@@ -5,7 +5,7 @@ import childProcess from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { canonical, contains, pathString, readHeader, sessionStorageRoot } from "./session-path.ts";
-import { createSessionLeases, sessionLeaseKey } from "./session-lease.ts";
+import { createSessionLeases, legacySessionLeaseKey, sessionLeaseKey } from "./session-lease.ts";
 import type { FilePath } from "./session-path.ts";
 import type { Lease, LeaseOptions } from "./session-lease.ts";
 
@@ -75,10 +75,10 @@ function replacements() {
 }
 
 function claimFiles(scope: Scope, options: LeaseOptions) {
-    const acquire = (path: string, kind: "path" | "id", key: string) => {
+    const leasesFor = (path: string) => {
         const directory = extname(path) === ".jsonl" ? sessionStorageRoot(dirname(path)) :
             "directory" in scope ? scope.directory : dirname(path);
-        return createSessionLeases(directory, options).acquire(kind, key);
+        return createSessionLeases(directory, options);
     };
     const pinned = new Map<string, Claim>();
     const scoped = (path: string) => "directory" in scope ? contains(scope.directory, path) : scope.external.has(path);
@@ -99,7 +99,11 @@ function claimFiles(scope: Scope, options: LeaseOptions) {
     const promote = (claim: Claim, id: string) => {
         if (claim.id === id) return;
         if (claim.id !== undefined) throw new Error("Session header ID changed: " + claim.path);
-        claim.idLease = acquire(claim.path, "id", sessionLeaseKey(claim.path, id));
+        const leases = leasesFor(claim.path);
+        const key = sessionLeaseKey(claim.path, id);
+        const legacy = legacySessionLeaseKey(claim.path, id);
+        if (key !== legacy) leases.checkLegacy("id", legacy);
+        claim.idLease = leases.acquire("id", key);
         claim.id = id;
     };
     const claim = (path: string): Claim => {
@@ -108,7 +112,9 @@ function claimFiles(scope: Scope, options: LeaseOptions) {
             sessionStat(path);
             return existing;
         }
-        const result: Claim = { path, pathLease: acquire(path, "path", path) };
+        const leases = leasesFor(path);
+        leases.checkLegacy("path", path);
+        const result: Claim = { path, pathLease: leases.acquire("path", path) };
         try {
             const stat = sessionStat(path);
             if (stat && extname(path) === ".jsonl") {

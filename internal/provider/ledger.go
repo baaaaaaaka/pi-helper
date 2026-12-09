@@ -82,6 +82,9 @@ func (p *Manager) Policies(ctx context.Context) ([]Policy, error) {
 	if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='pih_provider_origin' AND type='table')`).Scan(&exists); err != nil || !exists {
 		return []Policy{}, err
 	}
+	if err := p.recoverLegacyPolicy(ctx, db); err != nil {
+		return nil, err
+	}
 	rows, err := db.QueryContext(ctx, `SELECT provider,origin FROM pih_provider_origin WHERE slot=0 ORDER BY provider,origin LIMIT ?`, maxProviders*maxOrigins+1)
 	if err != nil {
 		return nil, err

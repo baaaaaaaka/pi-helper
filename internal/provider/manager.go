@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"path/filepath"
 	"slices"
 
@@ -191,10 +190,13 @@ func (p *Manager) secret(ctx context.Context, name string) (string, error) {
 		return "", err
 	}
 	key, err := store.Get(ctx, name, p.authorizeSecret)
-	if errors.Is(err, os.ErrNotExist) || errors.Is(err, sql.ErrNoRows) {
-		return "", fmt.Errorf("reapprove the provider with pih provider add: %w", err)
+	if !missingSecret(err) && !errors.Is(err, ErrUninstalled) {
+		return key, err
 	}
-	return key, err
+	if err := p.migrateSecret(ctx, store, name); err != nil {
+		return "", err
+	}
+	return store.Get(ctx, name, p.authorizeSecret)
 }
 
 func (p *Manager) secretStore() (*secrets.Store, error) {
@@ -227,6 +229,10 @@ func (p *Manager) authorizeSecret(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
+	return p.authorizeApproval(status)
+}
+
+func (p *Manager) authorizeApproval(status Status) error {
 	doc, err := readDocument(p.modelsPath)
 	if err != nil {
 		return err

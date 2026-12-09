@@ -53,7 +53,11 @@ func (m *Manager) keyFile(key string) (string, keyKind, error) {
 	if strings.ContainsRune(key, 0) {
 		return "", "", errors.New("sessionlease: NUL in key")
 	}
-	return filepath.Join(m.dir, fmt.Sprintf("%s-%x.lease", kind, sha256.Sum256([]byte(key)))), kind, nil
+	return m.leaseBase(kind, key), kind, nil
+}
+
+func (m *Manager) leaseBase(kind keyKind, key string) string {
+	return filepath.Join(m.dir, fmt.Sprintf("%s-%x.lease", kind, sha256.Sum256([]byte(key))))
 }
 
 // SessionKey distinguishes files that share a Pi ID across projects.

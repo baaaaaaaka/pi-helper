@@ -18,6 +18,7 @@ import (
 type Store struct {
 	db   *sql.DB
 	path string
+	mode fileMode
 }
 
 const (
@@ -61,7 +62,7 @@ func open(path string, mode fileMode) (*Store, error) {
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
-	return &Store{db: db, path: path}, nil
+	return &Store{db: db, path: path, mode: mode}, nil
 }
 
 func prepareFile(path string, mode fileMode) error {

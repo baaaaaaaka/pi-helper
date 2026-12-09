@@ -165,7 +165,11 @@ func (s *Store) readResult(id string, kind HandoffState) (r HostReceipt, ok bool
 	var present bool
 	columns := "error,lines_present,handoff_state"
 	values := []any{&r.Error, &present, &r.State}
-	if kind != handoffCLI {
+	withDisposition, err := s.readHostDisposition(tx, kind)
+	if err != nil {
+		return r, false, err
+	}
+	if withDisposition {
 		columns += ",host_disposition"
 		values = append(values, &r.Disposition)
 	}
@@ -237,4 +241,18 @@ func (s *Store) SetWorkflow(rev string, r WorkflowRequest) error {
 func (s *Store) ClearWorkflow(rev string) error {
 	_, err := s.db.Exec(`DELETE FROM workflow WHERE id=1 AND revision=?`, rev)
 	return err
+}
+
+func (s *Store) readHostDisposition(tx *sql.Tx, kind HandoffState) (bool, error) {
+	if kind == handoffCLI {
+		return false, nil
+	}
+	if s.mode != readOnly {
+		return true, nil
+	}
+	// Determine the version in the same snapshot as the result. A writer
+	// can upgrade an rc.3 mailbox while this read-only connection stays open.
+	var version int
+	err := tx.QueryRow("PRAGMA user_version").Scan(&version)
+	return version >= 3, err
 }
