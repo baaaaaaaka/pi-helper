@@ -14,6 +14,7 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -144,14 +145,16 @@ func assertFormula(t *testing.T, a *teams.Adapter, source string, want formulaOu
 		t.Fatalf("render: %d parts, %v", len(parts), err)
 	}
 	var message struct {
-		Body struct{ Content string }
+		Body           struct{ Content string }
+		HostedContents []json.RawMessage
 	}
 	if err := json.Unmarshal([]byte(parts[0].Body), &message); err != nil {
 		t.Fatal(err)
 	}
 	body := message.Body.Content
 	if !strings.Contains(body, "<pre><code>\n"+source+"\n</code></pre>") ||
-		!strings.Contains(body, "Answer continues.") || strings.Contains(body, "<img") != (want == withImage) {
+		!strings.Contains(body, "Answer continues.") || strings.Contains(body, "<img") != (want == withImage) ||
+		(len(message.HostedContents) == 1) != (want == withImage) {
 		t.Fatalf("unexpected HTML (image=%v): %s", want == withImage, body)
 	}
 }
@@ -196,10 +199,18 @@ func newFixture(t *testing.T, font []byte, fontHandler http.HandlerFunc) *fixtur
 	}))
 	t.Cleanup(srv.Close)
 	dir := t.TempDir()
-	f.manager = assets.New(filepath.Join(dir, "assets"), srv.Client())
+	proxy, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A direct request to either fixture hostname cannot reach the HTTP server.
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = http.ProxyURL(proxy)
+	t.Cleanup(transport.CloseIdleConnections)
+	f.manager = assets.New(filepath.Join(dir, "assets"), &http.Client{Transport: transport})
 	cache := rendererCache(t, dir)
 	nodePin := assets.Asset{
-		URL: srv.URL + "/node", SHA256: fmt.Sprintf("%x", sha256.Sum256(node)),
+		URL: "http://node-assets.invalid/node", SHA256: fmt.Sprintf("%x", sha256.Sum256(node)),
 		Size: int64(len(node)), Format: assets.FormatTarGz,
 	}
 	r, err := New(Config{
@@ -208,7 +219,7 @@ func newFixture(t *testing.T, font []byte, fontHandler http.HandlerFunc) *fixtur
 		},
 		Fonts: []teams.FontAsset{{
 			ID: "test-cjk", Version: "1", Filename: "TestCJK.ttf", Family: "Test CJK",
-			URL: srv.URL + "/font", SHA256: fmt.Sprintf("%x", sha256.Sum256(font)),
+			URL: "http://font-assets.invalid/font", SHA256: fmt.Sprintf("%x", sha256.Sum256(font)),
 			Size: int64(len(font)), Matches: teams.DefaultMathFonts[0].Matches,
 		}},
 	})

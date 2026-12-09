@@ -30,9 +30,11 @@ import (
 // formula whose text is still not covered by an installed font is refused:
 // resvg would draw boxes, and a wrong image is worse than showing the TeX.
 type NodeMath struct {
-	Dir     string // cache root; default <user cache>/pih/teams-math
-	Node    string // absolute path to the managed Node executable
-	Npm     string // npm binary; default from PATH
+	Dir     string   // cache root; default <user cache>/pih/teams-math
+	Node    string   // absolute path to the managed Node executable
+	Npm     string   // npm executable; default from PATH
+	NpmArgs []string // arguments before the npm subcommand
+	NpmEnv  []string // proxy settings for npm
 	Timeout time.Duration
 
 	// Fonts are the pinned fonts that may be downloaded; nil means
@@ -68,18 +70,34 @@ const (
 
 // Prepare begins installation without holding the answer that triggered it.
 func (n *NodeMath) Prepare(ctx context.Context) error {
-	_, err := n.runtime(ctx)
+	_, err := n.runtime(context.WithoutCancel(ctx))
 	if errors.Is(err, errMathInstalling) {
 		return nil
 	}
 	return err
 }
 
+// PrepareRuntime waits for the installer. The managed renderer calls it in its
+// background acquisition, before a Teams render can use this instance.
+func (n *NodeMath) PrepareRuntime(ctx context.Context) error {
+	_, err := n.runtime(ctx)
+	if !errors.Is(err, errMathInstalling) {
+		return err
+	}
+	select {
+	case <-n.installDone():
+		_, err = n.runtime(ctx)
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 func (n *NodeMath) Render(ctx context.Context, sources []string) ([]MathResult, error) {
 	if !filepath.IsAbs(n.Node) {
 		return nil, errors.New("teams math: an absolute Node executable path is required")
 	}
-	root, err := n.runtime(ctx)
+	root, err := n.runtime(context.WithoutCancel(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -116,6 +134,11 @@ func (n *NodeMath) Render(ctx context.Context, sources []string) ([]MathResult, 
 			}
 		}
 	}
+	n.markMissingGlyphs(res, texts, fonts, fontErr)
+	return res, nil
+}
+
+func (n *NodeMath) markMissingGlyphs(res []MathResult, texts []string, fonts []renderFont, fontErr error) {
 	for i, t := range texts {
 		if res[i].Err != nil {
 			continue
@@ -128,7 +151,6 @@ func (n *NodeMath) Render(ctx context.Context, sources []string) ([]MathResult, 
 			res[i] = MathResult{Err: errors.New(msg)}
 		}
 	}
-	return res, nil
 }
 
 // run renders sources[idx...] and returns results and renderer text in idx order.
@@ -158,7 +180,7 @@ func (n *NodeMath) run(ctx context.Context, root string, sources []string, idx [
 	var out, stderr limitedBuffer
 	out.max, stderr.max = maxMathOutput, 4<<10
 	cmd.Stdout, cmd.Stderr = &out, &stderr
-	if err := cmd.Run(); err != nil {
+	if err := runMathCommand(cmd); err != nil {
 		return nil, nil, fmt.Errorf("teams math: renderer failed: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	return parseMathOutput(out.Bytes(), len(idx))
@@ -265,7 +287,7 @@ func (n *NodeMath) runtime(ctx context.Context) (string, error) {
 	n.pending = done
 	go func() {
 		defer close(done)
-		root, err := n.install(context.WithoutCancel(ctx), base)
+		root, err := n.install(ctx, base)
 		n.mu.Lock()
 		defer n.mu.Unlock()
 		n.pending = nil
@@ -353,13 +375,15 @@ func (n *NodeMath) install(ctx context.Context, base string) (string, error) {
 			return "", err
 		}
 	}
-	cmd := exec.CommandContext(ctx, npm, "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--include=optional")
+	args := append(append([]string{}, n.NpmArgs...), "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--include=optional")
+	cmd := exec.CommandContext(ctx, npm, args...)
+	cmd.Env = append(cmd.Environ(), n.NpmEnv...)
 	cmd.Dir = stage
 	nodecache.SetUser(cmd, "")
 	var log limitedBuffer
 	log.max = 8 << 10
 	cmd.Stdout, cmd.Stderr = &log, &log
-	if err := cmd.Run(); err != nil {
+	if err := runMathCommand(cmd); err != nil {
 		return "", fmt.Errorf("teams math: npm ci: %w: %s", err, strings.TrimSpace(log.String()))
 	}
 	_ = os.RemoveAll(root)

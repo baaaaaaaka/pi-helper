@@ -18,6 +18,7 @@ type snapshot struct {
 	Sources []string `json:"sources"`
 	Omit    []int    `json:"omit"`
 	Trim    string   `json:"trim"`
+	UX      string   `json:"ux"`
 }
 
 func TestFrozenCXPText(t *testing.T) {
@@ -26,6 +27,18 @@ func TestFrozenCXPText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	approved := make(map[ID]snapshot)
+	readSnapshots(t, "testdata/pih-model-diffs.jsonl", func(s snapshot) {
+		switch s.UX {
+		case "C1", "C5", "R1", "R3":
+		default:
+			t.Fatalf("unknown Pi model approval %q for %s", s.UX, s.ID)
+		}
+		if _, exists := approved[s.ID]; exists {
+			t.Fatalf("duplicate Pi model approval %s", s.ID)
+		}
+		approved[s.ID] = s
+	})
 	seen := make(map[ID]bool, len(c.entries))
 	for _, path := range files {
 		readSnapshots(t, path, func(s snapshot) {
@@ -33,8 +46,13 @@ func TestFrozenCXPText(t *testing.T) {
 				t.Errorf("duplicate snapshot %s", s.ID)
 			}
 			seen[s.ID] = true
-			t.Run(string(s.ID), func(t *testing.T) { checkSnapshot(t, c, s) })
+			t.Run(string(s.ID), func(t *testing.T) { checkSnapshot(t, c, s, approved[s.ID]) })
 		})
+	}
+	for id := range approved {
+		if !seen[id] {
+			t.Errorf("Pi model approval has no cxp snapshot: %s", id)
+		}
 	}
 	if len(seen) != len(c.entries) {
 		t.Fatalf("got %d snapshot IDs for %d messages", len(seen), len(c.entries))
@@ -67,7 +85,7 @@ func readSnapshots(t *testing.T, path string, check func(snapshot)) {
 	}
 }
 
-func checkSnapshot(t *testing.T, c *Catalog, s snapshot) {
+func checkSnapshot(t *testing.T, c *Catalog, s, approved snapshot) {
 	t.Helper()
 	if len(s.Sources) == 0 {
 		t.Fatal("missing source")
@@ -83,11 +101,15 @@ func checkSnapshot(t *testing.T, c *Catalog, s snapshot) {
 		t.Fatalf("snapshot has no message, cxp %v", s.Sources)
 	}
 	want := replaceApproved(excludeRetiredHelp(t, s))
-	if m.Text != want || m.Args != s.Args || m.Role != s.Role || m.Printf != s.Printf {
-		t.Fatalf("cxp %v\ngot  %+v\nwant %q (role %q, args %q, printf %v)",
-			s.Sources, m, want, s.Role, s.Args, s.Printf)
+	kinds := s.Args
+	if approved.ID != "" {
+		want, kinds = approved.Text, approved.Args
 	}
-	args := sampleArgs(t, s.Args)
+	if m.Text != want || m.Args != kinds || m.Role != s.Role || m.Printf != s.Printf {
+		t.Fatalf("cxp %v\ngot  %+v\nwant %q (role %q, args %q, printf %v)",
+			s.Sources, m, want, s.Role, kinds, s.Printf)
+	}
+	args := sampleArgs(t, kinds)
 	if s.Printf {
 		want = fmt.Sprintf(want, args...)
 		if strings.Contains(want, "%!") {

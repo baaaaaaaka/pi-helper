@@ -14,12 +14,12 @@ import (
 // Store the Teams settings for new bindings. Keeping the selected effort
 // on the binding gives it precedence over Pi's model-specific preferences.
 const (
-	metaDefaultModel  = "engine_default_model"  // "" unset, "default" the account default, else a model id
+	metaDefaultModel  = "engine_default_model"  // "" unset, "default" the Pi default, else a model id
 	metaDefaultEffort = "engine_default_effort" // "" unset
 )
 
 // DefaultsFile reads and writes the global defaults. model is "" (unset),
-// "default" (the account default) or a model id; effort "" is unset.
+// "default" (the Pi default) or a model id; effort "" is unset.
 type DefaultsFile interface {
 	ReadDefaults() (model, effort string, err error)
 	WriteDefaults(model, effort string) error
@@ -48,11 +48,11 @@ func (e *Engine) writeGlobalDefaults(tx *store.Tx, d globalDefaults) error {
 // default model and effort (v0.1.20 resolveNewSessionModelProfile("") and
 // reasoningEffortFromGlobalDefault; the effort was checked against the
 // default model when it was set). A config that cannot be read leaves the
-// chat on the account default rather than failing its creation.
+// chat on the Pi default rather than failing its creation.
 func (e *Engine) newChatThread(tx *store.Tx, conv int64, cwd string) (store.Thread, error) {
 	d, err := e.readGlobalDefaults(tx)
 	if err != nil {
-		e.logf("global defaults: %v; the new chat uses the Pi account default", err)
+		e.logf("global defaults: %v; the new chat uses the Pi default", err)
 		d = globalDefaults{}
 	}
 	th := store.Thread{ConvID: conv, Cwd: cwd, Model: selector(d.Model), ModelSource: modelSrcGlobalDefault}
@@ -100,55 +100,10 @@ func globalDefaultUsage(setting string) string {
 // cmdDefaultControl is `default …` in the control chat (v0.1.20
 // parseDefaultCommand + HandleDefaultCommand).
 func (e *Engine) cmdDefaultControl(ctx context.Context, j cmdJob, arg string) {
-	setting, rest := commandParts(arg)
-	action, value := "", ""
-	switch {
-	case setting == "" || setting == "status" || setting == "current":
-		if rest != "" {
-			e.reply(j, catalogText("defaults.cmd-default-control.usage-default-status"), nil)
-			return
-		}
-		setting, action = "", "status"
-	case setting == "help" || setting == "?":
-		e.reply(j, globalDefaultUsage(""), nil)
+	key, action, value, errText := parseDefaultCommand(arg)
+	if errText != "" {
+		e.reply(j, errText, nil)
 		return
-	default:
-		action, value = commandParts(rest)
-		switch action {
-		case "", "status", "current":
-			action = "status"
-		case "list", "ls", "options", "choices":
-			if value != "" {
-				e.reply(j, catalogText("defaults.cmd-default-control.usage-default-list", setting), nil)
-				return
-			}
-			action = "list"
-		case "set", "use", "switch":
-			if value == "" {
-				e.reply(j, catalogText("defaults.cmd-default-control.usage-default-set-value", setting), nil)
-				return
-			}
-			action = "set"
-		case "reset", "clear", "unset":
-			if value != "" {
-				e.reply(j, catalogText("defaults.cmd-default-control.usage-default-reset", setting), nil)
-				return
-			}
-			action = "reset"
-		case "help", "?":
-			action = "help"
-		default:
-			e.reply(j, catalogText("defaults.cmd-default-control.unknown-default-action-use-default-status", action, setting), nil)
-			return
-		}
-	}
-	key := ""
-	if setting != "" {
-		var ok bool
-		if key, ok = defaultSetting(setting); !ok {
-			e.reply(j, catalogText("defaults.cmd-default-control.unknown-global-default-available-settings-model", setting), nil)
-			return
-		}
 	}
 	if action == "help" {
 		e.reply(j, globalDefaultUsage(key), nil)
@@ -164,15 +119,63 @@ func (e *Engine) cmdDefaultControl(ctx context.Context, j cmdJob, arg string) {
 		e.reply(j, catalogText("defaults.cmd-default-control.could-not-read-the-global-defaults", userError(err.Error())), nil)
 		return
 	}
-	switch key + " " + action {
+	e.replyDefaultCommand(j, key+" "+action, value, models, d)
+}
+
+func parseDefaultCommand(arg string) (key, action, value, errText string) {
+	setting, rest := commandParts(arg)
+	switch setting {
+	case "", "status", "current":
+		if rest != "" {
+			return "", "", "", catalogText("defaults.cmd-default-control.usage-default-status")
+		}
+		return "", "status", "", ""
+	case "help", "?":
+		return "", "help", "", ""
+	}
+	action, value, errText = parseDefaultAction(setting, rest)
+	if errText != "" {
+		return "", "", "", errText
+	}
+	key, ok := defaultSetting(setting)
+	if !ok {
+		return "", "", "", catalogText("defaults.cmd-default-control.unknown-global-default-available-settings-model", setting)
+	}
+	return key, action, value, ""
+}
+
+func parseDefaultAction(setting, rest string) (action, value, errText string) {
+	action, value = commandParts(rest)
+	switch action {
+	case "", "status", "current":
+		return "status", "", ""
+	case "list", "ls", "options", "choices":
+		if value != "" {
+			return "", "", catalogText("defaults.cmd-default-control.usage-default-list", setting)
+		}
+		return "list", "", ""
+	case "set", "use", "switch":
+		if value == "" {
+			return "", "", catalogText("defaults.cmd-default-control.usage-default-set-value", setting)
+		}
+		return "set", value, ""
+	case "reset", "clear", "unset":
+		if value != "" {
+			return "", "", catalogText("defaults.cmd-default-control.usage-default-reset", setting)
+		}
+		return "reset", "", ""
+	case "help", "?":
+		return "help", "", ""
+	default:
+		return "", "", catalogText("defaults.cmd-default-control.unknown-default-action-use-default-status", action, setting)
+	}
+}
+
+func (e *Engine) replyDefaultCommand(j cmdJob, action, value string, models []Model, d globalDefaults) {
+	switch action {
 	case " status":
-		e.reply(j, strings.Join([]string{
-			"Global defaults (Control chat only)",
-			"Scope: newly created Teams chats.",
-			"Does not change: this Control chat or existing Work chats.",
-			"", defaultModelStatus(models, d),
-			"", defaultEffortStatus(models, d),
-		}, "\n"), nil)
+		e.reply(j, catalogText("defaults.cmd-default-control.global-defaults-control-chat-only-scope",
+			defaultModelStatus(models, d), defaultEffortStatus(models, d)), nil)
 	case "model status":
 		e.reply(j, defaultModelStatus(models, d), nil)
 	case "model list":
@@ -185,26 +188,7 @@ func (e *Engine) cmdDefaultControl(ctx context.Context, j cmdJob, arg string) {
 		e.reply(j, defaultEffortStatus(models, d), nil)
 	case "effort list":
 		m, _ := resolveModel(models, selector(d.Model))
-		if len(m.Efforts) == 0 {
-			e.reply(j, catalogText("defaults.cmd-default-control.model-did-not-advertise-reasoning-effort", firstNonEmpty(m.ID, d.Model)), nil)
-			return
-		}
-		lines := []string{catalogText("defaults.cmd-default-control.global-default-effort-choices-for", m.ID), catalogText("defaults.cmd-default-control.scope", textDefaultScope)}
-		for _, opt := range m.Efforts {
-			var marks []string
-			if strings.EqualFold(opt, d.Effort) {
-				marks = append(marks, "global override")
-			}
-			if strings.EqualFold(opt, m.Effort) {
-				marks = append(marks, catalogText("defaults.cmd-default-control.model-advertised-default"))
-			}
-			line := "- `" + opt + "`"
-			if len(marks) > 0 {
-				line += " (" + strings.Join(marks, ", ") + ")"
-			}
-			lines = append(lines, line)
-		}
-		e.reply(j, strings.Join(lines, "\n"), nil)
+		e.reply(j, defaultEffortChoices(m, d), nil)
 	case "effort set":
 		m, _ := resolveModel(models, selector(d.Model))
 		eff, ok := findEffort(m, value)
@@ -221,6 +205,28 @@ func (e *Engine) cmdDefaultControl(ctx context.Context, j cmdJob, arg string) {
 	}
 }
 
+func defaultEffortChoices(m Model, d globalDefaults) string {
+	if len(m.Efforts) == 0 {
+		return catalogText("defaults.cmd-default-control.model-did-not-advertise-reasoning-effort", firstNonEmpty(m.ID, d.Model))
+	}
+	lines := []string{catalogText("defaults.cmd-default-control.global-default-effort-choices-for", m.ID), catalogText("defaults.cmd-default-control.scope", textDefaultScope)}
+	for _, opt := range m.Efforts {
+		var marks []string
+		if strings.EqualFold(opt, d.Effort) {
+			marks = append(marks, "global override")
+		}
+		if strings.EqualFold(opt, m.Effort) {
+			marks = append(marks, catalogText("defaults.cmd-default-control.model-advertised-default"))
+		}
+		line := "- `" + opt + "`"
+		if len(marks) > 0 {
+			line += " (" + strings.Join(marks, ", ") + ")"
+		}
+		lines = append(lines, line)
+	}
+	return strings.Join(lines, "\n")
+}
+
 // configuredSelector is v0.1.20's EffectiveDefaultModelSelector.
 func configuredSelector(model string) string {
 	if model == "" || strings.EqualFold(model, "default") {
@@ -231,18 +237,17 @@ func configuredSelector(model string) string {
 
 func defaultModelStatus(models []Model, d globalDefaults) string {
 	m, _ := resolveModel(models, selector(d.Model))
-	source := "Pi account default"
+	source := "Pi default"
 	if d.Model != "" {
 		source = "global override"
 	}
-	return strings.Join([]string{
-		"Global default model",
-		"Configured selector: `" + configuredSelector(d.Model) + "`",
-		"Effective for new chats: `" + firstNonEmpty(m.ID, selector(d.Model), "Pi account default (exact slug unavailable)") + "`",
-		"Provider: `Pi Official`",
-		catalogText("modelcmds.effort-status-text.source", source),
-		"Applies to: " + textDefaultScope,
-	}, "\n")
+	id := firstNonEmpty(m.ID, selector(d.Model))
+	provider, _, ok := strings.Cut(id, "/")
+	if !ok {
+		provider = "unavailable"
+	}
+	return catalogText("defaults.default-model-status.global-default-model-configured-selector-effective",
+		configuredSelector(d.Model), firstNonEmpty(id, "Pi default"), provider, source, textDefaultScope)
 }
 
 func defaultEffortStatus(models []Model, d globalDefaults) string {
@@ -259,7 +264,7 @@ func defaultEffortStatus(models []Model, d globalDefaults) string {
 		"Global default effort",
 		"Configured: `" + firstNonEmpty(d.Effort, "unset") + "`",
 		"Effective for new chats: `" + effective + "`",
-		"Model: `" + firstNonEmpty(m.ID, selector(d.Model), "Pi account default (exact slug unavailable)") + "`",
+		"Model: `" + firstNonEmpty(m.ID, selector(d.Model), "Pi default") + "`",
 		catalogText("modelcmds.effort-status-text.source", source),
 		"Applies to: " + textDefaultScope,
 	}, "\n")
@@ -309,7 +314,7 @@ func (e *Engine) defaultModelSet(j cmdJob, models []Model, d globalDefaults, val
 		lines := []string{
 			catalogText("defaults.default-model-set.global-default-model", configuredSelector(stored)),
 			catalogText("defaults.default-model-set.previous-selector", configuredSelector(d.Model)),
-			catalogText("defaults.default-model-set.effective-value-for-new-chats", firstNonEmpty(m.ID, "Pi account default (exact slug unavailable)")),
+			catalogText("defaults.default-model-set.effective-value-for-new-chats", firstNonEmpty(m.ID, "Pi default")),
 			catalogText("defaults.default-model-set.applies-to-newly-created-teams-chats"),
 		}
 		if notice != "" {

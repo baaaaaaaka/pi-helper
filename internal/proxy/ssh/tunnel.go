@@ -594,7 +594,18 @@ func (t *Tunnel) Stop(grace time.Duration) error {
 	default:
 	}
 
-	_ = terminateTunnelProcess(cmd, processHandle, t.done, grace)
-	<-t.done
-	return t.Wait()
+	stopErr := terminateTunnelProcess(cmd, processHandle, t.done, grace)
+	if errors.Is(stopErr, os.ErrProcessDone) {
+		return t.Wait()
+	}
+	if stopErr != nil {
+		return stopErr
+	}
+	err := t.Wait()
+	// OpenSSH returns 255 after handling SIGINT on a live tunnel.
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 255 {
+		return nil
+	}
+	return err
 }
