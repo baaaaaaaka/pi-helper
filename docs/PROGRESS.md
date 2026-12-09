@@ -103,3 +103,4 @@
 - Teams 实测计划（用户已同意）：①release 完成后用 install.sh 安装 v0.0.1-rc.1；②`pih teams auth`/`pih teams setup`（设备码登录需用户操作一次）；③`pih teams service` 启动；④用 pih 自己保存的 Graph token，以 owner 身份向 control chat / work chat 发测试消息（与真实用户输入等价），用 `pih teams read` 观察回复：new → prompt → ACK/进度/final/通知、steer、queue、cancel、model/effort、语音转写、公式、fork、park；⑤与正在运行的 cxp 共存、互不干扰（独立 control chat 与 marker 前缀）。
 - 10:29 **v0.0.1-rc.1 已发布**（预发布，release run 48209364502 全绿；6 平台二进制、runtime 包、install.sh/ps1、checksums）。本机用 release 的 install.sh 安装成功（/home/baka/.local/share/pih/bin）；非交互安装跳过了首次运行，需在终端里运行 pih setup。下一步：tty 中运行 pih setup，然后 Teams 实测
 - 10:30 实测发现缺陷 #1：pih setup 读取 cxp 的代理配置时套用了 pih 的发布标记（PIH-SQLITE-1），遇到 cxp 的 CXP-SQLITE-1 直接报错退出。已修复（只读直接打开 cxp 文件；读不了就跳过提示，不让 setup 失败）并加回归测试。实测期间用本地构建覆盖已安装的 pih，最后发 rc.2
+- 10:32 实测发现问题 #2：pih setup 在选择代理后安装私有 Node/pi 约 7 分钟没有任何进度输出（只有锁文件），用户会以为卡住。待修：下载与安装要显示进度。实测用的内部推理平台 provider 包只放在 /tmp/pih-research/ihub-pack（不进仓库）
