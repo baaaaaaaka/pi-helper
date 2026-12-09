@@ -143,3 +143,4 @@
 - 15:29 bug 扫描第 1 轮已启动：4 个只读 astra 评审分区并行（A 引擎/存储/宿主组装，B Node 宿主与启动器，C CLI/安装/升级/服务，D 代理/资产/ASR/公式/provider/历史 TUI），结果在 /tmp/pih-research/sweep1/out-*.md
 - 15:39 bug 扫描第 1 轮结果：A high 8/medium 11/low 1；B high 13/medium 6/low 2；C high 11/medium 12/low 2；D high 8/medium 16；无 critical。派发 S1A–S1D：逐条先写复现测试核实，真实的修复，误报给证据
 - 15:49 R6 合并（首次准备 ASR 的一次性说明）
+- 15:59 等待 S1A–S1D（bug 扫描第 1 轮修复）。之后：合并、全量 CI、第 2 轮扫描（同样 4 个分区，同样方法），再修复，最后发 rc.4（含 MIT LICENSE、R6、扫描修复）
