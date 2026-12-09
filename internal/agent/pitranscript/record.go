@@ -146,14 +146,18 @@ func decodePayload(e session.Entry) (entryPayload, error) {
 // Decode preserves the physical ordering and leaves provenance and boundaries
 // as separate records, because Pi writes each only after writing its message.
 func Decode(e session.Entry) ([]Output, error) {
+	out, err := decode(e)
+	var syntax *json.SyntaxError
+	var kind *json.UnmarshalTypeError
+	if e.AllowsInvalidPayload() && (errors.As(err, &syntax) || errors.As(err, &kind)) {
+		return nil, nil
+	}
+	return out, err
+}
+
+func decode(e session.Entry) ([]Output, error) {
 	p, err := decodePayload(e)
 	if err != nil {
-		// Mirror readers advance past damaged JSON. Long records are checked
-		// here because the reader only decodes their tree fields.
-		var invalid *json.SyntaxError
-		if e.AllowsInvalidPayload() && errors.As(err, &invalid) {
-			return nil, nil
-		}
 		return nil, err
 	}
 	out := Output{RecordID: e.ID, ParentID: e.ParentID, End: e.End, Time: p.Timestamp}

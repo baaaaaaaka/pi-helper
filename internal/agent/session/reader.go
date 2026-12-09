@@ -3,6 +3,7 @@ package session
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -52,6 +53,7 @@ type Entry struct {
 	ID       string `json:"id"`
 	ParentID string `json:"parentId"`
 	Raw      []byte `json:"-"`
+	Start    int64  `json:"-"`
 	End      int64  `json:"-"`
 	Oversize bool   `json:"-"`
 	mode     readMode
@@ -162,6 +164,18 @@ func (r *Reader) SessionID() SessionID {
 // Scanned includes bytes of the current incomplete line. It is not a checkpoint.
 func (r *Reader) Scanned() int64 { return r.progress.scan.end }
 
+// CompactPending retains the scan position and a proof of an unfinished record.
+// The full payload is read once, when its terminating newline arrives.
+func (r *Reader) CompactPending() {
+	const maxRetainedLine = 256 << 10
+	pending := &r.progress.scan
+	if cap(pending.data) <= maxRetainedLine {
+		return
+	}
+	pending.data = bytes.Clone(pending.data[:min(len(pending.data), entryHead)])
+	pending.deferred, pending.deferredFrom = true, r.progress.cursor.Offset
+}
+
 // Revision increases when a read restarts from the header after a rewrite.
 func (r *Reader) Revision() uint64 { return r.revision }
 
@@ -188,6 +202,12 @@ type fileState struct {
 	physical Identity
 	size     int64
 	mtime    time.Time
+}
+
+// FileIdentity reports the physical identity of an open session file.
+func FileIdentity(f *os.File) (Identity, error) {
+	state, err := statOpen(f)
+	return state.physical, err
 }
 
 func statOpen(f *os.File) (fileState, error) {
@@ -357,7 +377,7 @@ func ignoreEOF(err error) error {
 }
 
 func (p *readProgress) finishLine(f io.ReaderAt, path string, identity Identity, mode readMode) (Entry, error) {
-	record, err := p.scan.entry(f)
+	record, err := p.scan.entry(f, p.cursor.Offset)
 	var readErr *tailReadError
 	if err != nil && (p.cursor.Line == 0 || mode == strictSession || errors.As(err, &readErr)) {
 		return Entry{}, err

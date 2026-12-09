@@ -130,6 +130,16 @@ func (s *Store) Load() (Config, error) {
 	return cfg, tx.Commit()
 }
 func LoadPathReadOnly(path string) (Config, error) {
+	return loadPathReadOnly(path, func(path string) (*sql.DB, error) {
+		return sqlitestate.Open(path, true)
+	})
+}
+
+func LoadPathReadOnlyNow(path string) (Config, error) {
+	return loadPathReadOnly(path, sqlitestate.OpenReadOnlyNow)
+}
+
+func loadPathReadOnly(path string, open func(string) (*sql.DB, error)) (Config, error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
 		var err error
@@ -143,7 +153,7 @@ func LoadPathReadOnly(path string) (Config, error) {
 	} else if err != nil {
 		return Config{}, err
 	}
-	db, err := sqlitestate.Open(path, true)
+	db, err := open(path)
 	if err != nil {
 		return Config{}, err
 	}

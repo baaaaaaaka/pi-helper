@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -185,21 +186,24 @@ func verifyExtraction(ctx context.Context, format Format, payload, dir string) (
 		return &Error{Disk, "open published files", err}
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
-	return archiveEntries(ctx, format, payload, func(rel string, src io.Reader, _ os.FileMode, size int64) error {
+	return archiveEntries(ctx, format, payload, func(rel string, src io.Reader, mode os.FileMode, size int64) error {
 		if err := ctx.Err(); err != nil {
 			return &Error{Network, "verify published files", err}
 		}
-		return verifyEntry(root, rel, src, size)
+		return verifyEntry(root, rel, src, mode, size)
 	})
 }
 
-func verifyEntry(root *os.Root, rel string, src io.Reader, size int64) (err error) {
+func verifyEntry(root *os.Root, rel string, src io.Reader, mode os.FileMode, size int64) (err error) {
 	info, err := root.Lstat(rel)
 	if err != nil {
 		return err
 	}
 	if !info.Mode().IsRegular() || info.Size() != size {
 		return fmt.Errorf("invalid extracted file %q", rel)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0100 != mode&0100 {
+		return fmt.Errorf("extracted file execute permission differs: %q", rel)
 	}
 	file, err := root.Open(rel)
 	if err != nil {

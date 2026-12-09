@@ -15,6 +15,7 @@ import (
 	"github.com/baaaaaaaka/pi-helper/internal/proxy/config"
 	"github.com/baaaaaaaka/pi-helper/internal/tui"
 	"github.com/spf13/cobra"
+	"modernc.org/sqlite"
 )
 
 const (
@@ -42,27 +43,16 @@ func newTuiCmd(o *rootOptions, short string) *cobra.Command {
 }
 
 func (o *rootOptions) runHistoryTUI(cmd *cobra.Command, profile string, refresh time.Duration) error {
-	cfg, err := o.readConfig()
-	if err != nil {
-		return err
+	if profile == "" && !interactive(cmd) {
+		return errors.New("History TUI requires an interactive terminal")
 	}
 	agent, err := agentDir()
 	if err != nil {
 		return err
 	}
-	if profile != "" {
-		if _, found := cfg.FindProfile(profile); !found {
-			return fmt.Errorf("unknown command %q for %q", profile, cmd.Name())
-		}
-	}
-	if !interactive(cmd) {
-		return errors.New("History TUI requires an interactive terminal")
-	}
-	if cmd.Parent() == nil {
-		cfg, err = o.setupBeforeHistory(cmd, cfg, agent, profile)
-		if err != nil {
-			return err
-		}
+	cfg, pending, err := o.historyStartupConfig(cmd, agent, profile)
+	if err != nil {
+		return err
 	}
 	catalog, err := newHistoryCatalog(agent)
 	if err != nil {
@@ -87,15 +77,74 @@ func (o *rootOptions) runHistoryTUI(cmd *cobra.Command, profile string, refresh 
 	opts := tui.Options{Version: buildVersion(), RefreshInterval: refresh, DefaultCwd: cwd,
 		ProxyConfigured: len(cfg.Profiles) > 0,
 		ProxyEnabled:    historyProxyEnabled(cfg),
+		ProxyPending:    pending,
+		CheckUpdate:     o.historyUpdateCheck(buildVersion()),
 		LoadStatus:      historyStatusLoader(app.NewHistoryStatusReader(dir, stateDir)),
 		OpenSkills:      func(ctx context.Context) error { return o.historySkills(ctx, cmd, home) },
+	}
+	if pending {
+		opts.LoadStatus = o.historyStatusWithProxy(opts.LoadStatus)
 	}
 	terminal := tui.AttachOptions{
 		Open: historyTerminal(dir), Fork: historyForkTerminal(dir), Output: cmd.ErrOrStderr(),
 	}
 	return browseHistory(cmd.Context(), opts, func(ctx context.Context, opts tui.Options) (*tui.Selection, attach.Reason, error) {
 		return tui.RunHistory(ctx, catalog, opts, terminal)
-	}, func(toggle tui.ProxyToggleRequested) error { return o.toggleHistoryProxy(cmd, toggle) })
+	}, func(toggle tui.ProxyToggleRequested) error {
+		return o.toggleHistoryProxy(cmd, toggle)
+	}, func() error {
+		return o.upgrade(cmd, upgradeOptions{repo: defaultReleaseRepo})
+	})
+}
+
+func (o *rootOptions) historyStartupConfig(cmd *cobra.Command, agent, profile string) (config.Config, bool, error) {
+	cfg, err := o.readHistoryConfig()
+	if err != nil {
+		if profile == "" && historyConfigBusy(err) {
+			return cfg, true, nil
+		}
+		return cfg, false, err
+	}
+	if profile != "" {
+		if _, found := cfg.FindProfile(profile); !found {
+			return cfg, false, fmt.Errorf("unknown command %q for %q", profile, cmd.Name())
+		}
+	}
+	if !interactive(cmd) {
+		return cfg, false, errors.New("History TUI requires an interactive terminal")
+	}
+	if cmd.Parent() == nil {
+		cfg, err = o.setupBeforeHistory(cmd, cfg, agent, profile)
+	}
+	return cfg, false, err
+}
+
+func (o *rootOptions) readHistoryConfig() (config.Config, error) {
+	path, err := o.path()
+	if err != nil {
+		return config.Config{}, err
+	}
+	return config.LoadPathReadOnlyNow(path)
+}
+
+func historyConfigBusy(err error) bool {
+	const busy, locked = 5, 6
+	var dbErr *sqlite.Error
+	return errors.As(err, &dbErr) && (dbErr.Code()&0xff == busy || dbErr.Code()&0xff == locked)
+}
+
+func (o *rootOptions) historyStatusWithProxy(load func(context.Context) (tui.StatusSnapshots, error)) func(context.Context) (tui.StatusSnapshots, error) {
+	return func(ctx context.Context) (tui.StatusSnapshots, error) {
+		snapshot, err := load(ctx)
+		cfg, configErr := o.readHistoryConfig()
+		switch {
+		case configErr == nil:
+			snapshot.Proxy = &tui.ProxyStatus{Enabled: historyProxyEnabled(cfg), Configured: len(cfg.Profiles) > 0}
+		case !historyConfigBusy(configErr):
+			return snapshot, errors.Join(err, configErr)
+		}
+		return snapshot, err
+	}
 }
 
 func historyStatusLoader(reader *app.HistoryStatusReader) func(context.Context) (tui.StatusSnapshots, error) {
@@ -169,6 +218,7 @@ func (o *rootOptions) toggleHistoryProxy(cmd *cobra.Command, toggle tui.ProxyTog
 func browseHistory(ctx context.Context, opts tui.Options,
 	run func(context.Context, tui.Options) (*tui.Selection, attach.Reason, error),
 	toggleProxy func(tui.ProxyToggleRequested) error,
+	update func() error,
 ) error {
 	const maxHistoryTransitions = 100_000
 	for range maxHistoryTransitions {
@@ -176,6 +226,10 @@ func browseHistory(ctx context.Context, opts tui.Options,
 			return nil
 		}
 		selection, reason, err := run(ctx, opts)
+		var requested tui.UpdateRequested
+		if errors.As(err, &requested) {
+			return update()
+		}
 		var toggle tui.ProxyToggleRequested
 		if errors.As(err, &toggle) {
 			if err := toggleProxy(toggle); err != nil {

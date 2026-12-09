@@ -149,6 +149,8 @@ func run(ctx context.Context, cmd *exec.Cmd) (string, string, error) {
 	stdout := &boundedBuffer{max: stdoutLimit}
 	stderr := &boundedBuffer{max: stderrLimit, keepTail: true}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
+	const pipeDrainLimit = time.Second
+	cmd.WaitDelay = pipeDrainLimit
 	p, err := startProc(cmd, terminateWithOwner)
 	if err != nil {
 		return "", "", err
@@ -160,7 +162,7 @@ func run(ctx context.Context, cmd *exec.Cmd) (string, string, error) {
 	case err = <-done:
 	case <-ctx.Done():
 		p.kill()
-		err = <-done
+		err = errors.Join(ctx.Err(), <-done)
 	}
 	if err == nil && stdout.truncated {
 		err = errors.New("ASR subprocess output exceeds size limit")
@@ -183,10 +185,10 @@ func (b *boundedBuffer) Write(p []byte) (int, error) {
 	if room := b.max - len(b.buf); len(p) <= room {
 		b.buf = append(b.buf, p...)
 	} else if b.keepTail {
-		p = p[max(0, len(p)-b.max):]
-		keep := b.max - len(p)
+		tail := p[max(0, len(p)-b.max):]
+		keep := b.max - len(tail)
 		b.buf = append(b.buf[:0], b.buf[len(b.buf)-keep:]...)
-		b.buf = append(b.buf, p...)
+		b.buf = append(b.buf, tail...)
 	} else {
 		b.buf = append(b.buf, p[:b.max-len(b.buf)]...)
 		b.truncated = true

@@ -204,8 +204,7 @@ func (m *Manager) recycleExtraction(ctx context.Context, a Asset) (err error) {
 	}
 	// Keep the verified payload available even after the invalid extraction
 	// has been moved out of the objects directory.
-	resume := filepath.Join(work, "resume")
-	if err := os.Link(filepath.Join(dir, "payload"), resume); err != nil && !errors.Is(err, os.ErrExist) {
+	if err := saveRepairPayload(filepath.Join(dir, "payload"), work); err != nil {
 		return err
 	}
 	discard := filepath.Join(work, "discard")
@@ -216,6 +215,17 @@ func (m *Manager) recycleExtraction(ctx context.Context, a Asset) (err error) {
 		return err
 	}
 	return os.RemoveAll(discard)
+}
+
+func saveRepairPayload(payload, work string) error {
+	staged := filepath.Join(work, "repair-payload")
+	if err := removeIfPresent(staged); err != nil {
+		return err
+	}
+	if err := os.Link(payload, staged); err != nil {
+		return err
+	}
+	return os.Rename(staged, filepath.Join(work, "resume"))
 }
 
 func syncFile(file string) error {

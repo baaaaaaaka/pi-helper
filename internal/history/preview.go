@@ -5,13 +5,17 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 
 	"github.com/baaaaaaaka/pi-helper/internal/agent/session"
 )
 
+const previewReaderBytes = 512 << 10
+
 type previewEntry struct {
-	parent string
-	body   Message
+	parent     string
+	body       Message
+	start, end int64
 }
 
 type previewTree struct {
@@ -23,10 +27,11 @@ type previewTree struct {
 }
 
 type savedPreview struct {
-	id   session.SessionID
-	stat os.FileInfo
-	cp   session.Checkpoint
-	tree previewTree
+	id     session.SessionID
+	stat   os.FileInfo
+	cp     session.Checkpoint
+	reader *session.Reader
+	tree   previewTree
 }
 
 func ReadSessionPreviewText(ctx context.Context, path string, maxMessages, maxLen int) (string, error) {
@@ -45,7 +50,8 @@ func readPreview(ctx context.Context, id session.SessionID, maxMessages, maxLen 
 	if err != nil {
 		return "", err
 	}
-	return FormatPreviewMessages(state.tree.branch(maxMessages), maxLen), nil
+	messages, err := state.tree.branch(ctx, id.Path, maxMessages)
+	return FormatPreviewMessages(messages, maxLen), err
 }
 
 func scanPreview(ctx context.Context, id session.SessionID, st os.FileInfo, previous savedPreview) (savedPreview, error) {
@@ -53,10 +59,15 @@ func scanPreview(ctx context.Context, id session.SessionID, st os.FileInfo, prev
 	if state.tree.nodes == nil {
 		state = savedPreview{id: id, tree: previewTree{nodes: make(map[string]previewEntry)}}
 	}
-	r, err := session.Resume(id.Path, state.cp)
-	if err != nil {
-		return savedPreview{}, err
+	r := state.reader
+	if r == nil {
+		var err error
+		r, err = session.Resume(id.Path, state.cp)
+		if err != nil {
+			return savedPreview{}, err
+		}
 	}
+	state.reader = nil
 	for i := 0; i < previewBatches; i++ {
 		entries, cp, err := r.Next(ctx, previewChunk)
 		if err != nil {
@@ -75,7 +86,11 @@ func scanPreview(ctx context.Context, id session.SessionID, st os.FileInfo, prev
 			return savedPreview{}, err
 		}
 		state.cp = cp
+		r.CompactPending()
 		if r.Scanned() >= st.Size() {
+			if r.Scanned() > cp.Offset {
+				state.reader = r
+			}
 			state.stat = st
 			return state, nil
 		}
@@ -101,7 +116,11 @@ func (t *previewTree) add(entries []session.Entry) error {
 		if t.keys > PreviewMaxBytes {
 			return errors.New("session exceeds preview tree size limit")
 		}
-		t.nodes[e.ID] = previewEntry{e.ParentID, message}
+		node := previewEntry{parent: e.ParentID, body: message}
+		if message.Content != "" {
+			node.start, node.end = e.Start, e.End
+		}
+		t.nodes[e.ID] = node
 		t.order = append(t.order, e.ID)
 		t.bytes += len(message.Content)
 		for t.bytes > PreviewMaxBytes/2 && t.head < len(t.order) {
@@ -118,24 +137,36 @@ func (t *previewTree) add(entries []session.Entry) error {
 
 func (t *previewTree) cost() int { return t.bytes + t.keys }
 
-func (t *previewTree) branch(limit int) []Message {
+func (t *previewTree) branch(ctx context.Context, path string, limit int) (_ []Message, err error) {
 	if len(t.order) == 0 {
-		return nil
+		return nil, nil
 	}
-	limit = max(0, limit)
-	if limit == 0 {
+	if limit <= 0 {
 		limit = previewEntries
 	}
+	var recovered previewRecovery
+	defer func() { err = errors.Join(err, recovered.close()) }()
 	var result []Message
-	for id, steps := t.order[len(t.order)-1], 0; id != "" && steps < len(t.order) && len(result) < limit; steps++ {
+	remaining := PreviewMaxBytes / 2
+	for id, steps := t.order[len(t.order)-1], 0; id != "" && steps < len(t.order) && len(result) < limit && remaining > 0; steps++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		node := t.nodes[id]
-		if node.body.Content != "" {
-			result = append(result, node.body)
+		body := node.body
+		if body.Content == "" && node.end != 0 {
+			body, err = recovered.read(path, id, node)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if body.Content != "" {
+			body.Content = clipText(body.Content, remaining)
+			remaining -= len(body.Content)
+			result = append(result, body)
 		}
 		id = node.parent
 	}
-	for i, j := 0, len(result)-1; i < j; i, j = i+1, j-1 {
-		result[i], result[j] = result[j], result[i]
-	}
-	return result
+	slices.Reverse(result)
+	return result, nil
 }

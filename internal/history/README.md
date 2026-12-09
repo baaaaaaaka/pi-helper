@@ -16,13 +16,15 @@
 SQLite 缓存默认上限 512 MiB。写入事务先淘汰旧预览，再淘汰冷目录条目。
 无法读取缓存时从原始会话提供最近页。确认损坏后，后台重建派生索引。
 文件头未写完时记录路径，后续刷新会跟踪它，列表等有效会话头出现后才显示。
-摘要从前部读取首条提示，从尾部最多 256 KiB 查找最近改名。只读缓存遇锁立即返回。
-预览最多处理 100,000 条 entry，超限返回错误。进程内保留有界分支树和检查点，
-文件追加时先验证检查点再继续扫描。重写或缓存淘汰后重读。
+摘要从前部读取首条提示，从尾部查找最近改名。文件身份、前缀和旧尾部匹配时，
+索引只检查附加区间。超过首次尾部扫描预算的文件仍可列出。缓存启动页使用同一个
+SQLite 读快照核对根目录和会话，遇锁立即返回。
+预览最多处理 100,000 条 entry。分段追加保留未完成记录的扫描位置和有界前缀。
+缓存淘汰正文后，按当前分支及版本核对后补读对应记录。重写后重新扫描。
 Pi 会话文件只读。缓存诊断回调可以从不同工作协程调用。
 
 ```sh
 go test -race -count=1 ./internal/history/...
-go test -run '^$' -bench BenchmarkPreviewAfterAppend -benchmem ./internal/history
+go test -run '^$' -bench 'Benchmark(Preview|Summary)AfterAppend' -benchmem ./internal/history
 ./scripts/check.sh
 ```

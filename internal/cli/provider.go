@@ -21,10 +21,14 @@ import (
 )
 
 func (r *cliRuntime) providerManager() *provider.Manager {
+	return r.providerManagerWithProbe(r.probe)
+}
+
+func (r *cliRuntime) providerManagerWithProbe(probe provider.GenerateProbe) *provider.Manager {
 	return provider.New(provider.Options{
 		ConfigPath: r.configPath, ModelsPath: filepath.Join(r.agentDir, "models.json"),
 		Secrets: secrets.New(filepath.Join(filepath.Dir(r.configPath), "secrets.sqlite")),
-		Fetch:   r.fetchPackage, Transport: r.transport, Generate: r.probe,
+		Fetch:   r.fetchPackage, Transport: r.transport, Generate: probe,
 	})
 }
 

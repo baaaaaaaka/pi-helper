@@ -10,7 +10,7 @@ OpenSSH 的动态 SOCKS5 转发。栈负责后端健康探测、恢复和连接�
 - `localproxy.CompileHostRules` 验证并复制最多 256 条规则。将结果传给
   `stack.Options.Routes` 或 `localproxy.Options.Routes`。
 - `config.Store` 在 `config.sqlite` 中保存 SSH profile 和代理实例。
-  `config.LoadPathReadOnly` 用于只读调用。
+  `config.LoadPathReadOnly` 用于只读调用。`LoadPathReadOnlyNow` 遇锁立即返回。
 - `manager.HealthClient` 检查实例身份和 CONNECT 能力。实例的受保护更新
   使用 owner token 与 broker epoch。`proxysupervisor.Render` 生成 systemd、
   launchd 和 Windows 计划任务定义，调用方负责安装和运行。
@@ -23,7 +23,8 @@ OpenSSH 的动态 SOCKS5 转发。栈负责后端健康探测、恢复和连接�
   SSH 路由拨号失败返回 HTTP 502。已选直连的请求独立于 SSH 恢复。
 - SSH 恢复验证成功后替换 SOCKS 后端。本机 HTTP 监听地址保持稳定。
   健康端点 `/_pih_proxy/health` 报告 SSH 后端的可用性。
-- 普通 HTTP 转发移除代理认证头。CONNECT 的 TCP 读写方向可独立关闭。
+- 普通 HTTP 转发移除代理认证头。上游截断正文时终止下游响应。
+  CONNECT 先转发 HTTP 读取器缓存的隧道字节。TCP 读写方向可独立关闭。
 - 健康检查只访问指定回环地址，遇到 HTTP 重定向即结束检查。
 - SSH 配置别名的唤醒检查只探测 SSH 端点或首个跳板。能力目标通过 SOCKS 探测。
 - SQLite 中的 profile、SSH 参数、实例和恢复预算使用类型化字段。

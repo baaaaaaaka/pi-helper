@@ -196,3 +196,39 @@ func BenchmarkHistoryBindings(b *testing.B) {
 		}
 	})
 }
+
+func TestHistoryStatusDiscoversTeamsConfiguredAfterFirstRead(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "auth.sqlite")
+	t.Setenv("PIH_TEAMS_AUTH_CONFIG", path)
+	t.Setenv("PIH_TEAMS_AUTH_PROFILE", "late-setup")
+	t.Setenv("PIH_TEAMS_FULL_TENANT_ID", "")
+	t.Setenv("PIH_TEAMS_TENANT_ID", "")
+	r := NewHistoryStatusReader(filepath.Join(root, "run"), root)
+	got, err := r.readTeams()
+	testOK(t, err)
+	if len(got) != 0 {
+		t.Fatalf("unconfigured Teams bindings: %v", got)
+	}
+	const tenant = "tenant-late-setup"
+	testOK(t, chteams.UpdateAuthConfig(path, map[string]string{"tenant_id": tenant}))
+	cfg := teamsScope(root, tenant, "late-setup")
+	snapshot := cfg.historyBindingsPath()
+	testOK(t, os.MkdirAll(filepath.Dir(snapshot), 0700))
+	id := historyTestID(root, "later")
+	st, err := store.Open(filepath.Join(root, "core.sqlite"))
+	testOK(t, err)
+	t.Cleanup(func() { testOK(t, st.Close()) })
+	_, err = st.Acquire(store.Ident{Host: "fixture", PID: 1})
+	testOK(t, err)
+	addHistoryBinding(t, st, id, "chat")
+	var publisher historyBindingsPublisher
+	testOK(t, publisher.publish(t.Context(), st, 1, time.Unix(10, 0), func(s historyBindingsSnapshot) error {
+		return writeHistoryBindings(snapshot, s)
+	}))
+	got, err = r.readTeams()
+	testOK(t, err)
+	if !reflect.DeepEqual(got, []session.SessionID{id}) {
+		t.Fatalf("binding after setup = %v", got)
+	}
+}

@@ -33,6 +33,12 @@ CREATE TABLE IF NOT EXISTS pih_provider_model (
  recommended_rank INTEGER, requires_proxy INTEGER NOT NULL CHECK(requires_proxy IN (0,1)),
  PRIMARY KEY(provider,slot,model)
 ) STRICT;
+CREATE TABLE IF NOT EXISTS pih_provider_schedule (
+ provider TEXT PRIMARY KEY, next_attempt_at INTEGER NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS pih_provider_models_path (
+ provider TEXT PRIMARY KEY, path TEXT NOT NULL
+) STRICT;
 CREATE TABLE IF NOT EXISTS pih_provider_publish (
  id INTEGER PRIMARY KEY CHECK(id=1), provider TEXT NOT NULL, before TEXT NOT NULL, after TEXT NOT NULL
 ) STRICT;

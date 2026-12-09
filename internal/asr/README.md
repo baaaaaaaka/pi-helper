@@ -21,6 +21,8 @@ On Windows, the process launcher uses extended executable paths so the
 loader can find app-local DLLs in the content-addressed cache.
 It starts each process suspended and resumes it after it joins its Job Object.
 External commands that exceed the transcript output limit return an error.
+The stderr capture consumes every write and retains the last 16 KiB.
+After an external command exits, inherited pipes have a bounded drain time.
 
 The server uses a private key and binds to IPv4 loopback. The managed
 backend serializes requests, caps inference at four threads, uses CPU on

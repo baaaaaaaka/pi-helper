@@ -204,3 +204,49 @@ func BenchmarkSameProviderSync(b *testing.B) {
 		b.Fatalf("same sync rewrote or reverified models: %v", err)
 	}
 }
+
+func TestProviderKeyScopedToConfig(t *testing.T) {
+	a, b := newHarness(t), newHarness(t)
+	a.add(t)
+	b.p.configPath = filepath.Join(filepath.Dir(a.p.configPath), "b.sqlite")
+	b.p.keys = a.p.keys
+	b.manifest.ID = "other"
+	b.p.transport = transportFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("{}"))}, nil
+	})
+	b.p.generate = func(context.Context, ProbeModel) error { return nil }
+	plan, err := b.p.Prepare(t.Context(), "https://fake.example/other.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.p.Add(t.Context(), plan, "different-key"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		p    *Manager
+		want string
+	}{{a.p, "test-key"}, {b.p, "different-key"}} {
+		key, err := tc.p.secret(t.Context(), a.manifest.Secret.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if key != tc.want {
+			t.Fatal("provider read another configuration's key")
+		}
+	}
+}
+
+func TestAlternateModelsPathCannotChangeOriginalOwnership(t *testing.T) {
+	h := newHarness(t)
+	h.add(t)
+	other := alternateModelsPath(t, h.p)
+	_, _ = other.Sync(t.Context(), "fake")
+	h.manifest.Version = "2"
+	h.manifest.Models[0].Name = "Updated model"
+	if _, err := h.p.Sync(t.Context(), "fake"); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(modelsFile(t, h.p), []byte("Updated model")) {
+		t.Fatal("switching models path lost ownership of the original model name")
+	}
+}

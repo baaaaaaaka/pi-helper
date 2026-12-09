@@ -29,7 +29,11 @@ func (c *Catalog) Preview(ctx context.Context, id session.SessionID, maxMessages
 	if err != nil {
 		return "", err
 	}
-	body = FormatPreviewMessages(state.tree.branch(maxMessages), 0)
+	messages, err := state.tree.branch(ctx, id.Path, maxMessages)
+	if err != nil {
+		return "", err
+	}
+	body = FormatPreviewMessages(messages, 0)
 	after, err := os.Stat(id.Path)
 	if err != nil {
 		return "", err
@@ -67,17 +71,25 @@ func (c *Catalog) takePreview(id session.SessionID, st os.FileInfo) savedPreview
 	return savedPreview{}
 }
 
+func (s savedPreview) cost() int {
+	extra := 0
+	if s.reader != nil {
+		extra = previewReaderBytes
+	}
+	return s.tree.cost() + extra
+}
+
 func (c *Catalog) rememberPreview(state savedPreview) {
 	const maxCachedTrees = 6
-	if state.cp.Offset == 0 || state.tree.cost() > PreviewMaxBytes {
+	if state.cp.Offset == 0 || state.cost() > PreviewMaxBytes {
 		return
 	}
 	c.previewMu.Lock()
 	defer c.previewMu.Unlock()
 	c.previews = slices.DeleteFunc(c.previews, func(old savedPreview) bool { return old.id == state.id })
-	remaining, cost := 0, state.tree.cost()
+	remaining, cost := 0, state.cost()
 	for _, old := range c.previews[:min(len(c.previews), maxCachedTrees-1)] {
-		cost += old.tree.cost()
+		cost += old.cost()
 		if cost > PreviewMaxBytes {
 			break
 		}

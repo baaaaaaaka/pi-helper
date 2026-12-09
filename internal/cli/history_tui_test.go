@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"net"
 	"os"
@@ -86,12 +87,76 @@ func TestHistoryProxyTogglePersistsAndBrowsesAgain(t *testing.T) {
 		return nil, "", nil
 	}
 	err := browseHistory(t.Context(), tui.Options{ProxyConfigured: true}, run,
-		func(toggle tui.ProxyToggleRequested) error { return o.toggleHistoryProxy(cmd, toggle) })
+		func(toggle tui.ProxyToggleRequested) error { return o.toggleHistoryProxy(cmd, toggle) }, nil)
 	if err != nil || visits != 2 {
 		t.Fatalf("browse visits=%d, error=%v", visits, err)
 	}
 	cfg, err := o.readConfig()
 	if err != nil || cfg.ProxyEnabled == nil || !*cfg.ProxyEnabled {
 		t.Fatalf("proxy preference = %v, %v", cfg.ProxyEnabled, err)
+	}
+}
+
+func TestHistoryTUIDoesNotWaitOnLockedConfiguration(t *testing.T) {
+	path, release := holdHistoryConfigLock(t)
+	defer release()
+	root := (&rootOptions{configPath: path}).command()
+	cmd, _, err := root.Find([]string{"tui"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := rootOptions{configPath: path}
+	if _, pending, err := o.historyStartupConfig(cmd, t.TempDir(), ""); err != nil || !pending {
+		t.Fatalf("locked history config = pending %t, %v", pending, err)
+	}
+	var out bytes.Buffer
+	code := Execute(t.Context(), []string{"--config", path, "tui"}, strings.NewReader(""), &out, &out)
+	if code != 1 || !strings.Contains(out.String(), "History TUI requires an interactive terminal") {
+		t.Fatalf("history startup = %d: %s", code, &out)
+	}
+}
+
+func holdHistoryConfigLock(t *testing.T) (string, func()) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.sqlite")
+	store, err := config.NewStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Load(); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(t.Context(), "BEGIN EXCLUSIVE"); err != nil {
+		t.Fatal(err)
+	}
+	return path, func() {
+		if _, err := db.ExecContext(t.Context(), "ROLLBACK"); err != nil {
+			t.Error(err)
+		}
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+func TestHistoryUpdateRequestRunsUpgrade(t *testing.T) {
+	o := rootOptions{}
+	opts := tui.Options{CheckUpdate: o.historyUpdateCheck("v1.2.3")}
+	ran := false
+	err := browseHistory(t.Context(), opts, func(_ context.Context, opts tui.Options) (*tui.Selection, attach.Reason, error) {
+		if opts.CheckUpdate == nil {
+			t.Fatal("released build has no update check")
+		}
+		return nil, "", tui.UpdateRequested{}
+	}, nil, func() error {
+		ran = true
+		return nil
+	})
+	if err != nil || !ran {
+		t.Fatalf("upgrade action = %t, %v", ran, err)
 	}
 }

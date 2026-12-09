@@ -80,7 +80,8 @@ func appendBulkPiTurn(s *scenario, path, prompt, progress, answer string) {
 	}
 	appendPiBytes(s, path, []byte(`{"type":"message","message":"`+badMark+"\n"))
 	last := piEntry(at, 8, answer)
-	last["parentId"] = "00000006"
+	appendPiBytes(s, path, []byte(`{"type":"message","id":"00000007","parentId":"00000006","message":{"role":42}}`+"\n"))
+	last["parentId"] = "00000007"
 	appendPiBytes(s, path, encodePiEntry(s, last))
 	s.TrackHistory(path,
 		harness.HistoryRecord{At: at, Kind: "user", Text: prompt},
