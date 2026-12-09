@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -63,7 +64,7 @@ func (m *Manager) Acquire(key string) (*Holder, error) {
 	if err != nil {
 		return nil, err
 	}
-	if current.State == Held && !lease.ProcessGone(m.self, current.Owner, current.ClaimedAt) {
+	if current.State == Held && !m.WriterGone(current) {
 		return nil, ErrBusy
 	}
 	if gen == maxGeneration {
@@ -74,6 +75,23 @@ func (m *Manager) Acquire(key string) (*Holder, error) {
 		return nil, err
 	}
 	return &Holder{manager: m, file: file, kind: kind}, nil
+}
+
+// WriterGone uses the current process table only with a matching kernel
+// and PID namespace. Another boot with the same hostname is ambiguous.
+func (m *Manager) WriterGone(s Snapshot) bool {
+	if s.State != Held {
+		return true
+	}
+	if m.self.Boot == "" || m.self.Boot != s.Owner.Boot ||
+		m.self.PIDNS != s.Owner.PIDNS || (runtime.GOOS == "linux" && m.self.PIDNS == "") {
+		return false
+	}
+	self := m.self
+	if self.PIDNS != "" {
+		self.Host = s.Owner.Host
+	}
+	return lease.ProcessGone(self, s.Owner, s.ClaimedAt)
 }
 
 // Inspect reports the write lease observed for key without changing it.

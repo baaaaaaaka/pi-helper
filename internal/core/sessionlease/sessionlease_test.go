@@ -164,3 +164,14 @@ func BenchmarkAcquireRelease(b *testing.B) {
 		mustRelease(b, acquire(b, m, sessionID))
 	}
 }
+
+func TestSameHostnameDifferentBootDoesNotStealSession(t *testing.T) {
+	root := t.TempDir()
+	at := func() time.Time { return time.Unix(1, 0) }
+	local := lease.Local("duplicate-hostname", "kernel-local")
+	remote := local
+	remote.Boot = "kernel-other"
+	old := acquire(t, manager(t, root, remote, at), sessionID)
+	defer mustRelease(t, old)
+	busy(t, manager(t, root, local, fixedClock), sessionID)
+}

@@ -57,56 +57,34 @@ func (e *Engine) applyModelEffort(ctx context.Context, j cmdJob, c modelChat, mo
 		e.wakeRunner(c.cs.id)
 		return
 	}
-	changed := false
+	oldModel, oldEffort := currentSettings(c, c.th)
+	newModel, newEffort := TurnSettings(c.models, model, effort)
+	changed := oldModel != newModel || oldEffort != newEffort
+	live := false
+	if changed {
+		var err error
+		live, err = e.applyLiveSettings(ctx, c.th.ThreadID, newModel, newEffort)
+		if err != nil {
+			e.reply(j, catalogText("modelcmds.load-model-chat.could-not-read-this-chat-s", userError(err.Error())), nil)
+			e.wakeRunner(c.cs.id)
+			return
+		}
+	}
 	err := e.replyIn(j, func(tx *store.Tx) (string, error) {
-		th, exists, err := tx.Thread(c.cs.id)
+		expectedThread := ""
+		if live {
+			expectedThread = c.th.ThreadID
+		}
+		settings := store.Thread{Model: model, ModelSource: modelSrc, Effort: effort, EffortSource: effortSrc}
+		th, update, err := e.storeChatSettings(tx, c, settings, expectedThread)
 		if err != nil {
 			return "", err
 		}
-		if !exists {
-			th, err = e.newChatThread(tx, c.cs.id, c.th.Cwd)
-			if err != nil {
-				return "", err
-			}
-		}
-		stored := th
-		previousEffort := firstNonEmpty(th.PendingEffort, th.Effort)
-		if c.control && previousEffort == "" {
-			previousEffort = ctlEffortFallback
-		}
-		oldModel, oldEffort := TurnSettings(c.models, firstNonEmpty(th.PendingModel, th.Model), previousEffort)
-		newModel, newEffort := TurnSettings(c.models, model, effort)
-		changed = oldModel != newModel || oldEffort != newEffort
-		if changed {
-			th.SettingsVersion++
-		}
-		th.Model, th.ModelSource, th.PendingModel = model, modelSrc, ""
-		th.Effort, th.EffortSource, th.PendingEffort = effort, effortSrc, ""
-		if !exists || stored != th {
-			if err = tx.Bind(th); err != nil {
-				return "", err
-			}
-		}
-		// Pi applies settings when it accepts the next request. Interrupting
-		// the live run would consume a second provider request for the same work.
+		changed = update
 		if _, native := transcript.ParsePiThreadID(th.ThreadID); changed && !native {
-			open, x := tx.OpenTurnsOf(c.cs.id)
-			if x != nil {
-				return "", x
-			}
-			for _, tr := range open {
-				if tr.Steering {
-					continue
-				}
-				if tr.State == store.TurnStarting || tr.State == store.TurnRunning || (tr.State == store.TurnQueued && tr.RetryDeadline != 0) {
-					if x = tx.BeginModelSwitch(tr); x != nil {
-						return "", x
-					}
-					return text + "\nThe active task will stop and continue automatically with these settings.", nil
-				}
-			}
+			return modelSettingsReply(tx, th.ConvID, text)
 		}
-		return text + "\nThese settings apply when this chat next starts work.", nil
+		return nextWorkSettingsReply(text), nil
 	})
 	if err != nil {
 		return
@@ -117,6 +95,79 @@ func (e *Engine) applyModelEffort(ctx context.Context, j cmdJob, c modelChat, mo
 		e.mu.Unlock()
 	}
 	e.wakeRunner(c.cs.id)
+}
+
+func (e *Engine) storeChatSettings(tx *store.Tx, c modelChat, settings store.Thread, expectedThread string) (store.Thread, bool, error) {
+	th, exists, err := tx.Thread(c.cs.id)
+	if err != nil {
+		return th, false, err
+	}
+	if !exists {
+		th, err = e.newChatThread(tx, c.cs.id, c.th.Cwd)
+		if err != nil {
+			return th, false, err
+		}
+	}
+	if expectedThread != "" && th.ThreadID != expectedThread {
+		return th, false, store.ErrState
+	}
+	stored := th
+	oldModel, oldEffort := currentSettings(c, th)
+	newModel, newEffort := TurnSettings(c.models, settings.Model, settings.Effort)
+	changed := oldModel != newModel || oldEffort != newEffort
+	if changed {
+		th.SettingsVersion++
+	}
+	th.Model, th.ModelSource, th.PendingModel = settings.Model, settings.ModelSource, ""
+	th.Effort, th.EffortSource, th.PendingEffort = settings.Effort, settings.EffortSource, ""
+	if !exists || stored != th {
+		err = tx.Bind(th)
+	}
+	return th, changed, err
+}
+
+func currentSettings(c modelChat, th store.Thread) (string, string) {
+	effort := firstNonEmpty(th.PendingEffort, th.Effort)
+	if c.control && effort == "" {
+		effort = ctlEffortFallback
+	}
+	return TurnSettings(c.models, firstNonEmpty(th.PendingModel, th.Model), effort)
+}
+
+func (e *Engine) applyLiveSettings(ctx context.Context, thread, model, effort string) (bool, error) {
+	if _, native := transcript.ParsePiThreadID(thread); !native {
+		return false, nil
+	}
+	agent, ok := e.ag.(interface {
+		ApplyLiveSettings(context.Context, string, string, string) (bool, error)
+	})
+	if !ok {
+		return false, nil
+	}
+	return agent.ApplyLiveSettings(ctx, thread, model, effort)
+}
+
+func modelSettingsReply(tx *store.Tx, conv int64, text string) (string, error) {
+	open, err := tx.OpenTurnsOf(conv)
+	if err != nil {
+		return "", err
+	}
+	for _, tr := range open {
+		if tr.Steering {
+			continue
+		}
+		if tr.State == store.TurnStarting || tr.State == store.TurnRunning || (tr.State == store.TurnQueued && tr.RetryDeadline != 0) {
+			if err := tx.BeginModelSwitch(tr); err != nil {
+				return "", err
+			}
+			return text + "\nThe active task will stop and continue automatically with these settings.", nil
+		}
+	}
+	return nextWorkSettingsReply(text), nil
+}
+
+func nextWorkSettingsReply(text string) string {
+	return text + "\nThese settings apply when this chat next starts work."
 }
 
 // tryModelSwitch interrupts only the pinned run. Unlike user cancellation it

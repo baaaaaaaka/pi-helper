@@ -51,17 +51,24 @@ func progressKey(tr store.Turn, seq int) string {
 	return key
 }
 
-func (e *Engine) waitForWriter(ctx context.Context, cs *convState, tr store.Turn, out TurnOutcome) {
+func (e *Engine) waitForHost(ctx context.Context, cs *convState, tr store.Turn, out TurnOutcome) {
 	next := e.now().Add(e.t.CapacityBackoff)
+	source := "host_capacity"
+	if out.ActiveWriter {
+		source = "active_writer"
+	}
 	if !e.commitFinish(ctx, tr, func(tx *store.Tx) error {
 		if err := tx.RecordRecovery(store.RecoveryEvidence{TurnID: tr.ID, Attempt: tr.Attempt,
-			Source: "active_writer", Observation: out.Status, Acceptance: "rejected", RetryOwner: "cxp",
+			Source: source, Observation: out.Status, Acceptance: "rejected", RetryOwner: "cxp",
 			Decision: "retry", Reason: out.Error, ThreadID: tr.ThreadID, CodexTurnID: tr.CodexTurnID,
 			RetryDeadline: tr.RetryDeadline, NextAttemptAt: ms(next)}); err != nil {
 			return err
 		}
 		if err := tx.RequeueTurn(tr.ID, tr.RetryDeadline, "", ""); err != nil {
 			return err
+		}
+		if !out.ActiveWriter {
+			return nil
 		}
 		return e.enqueueStatus(tx, cs.id, fmt.Sprintf("turn:%d:writer", tr.ID),
 			"This session is read-only while another Pi window is open. The request is queued and will run when that window closes.")
