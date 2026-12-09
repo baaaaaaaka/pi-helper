@@ -100,3 +100,4 @@
 - 07:51 F10 合并：Ubuntu 的偶发失败同样是 engine 包接近 10 分钟期限（无 sender 漏唤醒；队首按单聊天发送间隔排期）；相关测试改为测试节拍与事件等待；macOS socket 测试改为等待协议响应。CI Linux 包超时也改为 20 分钟。推送
 - 08:22 CI run 48190730907 全绿（macOS/Windows/Ubuntu 原生、交叉编译、Linux 离线集成）。剩余需用户批准：pih 首个预发布（release.yml）与 live canary
 - 09:59 用户批准：发布 v0.0.1-rc.1（已打 tag 并推送，release run 48209364502）；Teams 实测；README 改为英文默认 + 中文版（M29 已派发；仓库与 cxp 均无 LICENSE 文件，待用户决定）
+- Teams 实测计划（用户已同意）：①release 完成后用 install.sh 安装 v0.0.1-rc.1；②`pih teams auth`/`pih teams setup`（设备码登录需用户操作一次）；③`pih teams service` 启动；④用 pih 自己保存的 Graph token，以 owner 身份向 control chat / work chat 发测试消息（与真实用户输入等价），用 `pih teams read` 观察回复：new → prompt → ACK/进度/final/通知、steer、queue、cancel、model/effort、语音转写、公式、fork、park；⑤与正在运行的 cxp 共存、互不干扰（独立 control chat 与 marker 前缀）。
