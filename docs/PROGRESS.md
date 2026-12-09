@@ -121,3 +121,4 @@
 - 13:08 实测问题 #8：公式没有渲染成图片，回答里显示为 TeX 代码块（Graph 消息无 hostedContents）；daemon 日志无 math 相关记录。已确认模型输出了 <m>…</m>，所以是渲染失败后回退；需要查：安装版 runtime 里是否有 pih-math 依赖与 Node、渲染失败是否被静默回退且没有日志。
 - 13:08 R1（进度输出、provider 本地路径与重试、退出码、undici 警告）与 M29（英文 README + README.zh-CN.md + 用户文档）合并。派发 R2（公式渲染失败、teams setup 清单、模型文案与 R3 不符、登录后 exit 255）
 - 13:10 实测通过：helper fork（先固定截止点、历史确认后才发链接）；fork 子 chat id 在 /tmp/pih-research/live/fork1.id；cxp 仍在正常运行（0.1.24，登录有效）
+- 13:11 实测问题 #9：fork 出的子 chat（/tmp/pih-research/live/fork1.id）里发的第一条消息 2 分钟后仍没有 ACK、没有被处理（父 chat 正常）；daemon 日志无记录。另：fork 的历史导入里公式同样以 TeX 显示（同 #8）。
