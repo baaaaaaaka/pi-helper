@@ -1,0 +1,57 @@
+{
+  "generated_at": "2026-12-09T02:26:21Z",
+  "releases": [
+    {
+      "assets": [
+        {
+          "name": "checksums.txt"
+        },
+        {
+          "name": "install.ps1"
+        },
+        {
+          "name": "install.sh"
+        },
+        {
+          "name": "pih-auto-update-p2.txt"
+        },
+        {
+          "name": "pih_0.0.1-rc.1_darwin_amd64"
+        },
+        {
+          "name": "pih_0.0.1-rc.1_darwin_arm64"
+        },
+        {
+          "name": "pih_0.0.1-rc.1_linux_amd64"
+        },
+        {
+          "name": "pih_0.0.1-rc.1_linux_arm64"
+        },
+        {
+          "name": "pih_0.0.1-rc.1_windows_amd64.exe"
+        },
+        {
+          "name": "pih_0.0.1-rc.1_windows_arm64.exe"
+        },
+        {
+          "name": "pih_runtime_0.0.1-rc.1.tar.gz"
+        },
+        {
+          "name": "teams-auth-bootstrap.ps1"
+        },
+        {
+          "name": "teams-auth-bootstrap.sh"
+        }
+      ],
+      "draft": false,
+      "name": "v0.0.1-rc.1",
+      "prerelease": true,
+      "priority": "p2",
+      "published_at": "2026-12-09T02:26:04Z",
+      "tag_name": "v0.0.1-rc.1",
+      "version": "0.0.1-rc.1"
+    }
+  ],
+  "repo": "baaaaaaaka/pi-helper",
+  "version": 1
+}
