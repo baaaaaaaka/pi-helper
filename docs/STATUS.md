@@ -1,5 +1,10 @@
 # pih 状态（每小时更新，最新在上）
 
+## 2026-12-09 13:15
+- v0.0.1-rc.1 已发布（预发布）。README 改为英文默认 + README.zh-CN.md。
+- Teams 实测（真实账号、真实模型，与 cxp 共存）：已通过——control chat 就绪与 help、new 创建 work chat、提问与 ACK/工具执行/最终回答/模型附加行、完成通知（@ 提醒、生成标题、链接）、运行中 steer、排队、helper cancel、model/effort list、status、fork 流程本身。cxp 不受影响。
+- 实测发现并在修：setup 读取 cxp 代理配置报错（已修）、setup 无进度输出、provider 本地路径、成功后 exit 255、undici 警告（R1 已修并合并）；公式渲染失败回退为 TeX、teams setup 清单命令不存在、模型文案与 R3 不符（R2 在修）；fork 之后父子 work chat 都不再处理新消息（R3 在修，优先级最高）。语音实测等 R3 修好后进行。修完后发 rc.2 并重新实测。
+
 ## 2026-12-09 08:22
 - CI 全绿（run 48190730907）：macOS、Windows、Ubuntu 原生检查，6 平台交叉编译，Linux 离线集成（176 个 E2E 场景、终端矩阵、安装旅程、性能预算）。
 - ASR 资产 r2 已发布并在 7 个平台验证。
