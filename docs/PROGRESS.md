@@ -181,3 +181,4 @@
 - 01:19 W2 合并，推送等 CI
 - 01:47 CI 48360244951 全绿（三平台原生 + Linux 离线集成）。打 v0.0.1-rc.4
 - 01:58 rc.4 release 的 CI 被一个偶发 Node 测试挡住（宿主 socket 未就绪就连接，ECONNREFUSED）→ W3；修好后打 rc.5（不移动 rc.4 tag）
+- 02:08 W3 合并，推送等 CI，全绿后打 rc.5
