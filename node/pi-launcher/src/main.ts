@@ -8,7 +8,8 @@ import { processIdentity } from "../../pih-control/src/identity.ts";
 import { canonical } from "../../pih-control/src/session-path.ts";
 import { identify, LAUNCHER_PID_ENV } from "../../pih-bridge/src/identity.ts";
 import { forRestart, forSession, forTrust, invalidSessionArgs, nativeCommand } from "./args.ts";
-import { createGuard, protectRename, protectReplacements } from "./guard.ts";
+import { protectRename } from "../../pih-control/src/session-selector.ts";
+import { createGuard, protectReplacements } from "./guard.ts";
 import { HeldSessionError, SessionLocks } from "./locks.ts";
 import { loadPi } from "./pi.ts";
 import type { NativePi } from "./pi.ts";
@@ -92,7 +93,7 @@ async function runSession(native: NativePi, parsed: Args, args: string[], cwd: s
         return next.kind === "restart" ? forRestart(args, next.path, where.sessionDir) : undefined;
     });
     const restoreRuntime = protectReplacements(native, locks, guard);
-    const restoreRename = protectRename(native);
+    const restoreRename = protectRename(pi.SessionSelectorComponent.prototype);
     const previousPid = process.env[LAUNCHER_PID_ENV];
     process.env[LAUNCHER_PID_ENV] = String(process.pid);
     try {

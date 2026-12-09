@@ -1,15 +1,9 @@
-import { basename, dirname } from "node:path";
+import { dirname } from "node:path";
 import { installWriteBarrier } from "../../pih-control/src/write-barrier.ts";
-import { canonical, contains } from "../../pih-control/src/session-path.ts";
+import { canonical, contains, sessionStorageRoot } from "../../pih-control/src/session-path.ts";
 import type { LeaseOptions, Owner } from "../../pih-control/src/session-lease.ts";
 
 const MAX_ROOTS = 8;
-function storageRoot(directory: string) {
-    const project = basename(directory);
-    const root = dirname(directory);
-    // Explicit paths can point into a different Pi profile's default sessions directory.
-    return project.startsWith("--") && project.endsWith("--") && basename(root) === "sessions" ? root : directory;
-}
 
 type Barrier = ReturnType<typeof installWriteBarrier>;
 
@@ -39,7 +33,7 @@ export class SessionLocks {
             },
         };
         try {
-            for (const root of roots) this.scope(storageRoot(canonical(root)));
+            for (const root of roots) this.scope(sessionStorageRoot(canonical(root)));
         } catch (error) {
             this.close();
             throw error;
@@ -61,7 +55,7 @@ export class SessionLocks {
         const path = canonical(file);
         this.contender = undefined;
         try {
-            return this.scope(storageRoot(dirname(path))).pin(path);
+            return this.scope(sessionStorageRoot(dirname(path))).pin(path);
         } catch (error) {
             if ((error as NodeJS.ErrnoException).code !== "EBUSY") throw error;
             throw new HeldSessionError(path, this.contender, error as Error);

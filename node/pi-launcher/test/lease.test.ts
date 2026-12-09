@@ -119,3 +119,20 @@ test("P1-16 CLI and RPC forks publish a locked child and preserve source history
     const blockedClone = await capture(start(f, ["-p", "--session", cloned, "cannot write"]));
     assert.match(blockedClone.stderr, /Session write lease is held/);
 });
+
+test("an explicit session path contends with a launcher using a custom root", { timeout: DEADLINE }, async (t) => {
+    const f = await fixture(t);
+    const custom = join(f.root, "custom");
+    const nested = join(custom, "nested");
+    const path = join(nested, "session.jsonl");
+    await mkdir(nested, { recursive: true });
+    const source = transcript(f.cwd, randomUUID());
+    await writeFile(path, source);
+    const first = rpc(f, ["--session-dir", custom, "--session", path]);
+    assert.equal((await first.send("get_state")).data.sessionFile, path);
+    const before = await bytes(path);
+    const second = await capture(start(f, ["--session", path, "--mode", "json", "--name", "unexpected"]));
+    assert.equal(second.code, 1);
+    assert.match(second.stderr, /Session write lease is held/);
+    assert.equal(await bytes(path), before);
+});

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -43,14 +44,15 @@ type SessionTarget struct {
 }
 
 type request struct {
-	ID      string         `json:"id"`
-	Type    string         `json:"type"`
-	Token   string         `json:"token,omitempty"`
-	Columns int            `json:"columns,omitempty"`
-	Rows    int            `json:"rows,omitempty"`
-	Data    string         `json:"data,omitempty"`
-	QueryID int64          `json:"queryId,omitempty"`
-	Target  *SessionTarget `json:"target,omitempty"`
+	ID          string            `json:"id"`
+	Type        string            `json:"type"`
+	Token       string            `json:"token,omitempty"`
+	Columns     int               `json:"columns,omitempty"`
+	Rows        int               `json:"rows,omitempty"`
+	Data        string            `json:"data,omitempty"`
+	QueryID     int64             `json:"queryId,omitempty"`
+	Target      *SessionTarget    `json:"target,omitempty"`
+	Environment map[string]string `json:"environment,omitempty"`
 }
 
 type event struct {
@@ -78,8 +80,7 @@ type Session struct {
 // Open authenticates and attaches. It retains terminal events that precede the
 // attach acknowledgement so the first frame can be rendered in wire order.
 func Open(ctx context.Context, endpoint Endpoint, size Size) (*Session, error) {
-	var dialer net.Dialer
-	conn, err := dialer.DialContext(ctx, "unix", endpoint.Path)
+	conn, err := hostframe.Dial(ctx, endpoint.Path, endpoint.Token)
 	if err != nil {
 		return nil, err
 	}
@@ -102,12 +103,44 @@ func connect(ctx context.Context, conn net.Conn, endpoint Endpoint, size Size) (
 	return s, nil
 }
 
+func terminalEnvironment(getenv func(string) string) map[string]string {
+	const maxEnvValue = 128
+	environment := make(map[string]string)
+	for _, key := range [...]string{"TERM", "COLORTERM", "TERM_PROGRAM", "TERMINAL_EMULATOR", "ORCA_IMAGE_PROTOCOL"} {
+		value := getenv(key)
+		if value != "" && len(value) <= maxEnvValue && printable(value) {
+			environment[key] = value
+		}
+	}
+	for _, key := range [...]string{"TMUX", "KITTY_WINDOW_ID", "GHOSTTY_RESOURCES_DIR", "WEZTERM_PANE",
+		"WARP_SESSION_ID", "WARP_TERMINAL_SESSION_UUID", "ITERM_SESSION_ID", "WT_SESSION", "ALACRITTY_WINDOW_ID"} {
+		if getenv(key) != "" {
+			environment[key] = "1"
+		}
+	}
+	return environment
+}
+
+func printable(value string) bool {
+	for _, ch := range value {
+		if ch < ' ' || ch > '~' {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Session) handshake(endpoint Endpoint, size Size) error {
 	hello, err := s.exchange(request{Type: "hello", Token: endpoint.Token})
 	if err != nil {
 		return err
 	}
-	start := request{Type: "attach", Columns: size.Columns, Rows: size.Rows}
+	start := request{
+		Type:        "attach",
+		Columns:     size.Columns,
+		Rows:        size.Rows,
+		Environment: terminalEnvironment(os.Getenv),
+	}
 	if endpoint.Target != (SessionTarget{}) {
 		var reply struct{ Target SessionTarget }
 		if err := json.Unmarshal(hello.Result, &reply); err != nil {

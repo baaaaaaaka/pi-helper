@@ -9,21 +9,31 @@ type Checkpoint = { draft: string; leaf: string | null; unpublished?: Entries };
 const MAX_CHECKPOINT = 16 * 1024 * 1024;
 const MAX_UNPUBLISHED_ENTRIES = 4096;
 
-function location(root: string, path: string, session: SessionManager) {
-    const published = fs.statSync(path, { throwIfNoEntry: false }) !== undefined;
-    const identity = JSON.stringify([path, published ? session.getSessionId() : null]);
+function location(root: string, path: string, id: string | null) {
+    const identity = JSON.stringify([path, id]);
     const key = createHash("sha256").update(identity).digest("hex");
-    return { file: join(root, "host-checkpoints", key), published };
+    return join(root, "host-checkpoints", key);
 }
 
 export function saveCheckpoint(root: string, path: string, session: SessionManager, draft: string, nonce: string) {
-    const { file, published } = location(root, path, session);
+    const published = fs.statSync(path, { throwIfNoEntry: false }) !== undefined;
+    const id = published || draft ? session.getSessionId() : null;
+    const file = location(root, path, id);
     const checkpoint: Checkpoint = { draft, leaf: session.getLeafId() };
-    if (!published) {
-        const header = session.getHeader();
-        if (!header || session.getEntryCount() > MAX_UNPUBLISHED_ENTRIES) throw new Error("Invalid unpublished session");
-        checkpoint.unpublished = [header, ...session.getEntries()];
-    }
+    if (published) return writeCheckpoint(file, checkpoint, nonce);
+    const header = session.getHeader();
+    if (!header || session.getEntryCount() > MAX_UNPUBLISHED_ENTRIES) throw new Error("Invalid unpublished session");
+    const entries: Entries = [header, ...session.getEntries()];
+    if (!draft) return writeCheckpoint(file, { ...checkpoint, unpublished: entries }, nonce);
+    const jsonl = entries.map((entry) => JSON.stringify(entry) + "\n").join("");
+    if (Buffer.byteLength(jsonl) > MAX_CHECKPOINT) throw new Error("Unpublished session is too large");
+    // Save the draft before publishing through the same staged write barrier as Pi's first turn.
+    writeCheckpoint(file, checkpoint, nonce);
+    fs.mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path, jsonl, { flag: "wx", mode: 0o600 });
+}
+
+function writeCheckpoint(file: string, checkpoint: Checkpoint, nonce: string) {
     const data = JSON.stringify(checkpoint);
     if (Buffer.byteLength(data) > MAX_CHECKPOINT) throw new Error("Host checkpoint is too large");
     fs.mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
@@ -56,7 +66,9 @@ function readCheckpoint(fd: number): Checkpoint {
 }
 
 export function restoreCheckpoint(root: string, session: SessionManager) {
-    const { file, published } = location(root, session.getSessionFile()!, session);
+    const path = session.getSessionFile()!;
+    const published = fs.statSync(path, { throwIfNoEntry: false }) !== undefined;
+    const file = location(root, path, published ? session.getSessionId() : null);
     let fd: number;
     try {
         fd = fs.openSync(file, "r");

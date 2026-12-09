@@ -20,3 +20,14 @@ test("fork selects the requested run on the active branch after navigation", () 
     assert.equal(latestForkPoint(manager, "invalid"), null);
     assert.equal(latestForkPoint(manager), answer);
 });
+
+test("fork sees a newer native final after a tracked run", () => {
+    const manager = pi.SessionManager.inMemory("/fixture");
+    const answer = manager.appendCustomEntry("answer", {});
+    manager.appendCustomEntry("pih.run", { runId: "first", outcome: "completed", entryId: answer });
+    manager.appendMessage({ role: "user", content: "native prompt", timestamp: 1 });
+    const latest = manager.appendMessage({ role: "assistant", stopReason: "stop",
+        content: [{ type: "text", text: "native answer" }], timestamp: 2 } as never);
+    assert.equal(latestForkPoint(manager), latest);
+    assert.equal(latestForkPoint(manager, "first"), answer);
+});

@@ -3,8 +3,8 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import childProcess from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
-import { basename, dirname, extname, join, resolve } from "node:path";
-import { canonical, contains, parseHeader, pathString, readHeader } from "./session-path.ts";
+import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
+import { canonical, contains, parseHeader, pathString, readHeader, sessionStorageRoot } from "./session-path.ts";
 import { createSessionLeases, sessionLeaseKey } from "./session-lease.ts";
 import type { FilePath } from "./session-path.ts";
 import type { Lease, LeaseOptions } from "./session-lease.ts";
@@ -66,7 +66,11 @@ function replacements() {
     };
 }
 
-function claimFiles(root: string, leases: ReturnType<typeof createSessionLeases>) {
+function claimFiles(root: string, options: LeaseOptions) {
+    const acquire = (path: string, kind: "path" | "id", key: string) => {
+        const directory = extname(path) === ".jsonl" ? sessionStorageRoot(dirname(path)) : root;
+        return createSessionLeases(directory, options).acquire(kind, key);
+    };
     const pinned = new Map<string, Claim>();
     const locate = (path: FilePath) => {
         const lexical = resolve(pathString(path));
@@ -78,20 +82,20 @@ function claimFiles(root: string, leases: ReturnType<typeof createSessionLeases>
             return undefined;
         }
         if (!contains(root, lexical) && !contains(root, physical)) return undefined;
-        if (!contains(root, physical) || contains(join(root, ".pih-locks"), physical) ||
+        if (!contains(root, physical) || relative(root, physical).split(sep).includes(".pih-locks") ||
             basename(physical).startsWith(INTERNAL_PREFIX)) throw restricted(lexical);
         return physical;
     };
     const promote = (claim: Claim, id: string) => {
         if (claim.id === id) return;
         if (claim.id !== undefined) throw new Error("Session header ID changed: " + claim.path);
-        claim.idLease = leases.acquire("id", sessionLeaseKey(claim.path, id));
+        claim.idLease = acquire(claim.path, "id", sessionLeaseKey(claim.path, id));
         claim.id = id;
     };
     const claim = (path: string): Claim => {
         const existing = pinned.get(path);
         if (existing) return existing;
-        const result: Claim = { path, pathLease: leases.acquire("path", path) };
+        const result: Claim = { path, pathLease: acquire(path, "path", path) };
         try {
             if (extname(path) === ".jsonl" && fs.existsSync(path)) {
                 const header = readHeader(path);
@@ -351,7 +355,7 @@ function patchDescriptors(patch: ReturnType<typeof replacements>, writes: Sessio
 
 export function installWriteBarrier(sessionRoot: string, options: LeaseOptions) {
     const root = canonical(sessionRoot);
-    const files = claimFiles(root, createSessionLeases(root, options));
+    const files = claimFiles(root, options);
     const replacement = new AsyncLocalStorage<"replacement">();
     const writes = new SessionWrites(files, replacement);
     const patch = replacements();

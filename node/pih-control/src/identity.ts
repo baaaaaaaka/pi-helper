@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { readFileSync, readlinkSync } from "node:fs";
 import type { Owner } from "./session-lease.ts";
 
@@ -17,8 +18,50 @@ function processStat(pid: number) {
     return { state: fields[0], start: fields[19] ?? "" };
 }
 
+const MAX_PROCESS_OUTPUT = 64 * 1024;
+const PROCESS_PROBE_MS = 2000;
+
+function darwinProbe(command: string, args: string[]) {
+    const result = spawnSync(command, args, { encoding: "utf8", env: { LC_ALL: "C" },
+        maxBuffer: MAX_PROCESS_OUTPUT, timeout: PROCESS_PROBE_MS });
+    if (result.error) throw result.error;
+    if (result.status !== 0 && result.stdout.trim() === "" && result.stderr.trim() === "" && command === "/bin/ps") return undefined;
+    if (result.status !== 0) throw new Error(command + ": " + result.stderr.trim());
+    return result.stdout.trim();
+}
+
+type ProcessSample = { start: string; state: string };
+
+function darwinProcessStat(pid: number): ProcessSample | undefined {
+    const output = darwinProbe("/bin/ps", ["-p", String(pid), "-o", "lstart=", "-o", "stat="]);
+    if (!output) return undefined;
+    const match = /^(.{24})\s+([^\s]+)/.exec(output);
+    if (!match) throw new Error("Invalid Darwin process start time");
+    return { start: match[1], state: match[2] };
+}
+
+export function darwinIdentity(host: string, pid: number, boot: string,
+    stat: (pid: number) => ProcessSample | undefined = darwinProcessStat) {
+    const owner = { host, pid, boot, pidNamespace: "", start: stat(pid)?.start ?? "" };
+    return {
+        owner,
+        gone(other: Owner) {
+            if (!boot || other.boot !== boot || other.host.toLowerCase() !== host.toLowerCase()) return false;
+            const current = stat(other.pid);
+            return !current || current.state.startsWith("Z") || Boolean(other.start && current.start !== other.start);
+        },
+    };
+}
+
+export function darwinProcessCommand(pid: number) {
+    return darwinProbe("/bin/ps", ["-ww", "-p", String(pid), "-o", "command="]);
+}
+
 export function processIdentity(host: string, pid: number) {
     if (!host || !Number.isSafeInteger(pid) || pid <= 0) throw new Error("Host and PID are required");
+    if (process.platform === "darwin") {
+        return darwinIdentity(host, pid, darwinProbe("/usr/sbin/sysctl", ["-n", "kern.bootsessionuuid"]) ?? "");
+    }
     const boot = readIfAvailable(() => readFileSync("/proc/sys/kernel/random/boot_id", "utf8")).trim();
     const pidNamespace = readIfAvailable(() => readlinkSync("/proc/self/ns/pid"));
     const bootStat = readIfAvailable(() => readFileSync("/proc/stat", "utf8")).match(/^btime (\d+)$/m);

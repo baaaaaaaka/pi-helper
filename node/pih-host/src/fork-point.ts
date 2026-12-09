@@ -11,6 +11,7 @@ export function latestForkPoint(manager: SessionManager, runId?: string) {
         const entry = branch[i];
         ancestors.delete(entry.id);
         if (entry.type === "custom" && entry.customType === "pih.run") {
+            if (native) return native;
             const data = entry.data;
             if (typeof data === "object" && data !== null && "outcome" in data && data.outcome === "completed" &&
                 (runId === undefined || "runId" in data && data.runId === runId) &&

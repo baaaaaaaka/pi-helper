@@ -1,4 +1,8 @@
-import type { HostEvent } from "./protocol.ts";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+import { withTerminalEnvironment } from "./protocol.ts";
+import type { HostEvent, TerminalEnvironment } from "./protocol.ts";
+import type { VirtualTerminal } from "./virtual-terminal.ts";
 
 type TuiMode = "fullscreen" | "regular";
 
@@ -45,9 +49,35 @@ export function controlInteractiveMode(mode: object, detach: () => void, report:
     }
     if (typeof shutdown === "function") {
         tui.shutdown = async (options) => {
-            if (options?.fromSignal) await shutdown.call(tui, options);
-            else detach();
+            detach();
+            await shutdown.call(tui, options);
         };
     }
     return redraw;
+}
+
+type Reconfigurable = {
+    ui: {
+        stop(options: { preserveScreen: true }): void;
+        start(): void;
+        invalidate(): void;
+    };
+    settingsManager: { getTerminalCapabilityOverrides(): Record<string, unknown> };
+    themeController: { applyFromSettings(): void };
+};
+
+export async function terminalRefresh(mode: object, terminal: VirtualTerminal, piEntry: string) {
+    const { ui, settingsManager, themeController } = mode as Partial<Reconfigurable>;
+    if (typeof ui?.stop !== "function" || typeof ui.start !== "function" || typeof ui.invalidate !== "function") return;
+    const path = createRequire(piEntry).resolve("@earendil-works/pi-tui");
+    const { detectCapabilities, setCapabilities } = await import(pathToFileURL(path).href);
+    if (typeof detectCapabilities !== "function" || typeof setCapabilities !== "function") return;
+    return (environment: TerminalEnvironment) => withTerminalEnvironment(environment, () => {
+        // Keep the existing alternate screen while Pi resets its renderer and reissues terminal queries.
+        terminal.silence(() => ui.stop({ preserveScreen: true }));
+        setCapabilities({ ...detectCapabilities(() => false), ...settingsManager?.getTerminalCapabilityOverrides?.() });
+        ui.invalidate();
+        ui.start();
+        themeController?.applyFromSettings();
+    });
 }

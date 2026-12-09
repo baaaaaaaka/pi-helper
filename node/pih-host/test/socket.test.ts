@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,7 +16,7 @@ test("socket authenticates and exchanges framed commands and events", async (t) 
     const target = { id: "pi", path: "/isolated/session.jsonl" };
     const requests: unknown[] = [];
     const host = {
-        target,
+        target: { ...target },
         terminal: { isAttached: () => false },
         async command(q) { requests.push(q); return { status: "queued" }; },
     };
@@ -50,6 +50,13 @@ test("socket authenticates and exchanges framed commands and events", async (t) 
     server.broadcast({ type: "run_start", target, runId: "turn-1" });
     await gotEvent;
     assert.deepEqual(messages[2], { type: "run_start", target, runId: "turn-1" });
+
+    host.target = { path: "/isolated/other.jsonl", id: "other" };
+    const refused = once(client, "host-frame");
+    client.write(encodeFrame({ id: "attach", type: "attach", rows: 24, columns: 80 }));
+    await refused;
+    assert.deepEqual(messages[3], { type: "response", id: "attach", error: "Session target changed" });
+    assert.deepEqual(requests, [request]);
 });
 
 test("socket parser rejects oversized frames and invalid dimensions", () => {
@@ -60,4 +67,31 @@ test("socket parser rejects oversized frames and invalid dimensions", () => {
     assert.throws(() => parseRequest({ type: "attach", id: "1", rows: 0, columns: 10 }), /Invalid host request/);
     assert.deepEqual(parseRequest({ type: "idle_check", id: "idle" }), { type: "idle_check", id: "idle" });
     assert.throws(() => parseRequest({ type: "save_and_stop", id: "1", token: "" }), /Invalid host request/);
+});
+
+test("a private socket can start on hosts without a POSIX UID", async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "pih-wire-"));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const original = process.getuid;
+    Object.defineProperty(process, "getuid", { configurable: true, value: undefined });
+    try {
+        const path = join(root, "s");
+        const server = await listen(path, "fixture-token", {
+            target: { path: "/fixture/session.jsonl", id: "pi" },
+            terminal: { isAttached: () => false },
+        } as never);
+        try {
+            const [portText, signature] = (await readFile(path, "utf8")).split("\n");
+            const port = Number(portText);
+            assert.match(signature, /^[a-f0-9]{64}$/);
+            assert.ok(port > 0 && port <= 65_535);
+            const client = createConnection({ host: "127.0.0.1", port });
+            await once(client, "connect");
+            client.destroy();
+        } finally {
+            await server.close();
+        }
+    } finally {
+        Object.defineProperty(process, "getuid", { configurable: true, value: original });
+    }
 });

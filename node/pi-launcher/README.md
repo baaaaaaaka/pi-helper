@@ -13,7 +13,7 @@ node node/pi-launcher/src/main.ts [PI OPTIONS]
 要求 Node ≥22.19、Pi 1.8.0。设置 `PIH_PI_ENTRY` 为 Pi npm 包的
 `dist/index.js`。支持 Pi 的 `--agent-dir` 和 `--session-dir`。
 可设 `PIH_OPEN_BIN` 指定转接命令的可执行文件，默认为 `pih`。
-Linux 检查本机持有者的进程身份与启动入口；`PIH_HOST_ENTRY` 可指定
+Linux 和 macOS 检查本机持有者的进程身份与启动入口。`PIH_HOST_ENTRY` 可指定
 自定义的 pih-host 入口路径。转接命令接收 `open <绝对会话路径>`。
 
 ## 不变量
@@ -28,7 +28,8 @@ Linux 检查本机持有者的进程身份与启动入口；`PIH_HOST_ENTRY` 可
   安装、更新和其他原生子命令由 Pi 处理。
 
 启动器使用 Pi 1.8.0 npm 包的原生选择器和会话辅助函数。升级 Pi 时
-应重跑 P1 探针。两个外部会话根如需覆盖同一目录树，须统一锁根。
+应重跑 P1 探针。使用自定义会话根或直接传入外部文件路径时，
+同一个文件使用同一写锁。
 
 ## 测试
 

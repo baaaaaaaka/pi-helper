@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { unlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { homedir, hostname } from "node:os";
 import { startCompileCache } from "../../pih-control/src/compile-cache.mjs";
@@ -29,30 +30,43 @@ async function main() {
     const flushCache = startCompileCache(piEntry);
     const entry = piEntryURL(piEntry).href;
     process.chdir(cwd);
+    if (process.env.PIH_PROVIDER_POLICIES) await import("../../pih-control/src/egress-preload.ts");
     const identity = processIdentity(process.env.PIH_HOST_ID || hostname(), process.pid);
     let server: Awaited<ReturnType<typeof listen>> | undefined;
-    const host = await createHost({
-        ...identity, piEntry: entry, cwd, agentDir, sessionRoot, sessionFile, stateDir, restore,
-        now: Date.now, nonce: randomUUID,
-        report(event) {
-            if (event.type === "fault") console.error(event.message);
-            server?.broadcast(event);
-        },
-    });
     try {
-        server = await listen(socketPath, token, host, (flushed) => {
-            void Promise.all([flushed, host.close()]).then(() => server!.close()).then(
-                () => process.exit(0),
-                (error) => { console.error(error); process.exit(1); },
-            );
+        const host = await createHost({
+            ...identity, piEntry: entry, cwd, agentDir, sessionRoot, sessionFile, stateDir, restore,
+            now: Date.now, nonce: randomUUID,
+            onQuit: () => retireSocket(socketPath),
+            async onInteractive(interactive) {
+                server = await listen(socketPath, token, interactive, (flushed) => {
+                    void Promise.all([flushed, interactive.close()]).then(() => server!.close()).then(
+                        () => process.exit(0),
+                        (error) => { console.error(error); process.exit(1); },
+                    );
+                });
+                if (process.env.PIH_HOST_READY === "1") process.stdout.write("\nPIH_HOST_READY\n");
+            },
+            report(event) {
+                if (event.type === "fault") console.error(event.message);
+                server?.broadcast(event);
+            },
         });
         host.consumeCheckpoint();
-        if (process.env.PIH_HOST_READY === "1") process.stdout.write("\nPIH_HOST_READY\n");
         // Keep cache writes outside the attach startup window.
         if (flushCache) setTimeout(flushCache, CACHE_FLUSH_DELAY).unref();
     } catch (error) {
-        await Promise.all([server?.close(), host.close()]);
+        await server?.close();
         throw error;
+    }
+}
+
+function retireSocket(path: string) {
+    try {
+        // The terminal can return before Pi finishes disposing its runtime.
+        unlinkSync(path);
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") console.error(error);
     }
 }
 

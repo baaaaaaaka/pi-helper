@@ -7,8 +7,9 @@ Pi 的全局扩展包。将此目录作为本地 Pi 包安装，由 Pi 的全局
   的决定时返回允许。桥接不会写入信任决定，效果取决于 Pi 的扩展顺序。
 - 为持久化会话添加 `pih.bridge` 条目。包含 Pi 会话 ID 和
   `direct` 或 `launcher` 来源，供读取会话的组件识别。
+- `/update [版本]` 调用 `pih --upgrade-pi`，由 pih 更新托管版本。
 - 直接运行的 Pi 由 Pi 自己管理。托管启动器负责启用写屏障和锁，
   并直接传递信任值。禁用扩展时由启动器单独注入守卫。
 
 在一次性禁网容器里按 [pi-launcher](../pi-launcher/README.md) 设置
-测试环境，然后运行 `node --test node/pi-launcher/test/trust.test.ts`。
+测试环境，然后运行 `node --test node/pi-launcher/test/{trust,bridge-update}.test.ts`。

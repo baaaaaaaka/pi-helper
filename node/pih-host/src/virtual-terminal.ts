@@ -21,6 +21,7 @@ export class VirtualTerminal {
     private input?: (data: string) => void;
     private resizeInput?: () => void;
     private framePending = false;
+    private silent = false;
     private queryId = 0;
     private progress = false;
     private title = "";
@@ -71,7 +72,7 @@ export class VirtualTerminal {
 
     receive(client: TerminalClient, data: string) {
         if (client !== this.client) throw new Error("Terminal is attached elsewhere");
-        if (data === "\x1a" || /^\x1b\[122;5(?::1)?u$/.test(data)) {
+        if (data === "\x1a" || /^\x1b\[(?:122;5(?::[12])?u|27;5;122~)$/.test(data)) {
             this.detach("suspend");
             return;
         }
@@ -102,7 +103,17 @@ export class VirtualTerminal {
     isAttached(client: TerminalClient) { return this.client === client; }
     get attached() { return this.client !== undefined; }
 
+    silence(run: () => void) {
+        this.silent = true;
+        try {
+            run();
+        } finally {
+            this.silent = false;
+        }
+    }
+
     private send(event: TerminalEvent) {
+        if (this.silent) return;
         const client = this.client;
         if (client && !client(event) && client === this.client) this.detach("slow");
     }
@@ -142,7 +153,7 @@ export class VirtualTerminal {
             const mode = modeChange(text);
             if (mode) this.modes.set(mode.mode, mode.command);
             if (this.client) output.push(text);
-            if (this.framePending && text === FRAME_END) {
+            if (!this.silent && this.framePending && text === FRAME_END) {
                 flush();
                 this.framePending = false;
                 this.send({ type: "frame_ready" });

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"sync"
 	"time"
 
@@ -198,7 +199,7 @@ func (c *Controller) ensure(ctx context.Context, s *session, req Reservation) er
 	if s.host != nil {
 		select {
 		case <-s.host.Done():
-			return ErrHostExited
+			c.forgetHost(s, s.host)
 		default:
 			return nil
 		}
@@ -227,14 +228,18 @@ func (c *Controller) watch(s *session, h *instance) {
 	<-h.Done()
 	s.mu.Lock()
 	planned := h.planned
+	c.forgetHost(s, h)
+	s.mu.Unlock()
+	if !planned {
+		c.cfg.ReportCrash(Crash{Key: s.key, Err: errors.Join(ErrHostExited, h.Err())})
+	}
+}
+
+func (c *Controller) forgetHost(s *session, h *instance) {
 	if s.host == h {
 		s.host, s.window = nil, nil
 		s.move(stopped)
 		c.free(s)
-	}
-	s.mu.Unlock()
-	if !planned {
-		c.cfg.ReportCrash(Crash{Key: s.key, Err: errors.Join(ErrHostExited, h.Err())})
 	}
 }
 
@@ -245,6 +250,24 @@ func (c *Controller) Acquire(ctx context.Context, req Reservation) (Lease, error
 		return nil, err
 	}
 	defer c.unlockHost(s)
+	lease, err := c.reserveHost(s, req)
+	if !errors.Is(err, ErrHostExited) {
+		return lease, err
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, controlTimeout)
+	defer cancel()
+	select {
+	case <-s.host.Done():
+	case <-waitCtx.Done():
+		return nil, errors.Join(err, waitCtx.Err())
+	}
+	if err := c.ensure(ctx, s, req); err != nil {
+		return nil, err
+	}
+	return c.reserveHost(s, req)
+}
+
+func (c *Controller) reserveHost(s *session, req Reservation) (Lease, error) {
 	s.last = c.cfg.Now()
 	host, ok := s.host.Host.(interface {
 		Reserve(Reservation) (Lease, error)
@@ -254,7 +277,18 @@ func (c *Controller) Acquire(ctx context.Context, req Reservation) (Lease, error
 	}
 	lease, err := host.Reserve(req)
 	s.observe()
-	return lease, err
+	if err != nil {
+		return nil, err
+	}
+	// A native quit withdraws the endpoint before the terminal is released.
+	if _, err := os.Lstat(lease.Endpoint().Path); err != nil {
+		lease.Release()
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, ErrHostExited
+		}
+		return nil, err
+	}
+	return lease, nil
 }
 
 func (c *Controller) lockHost(ctx context.Context, req Reservation) (*session, error) {

@@ -3,6 +3,7 @@ import type { AgentSession } from "@earendil-works/pi-coding-agent";
 export class HostActivity {
     revision = 0;
     lastUsed: number;
+    onChange?: () => void;
     private operations = 0;
     private readonly now: () => number;
 
@@ -14,6 +15,7 @@ export class HostActivity {
     touch = () => {
         this.revision++;
         this.lastUsed = this.now();
+        this.onChange?.();
     };
 
     get pending() { return this.operations > 0; }
@@ -31,12 +33,13 @@ export class HostActivity {
 }
 
 export function sessionActivity(session: AgentSession) {
-    const queues = session as unknown as { _pendingCustomMessages: unknown[] };
+    const queues = session as unknown as { _pendingCustomMessages: unknown[]; _pendingNextTurnMessages?: unknown[] };
     const runner = session.extensionRunner as unknown as { activeUIPrompt?: object };
     return {
         running: !session.isIdle || session.isRetrying,
         pendingInput: session.pendingMessageCount > 0 || session.hasPendingBashMessages ||
-            queues._pendingCustomMessages.length > 0 || session.agent.hasQueuedMessages(),
+            queues._pendingCustomMessages.length > 0 || (queues._pendingNextTurnMessages?.length ?? 0) > 0 ||
+            session.agent.hasQueuedMessages(),
         question: Boolean(runner.activeUIPrompt),
         shell: session.isBashRunning,
     };

@@ -216,3 +216,22 @@ test("P1-15 generation probe uses the same guarded Pi transports", async (t) => 
     }
     assert.equal(hits, 2);
 });
+
+test("every non-chat request entry receives the guarded fetch transport", async (t) => {
+    const origin = await server(t, (_req, res) => res.end("ok"));
+    const model = { api: "fixture", provider: "managed" };
+    const methods = ["streamDeferred", "cancelDeferred", "generateImages", "classify"];
+    const native = (...args) => {
+        const options = args.at(-1);
+        assert.equal(typeof options.fetch, "function");
+        return options.fetch(origin.url).then((response) => response.text());
+    };
+    const runtime = Object.fromEntries(["stream", "streamSimple", ...methods].map((name) => [name, native]));
+    const guard = installEgress(piEntry, origin.url, [{ provider: "managed", origins: [origin.url] }]);
+    t.after(() => guard.close());
+    t.after(guard.attach(runtime as never));
+    for (const name of methods) {
+        const args = name === "cancelDeferred" ? [model, {}] : [model, {}, {}];
+        assert.equal(await runtime[name](...args), "ok", name);
+    }
+});

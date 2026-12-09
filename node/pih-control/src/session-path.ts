@@ -27,6 +27,13 @@ export function canonical(path: FilePath) {
     throw new Error("Session path has too many components");
 }
 
+export function sessionStorageRoot(directory: string) {
+    const project = basename(directory);
+    const root = dirname(directory);
+    // The Go daemon uses the default Pi sessions directory for project-scoped files.
+    return project.startsWith("--") && project.endsWith("--") && basename(root) === "sessions" ? root : directory;
+}
+
 export function contains(root: string, path: string) {
     const suffix = relative(root, path);
     return suffix !== ".." && !suffix.startsWith(".." + sep) && !isAbsolute(suffix);
@@ -46,9 +53,17 @@ export function readHeader(path: string) {
         const data = Buffer.alloc(MAX_HEADER + 1);
         const size = fs.readSync(fd, data);
         if (size === 0) return undefined;
-        const end = data.subarray(0, size).indexOf(10);
-        if (end < 0 && size > MAX_HEADER) throw new Error("Pi session header exceeds size limit");
-        return parseHeader(data.toString("utf8", 0, end < 0 ? size : end));
+        const limit = Math.min(size, MAX_HEADER);
+        let start = 0;
+        for (let i = 0; i <= limit; i++) {
+            if (i < limit && data[i] !== 10) continue;
+            if (i === limit && size > MAX_HEADER && data[i] !== 10) break;
+            const line = data.toString("utf8", start, i).trim();
+            if (line) return parseHeader(line);
+            start = i + 1;
+        }
+        if (size > MAX_HEADER) throw new Error("Pi session header exceeds size limit");
+        return undefined;
     } finally {
         fs.closeSync(fd);
     }

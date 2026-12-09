@@ -1,10 +1,10 @@
-import { timingSafeEqual } from "node:crypto";
-import { lstat } from "node:fs/promises";
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { lstat, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
-import type { Socket } from "node:net";
+import type { AddressInfo, ListenOptions, Socket } from "node:net";
 import { dirname } from "node:path";
 import { Frames, encodeFrame, parseRequest } from "./protocol.ts";
-import type { Request, WireEvent } from "./protocol.ts";
+import type { Request, SessionTarget, WireEvent } from "./protocol.ts";
 import type { createHost } from "./host.ts";
 import type { TerminalClient } from "./virtual-terminal.ts";
 
@@ -22,7 +22,7 @@ function equalToken(expected: Buffer, offered: string) {
 }
 
 class Peer {
-    authenticated = false;
+    authenticatedTarget?: SessionTarget;
     private readonly lifetime = new AbortController();
     private pending = 0;
     private readonly socket: Socket;
@@ -81,12 +81,20 @@ class Peer {
 
     private onRequest(q: Request) {
         if (q.type === "hello") {
-            if (this.authenticated || !equalToken(this.token, q.token)) throw new Error("Host authentication failed");
-            this.authenticated = true;
-            this.send({ type: "response", id: q.id, result: { target: this.host.target } });
+            if (this.authenticatedTarget || !equalToken(this.token, q.token)) throw new Error("Host authentication failed");
+            this.authenticatedTarget = this.host.target;
+            this.send({ type: "response", id: q.id, result: { target: this.authenticatedTarget } });
             return;
         }
-        if (!this.authenticated) throw new Error("Host authentication required");
+        if (!this.authenticatedTarget) throw new Error("Host authentication required");
+        if (q.type === "attach") {
+            const target = q.target ?? this.authenticatedTarget;
+            if (target.path !== this.host.target.path || target.id !== this.host.target.id) {
+                this.send({ type: "response", id: q.id, error: "Session target changed" });
+                return;
+            }
+            q = { ...q, target };
+        }
         if (this.pending >= MAX_PENDING) throw new Error("Too many host socket requests");
         this.pending++;
         void this.host.command(q, this.terminal, this.lifetime.signal).then(
@@ -99,9 +107,11 @@ class Peer {
 export async function listen(path: string, token: string, host: Host, stop?: Stop) {
     if (!token) throw new Error("Host capability token is required");
     const directory = await lstat(dirname(path));
-    if (!directory.isDirectory() || directory.mode & PRIVATE || directory.uid !== process.getuid?.()) {
+    const uid = process.getuid?.();
+    if (!directory.isDirectory() || (uid !== undefined && (directory.mode & PRIVATE || directory.uid !== uid))) {
         throw new Error("Host socket directory must be private and owned by the current user");
     }
+    const transport: ListenOptions = uid === undefined ? { host: "127.0.0.1", port: 0 } : { path };
     const secret = Buffer.from(token);
     const peers = new Map<Socket, Peer>();
     const server = createServer((socket) => {
@@ -114,16 +124,28 @@ export async function listen(path: string, token: string, host: Host, stop?: Sto
     });
     await new Promise<void>((resolve, reject) => {
         server.once("error", reject);
-        server.listen(path, () => {
+        server.listen(transport, () => {
             server.off("error", reject);
             resolve();
         });
     });
     server.on("error", (error) => console.error(error.message));
+    if (uid === undefined) {
+        try {
+            const port = String((server.address() as AddressInfo).port);
+            // Authenticate the descriptor before the client sends its bearer token over TCP.
+            const signature = createHmac("sha256", secret).update(port).digest("hex");
+            await writeFile(path, port + "\n" + signature, { flag: "wx", mode: 0o600 });
+        } catch (error) {
+            for (const socket of peers.keys()) socket.destroy();
+            await new Promise<void>((resolve) => server.close(() => resolve()));
+            throw error;
+        }
+    }
     return {
         broadcast(event: WireEvent) {
             for (const peer of peers.values()) {
-                if (peer.authenticated) peer.send(event);
+                if (peer.authenticatedTarget) peer.send(event);
             }
         },
         close() {
