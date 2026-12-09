@@ -139,3 +139,4 @@
 - 15:26 用户发了真实 Teams 语音（attachments: application/vnd.microsoft.card.audio）：原消息已追加 ACK「⏳ Pi is working. Request accepted.」，80 s 后仍无转写和回答；daemon 日志无 asr 记录。排查中
 - 15:27 **真实 Teams 语音实测通过**：首次使用自动下载 ASR 资产（约 1 GB，耗时约 2 分钟），转写「语音测试。」追加到原语音消息下（cxp 原文格式），Pi 收到转写文本并回答。待核对：首次准备期间是否发出了 cxp 的一次性「正在准备语音识别」提示（本次在 Teams 中没看到单独的提示消息）
 - 15:27 待核对（小项）：cxp 在首次准备 ASR 时会经 notice 回调给出一次性说明（internal/asr/managed.go:250、errors.go KindPreparing）；本次 pih 实测在 Teams 里没看到这条说明，需对照 cxp 引擎确认是否漏移植
+- 15:28 用户：继续，并再做两轮 bug 扫描。派发 R6（ASR 首次准备说明）；准备第一轮 bug 扫描（只读评审，分区并行）
