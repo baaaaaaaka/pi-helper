@@ -168,3 +168,4 @@
 - 22:42 S2E 在运行（进程存活）。恢复要点：S2E 完成后 accept.sh mod/S2E；推送并确认 CI；打 v0.0.1-rc.4（git -c 身份 tag -a）；本机用 release install.sh 重装、重启 daemon；Teams 回归（graph.py：help、提问、steer、cancel、fork 后父子 chat、公式、park）；汇报两轮扫描结论与 cxp 租约缺陷结论
 - 23:02 S2E 仍在运行（进程存活，无错误）。下一步同上一条恢复要点
 - 23:12 S2E 完成并尝试合并（报告 /tmp/pih-research/work/S2E.out.md，含 cxp 租约缺陷结论）。下一步：推送、确认 CI、打 v0.0.1-rc.4、重装、Teams 回归
+- 23:12 S2E 已合并。重要结论：**cxp（origin/main 91d1f011）同样存在 S2A #1 租约缺陷**（心跳校验失败→跳过记录→超时接管→Gap=true 仍选旧代库→清理删除最新代库及 WAL；复现 /tmp/pih-research/work/S2E-verification/cxp-lease.log），需告知用户。S2E 报告说全仓 Go race 和终端矩阵仍有"基线测试失败"——下一步先查清这些失败（读 S2E.out.md 的验证一节），修好后再打 rc.4。
