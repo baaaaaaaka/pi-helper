@@ -124,3 +124,4 @@
 - 13:11 实测问题 #9：fork 出的子 chat（/tmp/pih-research/live/fork1.id）里发的第一条消息 2 分钟后仍没有 ACK、没有被处理（父 chat 正常）；daemon 日志无记录。另：fork 的历史导入里公式同样以 TeX 显示（同 #8）。
 - 13:14 实测问题 #9 扩大：fork 之后，父 work chat（s001）也不再处理新消息（"Reply with the word pong." 40 s 无 ACK；之前发的语音附件消息同样无响应），control chat 仍正常（st 回复正确，显示 s001、s002 都 active）。说明 fork 后 work chat 的读取或路由整体停住。已补充给 R3（见 /tmp/pih-research/work/R3.notes）。语音实测因此暂缓。
 - 13:15 R3 以扩大后的范围重新派发（保留了上次执行者留下的 fork_first_prompt_test.go）
+- 13:35 R3 合并（根因：已有收件游标的 work chat 在热轮询期结束后只靠 Graph 活动预览触发读取，预览滞后时漏读；恢复 cxp 的直接补读，fork 子 chat 确认后立即进入热轮询；限频诊断日志）。R2 合并（公式：首次使用时异步安装渲染依赖、npm 从 PATH 找，现改为 daemon 启动后预热、用私有 Node 的 npm 并带代理；清单命令；模型文案；exit 255）。下一步：重建、替换已安装的 pih、重启实测 daemon，复测
