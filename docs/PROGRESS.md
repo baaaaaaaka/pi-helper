@@ -157,3 +157,4 @@
 - 20:52 发现：S1E 执行者 17:19 就因 cxp 网关 502 退出了，owner 只检查结果文件、没检查进程是否存活，空等了约 3.5 小时。已在原 worktree（保留 40 个未提交改动）重新派发；之后监控改为同时检查进程与日志
 - 21:03 S1E 重新派发后在运行（进程存活检查：pgrep -f gpt-6.2-sol 并检查 cmdline 含 wt-S1E；日志 /tmp/pih-research/work/S1E.log）。监控规则：每次轮询同时查进程是否存活、日志是否有 Error、worktree 是否有新改动；进程消失且没有 out.md 就立即重派。
 - 21:32 S1E 完成并合并（f45f8ea：跨挂载锁键、Node 判据与 attach 目标、跨主机收件箱接通、锁文件回收、出站策略注入、updater 接入等；173 个离线 E2E 通过；64 MiB 读取线程 CPU 仍有样本超 20 ms，留待第 2 轮）。下一步：第 2 轮扫描
+- 21:32 bug 扫描第 2 轮已启动（/tmp/pih-research/sweep2/out-*.md）
