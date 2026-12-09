@@ -189,3 +189,4 @@
 - 03:52 CI 48386919407：Windows 上 U1 迁移读取被字节范围锁住的 .pih-lock 文件失败（生产缺陷），安装修复路径仍超时 → W4
 - 04:01 W4 合并（升级扫描避免读取持锁文件；安装器修复路径加固并加诊断输出，runner 独有的超时根因待下一次 CI 日志确认）。推送等 CI
 - 04:31 CI 48392834106 全绿（Windows 安装修复路径这次也通过）。打 v0.0.1-rc.6
+- 05:02 v0.0.1-rc.6 已发布并在本机用 release install.sh 安装；pih secret get 正常；daemon 重启（/tmp/pih-research/live-daemon6.log）。开始 Teams 回归（work3 = s003）
