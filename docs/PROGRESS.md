@@ -112,3 +112,4 @@
 - 12:59 pih daemon run 已在后台启动（日志 /tmp/pih-research/live-daemon.log），Teams lease: owner；用 pih teams control 查 control chat
 - 13:00 实测工具：/tmp/pih-research/live/graph.py（用 pih 的 full token 以 owner 身份 send/list；control chat id 在 /tmp/pih-research/live/control.id）。control chat 就绪消息正确
 - 13:01 实测：help 回复正确；new /tmp/pih-live/proj1 创建 work chat s001（id 在 /tmp/pih-research/live/work1.id）
+- 13:02 实测通过：work chat 中提问 → 原消息 ACK「⏳ Pi is working. Request accepted.」→ 真实模型执行工具（hello.txt 已创建）→「🤖 ✅ Pi answer」+ H5 模型附加行 + 完成行
