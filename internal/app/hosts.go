@@ -229,7 +229,11 @@ func (h *hostPool) ForkForCommand(ctx context.Context, snapshot piagent.ForkSnap
 			return actual, err
 		}
 	}
-	return child, h.writeFork(snapshot, child)
+	if err := h.writeFork(snapshot, child); err != nil {
+		return session.SessionID{}, err
+	}
+	actual, _, err := checkSession(child)
+	return actual, err
 }
 
 func (h *hostPool) writeFork(snapshot piagent.ForkSnapshot, child session.SessionID) (err error) {

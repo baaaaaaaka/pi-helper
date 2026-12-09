@@ -58,7 +58,8 @@ function Publish-Runtime([string]$Archive) {
   if ($missing.Count -gt 0) {
     $unpack = Join-Path $tmp 'runtime'
     $null = New-Item -ItemType Directory -Path $unpack
-    & tar.exe -xzf $Archive -C $unpack
+    $tar = Join-Path ([Environment]::SystemDirectory) 'tar.exe'
+    & $tar -xzf $Archive -C $unpack
     if ($LASTEXITCODE -ne 0) { throw 'Could not extract the release runtime.' }
     foreach ($entry in $entries) {
       if (-not (Test-Path -LiteralPath (Join-Path $unpack $entry) -PathType Leaf)) {

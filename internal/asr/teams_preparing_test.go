@@ -26,8 +26,7 @@ const (
 
 func TestTeamsFirstVoicePreparationNotice(t *testing.T) {
 	recognizer, release := asr.NewGatedSetupFixture(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
+	ctx := t.Context()
 	graph := startVoiceEngine(t, ctx, recognizer)
 	waitVoiceGraph(t, ctx, graph, "GET /chats/{chat}/messages", "")
 

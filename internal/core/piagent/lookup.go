@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -51,21 +52,31 @@ func (a *Adapter) Lookup(ctx context.Context, _ int64, threadID, turnKey string)
 
 func readRecentTarget(ctx context.Context, id session.SessionID) (*pitranscript.Tree, error) {
 	tree, err := pitranscript.ReadRecentTree(ctx, id.Path)
-	if err == nil && tree.Session != id {
-		return nil, errors.New("Pi session identity changed")
-	}
-	return tree, err
+	return checkTranscriptTarget(tree, err, id)
 }
 
 func readTarget(ctx context.Context, id session.SessionID) (*pitranscript.Tree, error) {
 	tree, err := pitranscript.ReadTree(ctx, id.Path)
+	return checkTranscriptTarget(tree, err, id)
+}
+
+func checkTranscriptTarget(tree *pitranscript.Tree, err error, id session.SessionID) (*pitranscript.Tree, error) {
 	if err != nil {
 		return nil, err
 	}
-	if tree.Session != id {
-		return nil, errors.New("Pi session identity changed")
+	if tree.Session == id {
+		return tree, nil
 	}
-	return tree, nil
+	if tree.Session.HeaderID == id.HeaderID {
+		resolved, err := filepath.EvalSymlinks(id.Path)
+		if err != nil {
+			return nil, err
+		}
+		if resolved == tree.Session.Path {
+			return tree, nil
+		}
+	}
+	return nil, errors.New("Pi session identity changed")
 }
 
 func outcome(run pitranscript.Run) engine.TurnOutcome {

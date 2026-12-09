@@ -123,7 +123,8 @@ func holdHistoryConfigLock(t *testing.T) (string, func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Load(); err != nil {
+	_, loadErr := store.Load()
+	if err := errors.Join(loadErr, store.Close()); err != nil {
 		t.Fatal(err)
 	}
 	db, err := sql.Open("sqlite", path)
@@ -131,7 +132,7 @@ func holdHistoryConfigLock(t *testing.T) (string, func()) {
 		t.Fatal(err)
 	}
 	if _, err := db.ExecContext(t.Context(), "BEGIN EXCLUSIVE"); err != nil {
-		t.Fatal(err)
+		t.Fatal(errors.Join(err, db.Close()))
 	}
 	return path, func() {
 		if _, err := db.ExecContext(t.Context(), "ROLLBACK"); err != nil {

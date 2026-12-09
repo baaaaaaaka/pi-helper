@@ -29,7 +29,7 @@ func TestInstallPowerShellRepairsMissingRuntimeEntry(t *testing.T) {
 		t.Fatal("installer functions missing")
 	}
 	wrapper := filepath.Join(root, "fixture.ps1")
-	write(t, wrapper, "$ErrorActionPreference = 'Stop'\n"+script[start:end]+
+	write(t, wrapper, "$ErrorActionPreference = 'Stop'\nfunction tar.exe { throw 'tar.exe resolved from PATH' }\n"+script[start:end]+
 		"\n$dir=$env:PIH_FIXTURE_BIN\n$tmp=$env:PIH_FIXTURE_ROOT\nPublish-Runtime $env:PIH_FIXTURE_ARCHIVE\n")
 	cmd := exec.CommandContext(t.Context(), "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", wrapper)
 	cmd.Env = append(os.Environ(), "PIH_FIXTURE_BIN="+bin, "PIH_FIXTURE_ROOT="+root, "PIH_FIXTURE_ARCHIVE="+fixture)
