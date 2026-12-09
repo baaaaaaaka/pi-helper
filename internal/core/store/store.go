@@ -169,7 +169,12 @@ func dsn(path string, ro bool) string {
 	} else {
 		q.Set("_txlock", "immediate")
 	}
-	return "file:" + filepath.ToSlash(path) + "?" + q.Encode()
+	return sqliteURI(path, q)
+}
+
+func sqliteURI(path string, q url.Values) string {
+	file := url.URL{Path: filepath.ToSlash(path)}
+	return "file:" + file.EscapedPath() + "?" + q.Encode()
 }
 
 // openDB opens the writer of the store at path: one connection, the only
@@ -221,7 +226,7 @@ func openDB(path string, exclusive, readOnly bool) (*sql.DB, error) {
 	if readOnly {
 		after = append(after, "PRAGMA query_only(1)")
 	}
-	return sql.OpenDB(exclusiveConnector{drv: drv, dsn: "file:" + filepath.ToSlash(path) + "?" + q.Encode(), after: after}), nil
+	return sql.OpenDB(exclusiveConnector{drv: drv, dsn: sqliteURI(path, q), after: after}), nil
 }
 
 // exclusiveConnector opens a connection with the DSN, then applies the

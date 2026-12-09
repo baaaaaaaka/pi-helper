@@ -49,7 +49,7 @@ func TestRelayFrameQueryResizeAndReplacement(t *testing.T) {
 	t.Cleanup(func() { peer.Close(); client.Close() })
 	serverDone := make(chan error, 1)
 	go func() { serverDone <- exercisePeer(peer) }()
-	s, err := connect(ctx, client, "secret", Size{Columns: 80, Rows: 24})
+	s, err := connect(ctx, client, Endpoint{Token: "secret"}, Size{Columns: 80, Rows: 24})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func TestSlowRelayDisconnects(t *testing.T) {
 	c := &consoleProbe{output: make(chan string, 1), stalled: make(chan struct{})}
 	sent := make(chan error, 1)
 	go func() { sent <- saturatePeer(ctx, peer, c.stalled) }()
-	s, err := connect(ctx, client, "secret", Size{Columns: 80, Rows: 24})
+	s, err := connect(ctx, client, Endpoint{Token: "secret"}, Size{Columns: 80, Rows: 24})
 	if err != nil {
 		t.Fatal(err)
 	}

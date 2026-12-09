@@ -109,3 +109,26 @@ func TestAcquirePinsHostAndPassesReservation(t *testing.T) {
 		t.Fatalf("pins = %d, turn host = %v after release", host.pins, pool.turns[7])
 	}
 }
+
+func TestForkReplayReusesPublishedChild(t *testing.T) {
+	dir := t.TempDir()
+	h := hostPool{
+		cfg:  Config{AgentDir: dir, Now: func() time.Time { return time.Unix(100, 0) }},
+		self: lease.Ident{Host: "local", PID: 1},
+	}
+	snapshot := piagent.ForkSnapshot{Parent: session.SessionID{Path: filepath.Join(dir, "parent.jsonl"), HeaderID: "parent"}, Cwd: dir}
+	fork := func() (session.SessionID, error) {
+		return h.ForkForCommand(t.Context(), snapshot, "scope:command:4")
+	}
+	first, err := fork()
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := fork()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next != first {
+		t.Fatalf("replayed command forked %v after publishing %v", next, first)
+	}
+}

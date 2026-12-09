@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -216,7 +217,12 @@ func (h *managedHost) forceStop() error {
 }
 
 func (h *managedHost) Attach(ctx context.Context, size attach.Size) (hostctl.Terminal, error) {
-	return attach.Open(ctx, attach.Endpoint{Path: h.endpoint.Socket, Token: h.endpoint.Token}, size)
+	return attach.Open(ctx, h.attachEndpoint(), size)
+}
+
+func (h *managedHost) attachEndpoint() attach.Endpoint {
+	return attach.Endpoint{Path: h.endpoint.Socket, Token: h.endpoint.Token,
+		Target: attach.SessionTarget{Path: h.id.Path, ID: h.id.HeaderID}}
 }
 
 func (h *managedHost) Deliver(context.Context, hostctl.Delivery) error {
@@ -332,7 +338,7 @@ type hostLease struct {
 }
 
 func (l *hostLease) Endpoint() attach.Endpoint {
-	return attach.Endpoint{Path: l.host.endpoint.Socket, Token: l.host.endpoint.Token}
+	return l.host.attachEndpoint()
 }
 
 func (l *hostLease) Release() {
@@ -351,10 +357,16 @@ func (l *hostLease) Release() {
 	})
 }
 
-func randomSessionID() string {
+func forkSessionID(command string) string {
 	var bytes [16]byte
-	rand.Read(bytes[:])
-	bytes[6] = (bytes[6] & 0xf) | 0x40
+	if command == "" {
+		rand.Read(bytes[:])
+		bytes[6] = (bytes[6] & 0xf) | 0x40
+	} else {
+		digest := sha256.Sum256([]byte(command))
+		copy(bytes[:], digest[:])
+		bytes[6] = (bytes[6] & 0xf) | 0x80
+	}
 	bytes[8] = (bytes[8] & 0x3f) | 0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", bytes[:4], bytes[4:6], bytes[6:8], bytes[8:10], bytes[10:])
 }

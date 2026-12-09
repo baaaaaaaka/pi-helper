@@ -93,6 +93,9 @@ func (h *hostPool) acquire(ctx context.Context, conv int64, target session.Sessi
 
 func (h *hostPool) Acquire(ctx context.Context, conv int64, target session.SessionID, cwd string) (piagent.HostLease, error) {
 	lease, err := h.acquire(ctx, conv, target, cwd)
+	if errors.Is(err, hostctl.ErrCapacity) {
+		return nil, piagent.ErrHostCapacity
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +141,7 @@ func (h *hostPool) terminal(ctx context.Context, selector string) (endpointLease
 	return ref, nil
 }
 
-func (h *hostPool) newPath(cwd string) (string, error) {
+func (h *hostPool) sessionDir(cwd string) (string, error) {
 	if !filepath.IsAbs(cwd) {
 		return "", errors.New("Pi working directory must be absolute")
 	}
@@ -147,40 +150,67 @@ func (h *hostPool) newPath(cwd string) (string, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return "", err
 	}
+	return dir, nil
+}
+
+func (h *hostPool) newPath(cwd string) (string, error) {
+	dir, err := h.sessionDir(cwd)
+	if err != nil {
+		return "", err
+	}
 	name := strings.ReplaceAll(h.cfg.Now().UTC().Format(time.RFC3339Nano), ":", "-")
 	return filepath.Join(dir, name+"_"+rand.Text()+".jsonl"), nil
 }
 
-func (h *hostPool) Fork(ctx context.Context, snapshot piagent.ForkSnapshot) (_ session.SessionID, err error) {
+func (h *hostPool) Fork(ctx context.Context, snapshot piagent.ForkSnapshot) (session.SessionID, error) {
+	return h.ForkForCommand(ctx, snapshot, "")
+}
+
+func (h *hostPool) ForkForCommand(ctx context.Context, snapshot piagent.ForkSnapshot, command string) (session.SessionID, error) {
 	if err := ctx.Err(); err != nil {
 		return session.SessionID{}, err
 	}
 	if snapshot.Cwd == "" {
-		_, snapshot.Cwd, err = readSession(snapshot.Parent.Path)
+		_, cwd, err := readSession(snapshot.Parent.Path)
 		if err != nil {
 			return session.SessionID{}, err
 		}
+		snapshot.Cwd = cwd
 	}
-	path, err := h.newPath(snapshot.Cwd)
+	dir, err := h.sessionDir(snapshot.Cwd)
 	if err != nil {
 		return session.SessionID{}, err
 	}
+	id := forkSessionID(command)
+	child := session.SessionID{Path: filepath.Join(dir, "fork_"+id+".jsonl"), HeaderID: id}
+	if command != "" {
+		actual, _, err := checkSession(child)
+		if err == nil || !errors.Is(err, os.ErrNotExist) {
+			return actual, err
+		}
+	}
+	return child, h.writeFork(snapshot, child)
+}
+
+func (h *hostPool) writeFork(snapshot piagent.ForkSnapshot, child session.SessionID) (err error) {
 	manager, err := sessionlease.New(h.cfg.SessionsDir(), h.self, h.cfg.Now)
 	if err != nil {
-		return session.SessionID{}, err
+		return err
 	}
-	pathLease, err := manager.Acquire(path)
+	pathLease, err := manager.Acquire(child.Path)
 	if err != nil {
-		return session.SessionID{}, err
+		return err
 	}
 	defer func() { err = errors.Join(err, pathLease.Release()) }()
-	id := randomSessionID()
-	writer, err := pathLease.Promote(id)
+	writer, err := pathLease.Promote(hostSessionKey(child))
 	if err != nil {
-		return session.SessionID{}, err
+		return err
 	}
 	defer func() { err = errors.Join(err, writer.Release()) }()
-	return session.SessionID{Path: path, HeaderID: id}, snapshot.Write(path, id, h.cfg.Now())
+	if err = snapshot.Write(child.Path, child.HeaderID, h.cfg.Now()); errors.Is(err, os.ErrExist) {
+		_, _, err = checkSession(child)
+	}
+	return err
 }
 
 func (h *hostPool) Kill(conv int64) {

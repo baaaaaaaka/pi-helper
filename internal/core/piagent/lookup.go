@@ -26,6 +26,10 @@ func (a *Adapter) Lookup(ctx context.Context, _ int64, threadID, turnKey string)
 		return engine.TurnOutcome{}, false, err
 	}
 	tree, err := readTarget(ctx, id)
+	recent := errors.Is(err, pitranscript.ErrTreeByteLimit)
+	if recent {
+		tree, err = readRecentTarget(ctx, id)
+	}
 	if errors.Is(err, os.ErrNotExist) {
 		return engine.TurnOutcome{}, false, nil
 	}
@@ -34,11 +38,23 @@ func (a *Adapter) Lookup(ctx context.Context, _ int64, threadID, turnKey string)
 	}
 	_, run, found, err := tree.Lookup(turnKey)
 	if err != nil || !found {
+		if err == nil && recent {
+			// The prefix may contain it. An absent suffix key cannot authorize replay.
+			err = pitranscript.ErrTreeByteLimit
+		}
 		return engine.TurnOutcome{}, found, err
 	}
 	out := outcome(run)
 	out.JoinedNativeRun = run.RunID != "" && run.RunID != turnKey
 	return out, true, nil
+}
+
+func readRecentTarget(ctx context.Context, id session.SessionID) (*pitranscript.Tree, error) {
+	tree, err := pitranscript.ReadRecentTree(ctx, id.Path)
+	if err == nil && tree.Session != id {
+		return nil, errors.New("Pi session identity changed")
+	}
+	return tree, err
 }
 
 func readTarget(ctx context.Context, id session.SessionID) (*pitranscript.Tree, error) {

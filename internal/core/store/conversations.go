@@ -48,8 +48,19 @@ func (t *Tx) SetChat(convID int64, extChatID, url string) error {
 		nil, extChatID, nullStr(url))
 }
 
+var ErrParkBusy = fmt.Errorf("%w: conversation has an active turn", ErrState)
+
 // Park stops receive polling for an active conversation (N-10).
 func (t *Tx) Park(convID int64) error {
+	var busy bool
+	err := t.row(`SELECT EXISTS(SELECT 1 FROM turns
+WHERE conv_id = ? AND state IN ('queued','starting','running') AND state != 'queued')`, convID).Scan(&busy)
+	if err != nil {
+		return err
+	}
+	if busy {
+		return ErrParkBusy
+	}
 	return t.convUpdate(convID, `state = 'parked', parked_at = ?`, []string{ConvActive}, t.now)
 }
 

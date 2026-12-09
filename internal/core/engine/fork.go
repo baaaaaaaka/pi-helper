@@ -104,12 +104,16 @@ func (e *Engine) cmdFork(ctx context.Context, j cmdJob, cs *convState) {
 	// child's must not become a local session of its own (newRollout).
 	e.imp.forking.Add(1)
 	defer e.imp.forking.Add(-1)
-	child, err := e.ag.Fork(ctx, cs.id, threadID, cutoff, cwd)
+	child, err := e.forkForCommand(ctx, j, cs.id, threadID, cutoff, cwd)
 	if err != nil {
 		e.reply(j, catalogText("fork.cmd-fork.fork-could-not-be-confirmed-it", userError(err.Error())), nil)
 		return
 	}
 	prep := e.forkPrepare(cs.id, threadID, cutoff, child)
+	if prep.err != nil {
+		e.reply(j, catalogText("fork.cmd-fork.fork-could-not-be-confirmed-it", userError(prep.err.Error())), nil)
+		return
+	}
 	var id int64
 	queued := false
 	e.reply(j, textForkRequested, func(tx *store.Tx) error {
@@ -179,21 +183,31 @@ func (e *Engine) cmdFork(ctx context.Context, j cmdJob, cs *convState) {
 	e.createChatNow(ctx, id)
 }
 
+func (e *Engine) forkForCommand(ctx context.Context, j cmdJob, conv int64, thread, cutoff, cwd string) (Forked, error) {
+	if agent, ok := e.ag.(interface {
+		ForkForCommand(context.Context, string, string, string, string) (Forked, error)
+	}); ok {
+		return agent.ForkForCommand(ctx, thread, cutoff, cwd, fmt.Sprintf("%s:fork:%d", e.prefix, j.inbound))
+	}
+	return e.ag.Fork(ctx, conv, thread, cutoff, cwd)
+}
+
 // lastCompletedCodexTurn is the Pi turn id of the newest completed turn
 // of a conversation ("" if none is known).
 func (e *Engine) lastCompletedCodexTurn(conv int64) string {
 	var id string
-	_ = e.update(func(tx *store.Tx) error {
-		id = ""
+	if err := e.st.Read(func(tx *store.Tx) error {
 		turns, err := tx.RecentTurns(conv, retryHorizon)
 		for _, tr := range turns {
-			if tr.State == store.TurnCompleted && tr.CodexTurnID != "" {
+			if tr.State == store.TurnCompleted && !tr.Steering && tr.CodexTurnID != "" {
 				id = tr.CodexTurnID
 				break
 			}
 		}
 		return err
-	})
+	}); err != nil {
+		e.logf("read fork cutoff: %v", err)
+	}
 	return id
 }
 
@@ -201,6 +215,7 @@ func (e *Engine) lastCompletedCodexTurn(conv int64) string {
 // the parent's history ("" = none to publish) and the child's rollout
 // source (Path "" = Pi named none).
 type forkPrep struct {
+	err      error
 	snapshot string
 	child    store.TranscriptSource
 }
@@ -414,9 +429,8 @@ func (e *Engine) forkHistoryDone(tx *store.Tx, j *importJob) error {
 	return nil
 }
 
-// forkSettled is called in the transaction that settles an outbox row
-// (sent, or dropped for good): the child's marker releases the link in the
-// parent and the control chat's notice, once each (their delivery keys).
+// forkSettled is called in the transaction that confirms delivery.
+// The child's marker releases the parent link and control notice once each.
 func (e *Engine) forkSettled(tx *store.Tx, r store.Outbox) error {
 	if !isForkMarker(r) {
 		return nil

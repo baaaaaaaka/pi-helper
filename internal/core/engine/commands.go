@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -352,12 +353,21 @@ func (e *Engine) cmdPark(j cmdJob, cs *convState) {
 		e.reply(j, catalogText("commands.cmd-park.a-request-is-still-running-park"), nil)
 		return
 	}
-	e.reply(j, catalogText("commands.cmd-park.parked-this-chat-is-no-longer", cs.label, cs.label), func(tx *store.Tx) error {
-		if err := tx.Park(cs.id); err != nil {
-			return err
+	e.parkWithReply(j, cs, catalogText("commands.cmd-park.parked-this-chat-is-no-longer", cs.label, cs.label),
+		catalogText("commands.cmd-park.a-request-is-still-running-park"))
+}
+
+func (e *Engine) parkWithReply(j cmdJob, cs *convState, success, busy string) {
+	_ = e.replyIn(j, func(tx *store.Tx) (string, error) {
+		err := tx.Park(cs.id)
+		if errors.Is(err, store.ErrParkBusy) {
+			return busy, nil
 		}
-		_, err := e.refresh(tx, cs.id)
-		return err
+		if err != nil {
+			return "", err
+		}
+		_, err = e.refresh(tx, cs.id)
+		return success, err
 	})
 }
 
@@ -397,13 +407,8 @@ func (e *Engine) cmdParkLabel(j cmdJob, arg string) {
 	case busy:
 		e.reply(j, catalogText("commands.cmd-park-label.is-running-a-request-park-it", label), nil)
 	default:
-		e.reply(j, catalogText("commands.cmd-park-label.parked-its-chat-is-no-longer", label, label), func(tx *store.Tx) error {
-			if err := tx.Park(cs.id); err != nil {
-				return err
-			}
-			_, err := e.refresh(tx, cs.id)
-			return err
-		})
+		e.parkWithReply(j, cs, catalogText("commands.cmd-park-label.parked-its-chat-is-no-longer", label, label),
+			catalogText("commands.cmd-park-label.is-running-a-request-park-it", label))
 	}
 }
 
