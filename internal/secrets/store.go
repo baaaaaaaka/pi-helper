@@ -4,6 +4,7 @@ package secrets
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -14,6 +15,10 @@ import (
 )
 
 const maxKeyBytes = 64 << 10
+
+const createSecrets = "CREATE TABLE IF NOT EXISTS secrets(name TEXT PRIMARY KEY,value TEXT NOT NULL) STRICT"
+const selectSecret = "SELECT value FROM secrets WHERE name=?"
+const insertSecret = "INSERT INTO secrets(name,value) VALUES(?,?)"
 
 // ValidName also makes the argument safe in Pi's shell command configuration.
 func ValidName(name string) bool {
@@ -51,6 +56,15 @@ func (s *Store) ForConfig(configPath string) *Store {
 }
 
 func (s *Store) Put(ctx context.Context, name, key string) error {
+	return s.save(ctx, name, key, insertSecret+` ON CONFLICT(name) DO UPDATE SET value=excluded.value WHERE value<>excluded.value`)
+}
+
+// Import preserves an existing scoped key if publication already started.
+func (s *Store) Import(ctx context.Context, name, key string) error {
+	return s.save(ctx, name, key, insertSecret+" ON CONFLICT(name) DO NOTHING")
+}
+
+func (s *Store) save(ctx context.Context, name, key, statement string) (err error) {
 	if err := Validate(name, key); err != nil {
 		return err
 	}
@@ -58,17 +72,16 @@ func (s *Store) Put(ctx context.Context, name, key string) error {
 	if err != nil {
 		return err
 	}
-	defer db.Close()
+	defer func() { err = errors.Join(err, db.Close()) }()
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS secrets(name TEXT PRIMARY KEY,value TEXT NOT NULL) STRICT`); err != nil {
+	if _, err = tx.ExecContext(ctx, createSecrets); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO secrets(name,value) VALUES(?,?)
- ON CONFLICT(name) DO UPDATE SET value=excluded.value WHERE value<>excluded.value`, name, key); err != nil {
+	if _, err = tx.ExecContext(ctx, statement, name, key); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -76,28 +89,48 @@ func (s *Store) Put(ctx context.Context, name, key string) error {
 
 type Authorize func(context.Context, string) error
 
-func (s *Store) Get(ctx context.Context, name string, authorize Authorize) (string, error) {
+func (s *Store) Get(ctx context.Context, name string, authorize Authorize) (_ string, err error) {
 	if !ValidName(name) || authorize == nil {
 		return "", errors.New("secret requires a valid name and authorization")
 	}
 	if err := authorize(ctx, name); err != nil {
 		return "", err
 	}
-	info, err := os.Lstat(s.path)
-	if err != nil {
+	if err := s.checkFile(); err != nil {
 		return "", err
-	}
-	if runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
-		return "", errors.New("secret database must have mode 0600")
 	}
 	db, err := sqlitestate.Open(s.path, true)
 	if err != nil {
 		return "", err
 	}
-	defer db.Close()
+	defer func() { err = errors.Join(err, db.Close()) }()
 	var key string
-	if err := db.QueryRowContext(ctx, `SELECT value FROM secrets WHERE name=?`, name).Scan(&key); err != nil {
-		return "", fmt.Errorf("read secret %q: %w", name, err)
+	if err := db.QueryRowContext(ctx, selectSecret, name).Scan(&key); err != nil {
+		return "", fmt.Errorf("read secret %q: %w", name, missingSchema(ctx, db, err))
 	}
 	return key, nil
+}
+
+func (s *Store) checkFile() error {
+	info, err := os.Lstat(s.path)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || (runtime.GOOS != "windows" && info.Mode().Perm() != 0600) {
+		return errors.New("secret database must be a regular file with mode 0600")
+	}
+	return nil
+}
+
+func missingSchema(ctx context.Context, db *sql.DB, readErr error) error {
+	if errors.Is(readErr, sql.ErrNoRows) {
+		return readErr
+	}
+	// An interruption can leave a new database file without a committed schema.
+	var exists bool
+	err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='secrets' AND type='table')").Scan(&exists)
+	if err == nil && !exists {
+		return sql.ErrNoRows
+	}
+	return errors.Join(readErr, err)
 }

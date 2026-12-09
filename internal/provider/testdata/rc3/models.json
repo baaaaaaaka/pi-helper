@@ -1,0 +1,10 @@
+{
+  "providers": {
+    "fake": {
+      "baseUrl": "https://model.example/v1",
+      "api": "openai-completions",
+      "apiKey": "!pih secret get fixture-key",
+      "models": [{"id":"probe","name":"Probe","reasoning":true,"input":["text"]}]
+    }
+  }
+}

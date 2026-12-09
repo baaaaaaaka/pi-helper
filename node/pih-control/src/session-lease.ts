@@ -206,8 +206,7 @@ export function createSessionLeases(root: string, options: LeaseOptions) {
     return {
         acquire(kind: "id" | "path", key: string): Lease {
             const value = kind === "path" ? pathKey(root, key) : key;
-            const digest = createHash("sha256").update(value).digest("hex");
-            const base = join(dir, kind + "-" + digest + ".lease");
+            const base = leaseBase(dir, kind, value);
             disk.mkdirSync(dir, { mode: 0o700, recursive: true });
             disk.closeSync(disk.openSync(base + ".head", disk.constants.O_RDWR | disk.constants.O_CREAT, 0o600));
             const n = latest(base);
@@ -222,6 +221,10 @@ export function createSessionLeases(root: string, options: LeaseOptions) {
                 throw error;
             }
             return { release: () => release(file) };
+        },
+        checkLegacy(kind: "id" | "path", key: string) {
+            const base = leaseBase(dir, kind, key);
+            if (exists(generation(base, 1n))) checkWriter(base, latest(base), key, options);
         },
     };
 }
@@ -243,4 +246,13 @@ function pathKey(root: string, path: string) {
 // The root and path must use the same mount prefix.
 export function sessionLeaseKey(path: string, id: string, root = sessionStorageRoot(dirname(path))) {
     return createHash("sha256").update(pathKey(root, path)).update("\0").update(id).digest("hex");
+}
+
+function leaseBase(dir: string, kind: "id" | "path", key: string) {
+    const digest = createHash("sha256").update(key).digest("hex");
+    return join(dir, kind + "-" + digest + ".lease");
+}
+
+export function legacySessionLeaseKey(path: string, id: string) {
+    return createHash("sha256").update(path).update("\0").update(id).digest("hex");
 }

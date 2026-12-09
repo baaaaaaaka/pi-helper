@@ -20,8 +20,11 @@
 
 初次批准后 origin 集合固定。越界同步停止于探针之前，只写状态提示。
 `models.json` 只存命令形式的 key。取 key 前核对 provider 的 baseUrl 及模型覆盖地址。
-密钥按配置库路径隔离。旧共享库没有归属记录，已有 provider 通过原包地址重新执行
-`pih provider add` 授权密钥。同步保持已登记的 `models.json` 路径和字段归属。
+密钥按配置库路径隔离。首次读取 rc.1–rc.3 的 key 时，先核对已批准的 origin，再从
+共享库认领该 key。认领记录先于新库提交，重试可继续导入，并保留已存在的新 key。
+旧库及原批准范围保留。若多个配置批准了同名 key，需用原包运行 `pih provider add`
+指定正确的 key。无法定位中断发布时，请使用原 Pi agent 目录及其暂存文件。
+同步保持已登记的 `models.json` 路径和字段归属。
 
 写入者锁定共享配置库和 models 路径，锁内重读。每个 provider 字段和按 ID 识别的
 每个模型字段独立归属。对象字段作为一个值。原地编辑、删除和新增保留。
@@ -31,10 +34,18 @@
 首次发布后原地编辑时保留已发布的文件。系统拒绝原子交换时结清失败记录，保留原文件。
 更改时会重新排版 JSON，Pi 兼容的行注释不保留。请传入真实模型文件路径。
 
+## U1 升级检查
+
+- `testdata/rc3` 保留 rc.3 的配置、批准、模型和 secret 布局。托管 Pi 场景在 CI 的离线容器中验证原 key。
+- Teams 业务库由 schema 15 升到 16，mailbox 由 1 升到 3。旧回执可读，旧绝对会话路径须位于本机 sessions 根内。
+- owner lease 编码沿用旧版。新宿主也检查当前挂载路径对应的旧会话锁。跨挂载点的旧锁需在旧宿主退出后切换。
+- 历史缓存由 1 升到 2，升级前可读取。已发布的资产和 Pi 安装沿用原路径。Pi settings 更新保留已有字段。
+
 ## 测试
 
 ```sh
 go test -race -count=1 ./internal/provider/... ./internal/secrets/...
+./scripts/e2e-container.sh <scratch> -run '^TestUpgradeRC3ManagedPi$'
 go test -bench=. -benchmem -run '^$' ./internal/provider
 go test -race -count=1 ./internal/proxy/sqlitestate ./internal/proxy/localproxy -run 'TestOpen|TestCONNECTRoutes'
 ```

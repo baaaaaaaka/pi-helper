@@ -164,14 +164,17 @@ func (p *Manager) checkReapproval(ctx context.Context, db *sql.DB, plan Plan, ac
 	if err := p.checkModelsPath(ctx, db, active.Provider); err != nil {
 		return Status{}, err
 	}
-	_, err := p.secret(ctx, active.Secret)
+	store, err := p.secretStore()
+	if err != nil {
+		return Status{}, err
+	}
+	_, err = store.Get(ctx, active.Secret, p.authorizeSecret)
 	if err == nil || plan.source != active.Source || plan.manifest.Secret.Name != active.Secret {
 		return Status{}, errors.New("provider package already installed")
 	}
-	if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, sql.ErrNoRows) {
+	if !missingSecret(err) {
 		return Status{}, err
 	}
-	// An old shared key cannot be assigned to a configuration from its name.
 	for _, origin := range plan.manifest.Origins {
 		if !slices.Contains(active.Origins, origin) {
 			return Status{}, ErrOrigin
@@ -295,13 +298,19 @@ func (p *Manager) recover(ctx context.Context, db *sql.DB) (err error) {
 	if err != nil {
 		return err
 	}
-	if path.Valid && path.String != current {
+	if !path.Valid {
+		if err := target.checkLegacyPublication(before, after); err != nil {
+			return err
+		}
+		path.String = current
+	}
+	if path.String != current {
 		path.String, err = canonicalPublicationPath(path.String)
 		if err != nil {
 			return err
 		}
 	}
-	if path.Valid && path.String != current {
+	if path.String != current {
 		target.modelsPath = path.String
 		lock, err := lockPublication(target.modelsPath + ".pih-lock")
 		if err != nil {
@@ -313,11 +322,7 @@ func (p *Manager) recover(ctx context.Context, db *sql.DB) (err error) {
 	if decision == "" || (fileErr != nil && !errors.Is(fileErr, errors.ErrUnsupported)) {
 		return fileErr
 	}
-	pathToBind := current
-	if path.Valid {
-		pathToBind = path.String
-	}
-	return finishRecovery(ctx, db, target.stagePath(), id, pathToBind, decision, fileErr)
+	return finishRecovery(ctx, db, target.stagePath(), id, path.String, decision, fileErr)
 }
 
 func finishRecovery(ctx context.Context, db *sql.DB, stage, id, path string, decision journalDecision, fileErr error) error {

@@ -161,11 +161,11 @@ func (m hostInbox) handle(ctx context.Context, id string) error {
 }
 
 func (m hostInbox) target(req exchange.HostRequest) (session.SessionID, error) {
-	rel := filepath.FromSlash(req.SessionPath)
-	if !filepath.IsLocal(rel) || filepath.Ext(rel) != ".jsonl" {
-		return session.SessionID{}, errors.New("invalid remote Pi session path")
-	}
 	root, err := filepath.EvalSymlinks(m.pool.cfg.SessionsDir())
+	if err != nil {
+		return session.SessionID{}, err
+	}
+	rel, err := mailboxSessionPath(root, req.SessionPath)
 	if err != nil {
 		return session.SessionID{}, err
 	}
@@ -178,6 +178,22 @@ func (m hostInbox) target(req exchange.HostRequest) (session.SessionID, error) {
 		return session.SessionID{}, errors.New("remote Pi session resolves outside the session root")
 	}
 	return session.SessionID{Path: path, HeaderID: req.SessionID}, nil
+}
+
+func mailboxSessionPath(root, stored string) (string, error) {
+	rel := filepath.FromSlash(stored)
+	if filepath.IsAbs(rel) {
+		// rc.3 stored the canonical path instead of a path relative to the shared root.
+		var err error
+		rel, err = filepath.Rel(root, rel)
+		if err != nil {
+			return "", err
+		}
+	}
+	if !filepath.IsLocal(rel) || filepath.Ext(rel) != ".jsonl" {
+		return "", errors.New("invalid remote Pi session path")
+	}
+	return rel, nil
 }
 
 func (m hostInbox) recover(ctx context.Context, req exchange.HostRequest) (exchange.CLIResult, bool, error) {
