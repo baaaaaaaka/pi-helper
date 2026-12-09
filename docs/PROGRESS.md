@@ -122,3 +122,4 @@
 - 13:08 R1（进度输出、provider 本地路径与重试、退出码、undici 警告）与 M29（英文 README + README.zh-CN.md + 用户文档）合并。派发 R2（公式渲染失败、teams setup 清单、模型文案与 R3 不符、登录后 exit 255）
 - 13:10 实测通过：helper fork（先固定截止点、历史确认后才发链接）；fork 子 chat id 在 /tmp/pih-research/live/fork1.id；cxp 仍在正常运行（0.1.24，登录有效）
 - 13:11 实测问题 #9：fork 出的子 chat（/tmp/pih-research/live/fork1.id）里发的第一条消息 2 分钟后仍没有 ACK、没有被处理（父 chat 正常）；daemon 日志无记录。另：fork 的历史导入里公式同样以 TeX 显示（同 #8）。
+- 13:14 实测问题 #9 扩大：fork 之后，父 work chat（s001）也不再处理新消息（"Reply with the word pong." 40 s 无 ACK；之前发的语音附件消息同样无响应），control chat 仍正常（st 回复正确，显示 s001、s002 都 active）。说明 fork 后 work chat 的读取或路由整体停住。已补充给 R3（见 /tmp/pih-research/work/R3.notes）。语音实测因此暂缓。
