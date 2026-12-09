@@ -129,4 +129,4 @@ Use Go 1.25 or later. Run `./scripts/check.sh` for static checks, and `go test -
 
 ## License
 
-No open-source license has been selected. The Noto Serif SC font used for formula rendering retains its own license. [Font license](internal/channel/teams/mathjs/fonts/NotoSerifSC-LICENSE.txt)
+pih is released under the [MIT License](LICENSE). The Noto Serif SC font used for formula rendering retains its own license. [Font license](internal/channel/teams/mathjs/fonts/NotoSerifSC-LICENSE.txt)

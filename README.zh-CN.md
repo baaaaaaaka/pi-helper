@@ -129,4 +129,4 @@ pih provider add 'https://example.com/provider/manifest.json'
 
 ## 许可证
 
-尚未选择开源许可证。公式渲染使用的 Noto Serif SC 字体保留其自身的许可证。[字体许可证](internal/channel/teams/mathjs/fonts/NotoSerifSC-LICENSE.txt)
+pih 以 [MIT 许可证](LICENSE) 发布。公式渲染使用的 Noto Serif SC 字体保留其自身的许可证。[字体许可证](internal/channel/teams/mathjs/fonts/NotoSerifSC-LICENSE.txt)

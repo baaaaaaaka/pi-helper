@@ -135,3 +135,4 @@
 - 14:38 R5 合并（R2 的 25 条文案改动逐条核对：6 条恢复 cxp 原文、10 条收窄到批准范围、9 条保留；离线 E2E 171 场景 + 冷缓存对照全过；重启场景用 npm 夹具避免每代 daemon 真实安装公式依赖）。rc.2 tag 的 release 因 CI 失败从未发布；不移动已推送的 tag，改发 v0.0.1-rc.3
 - 15:08 **v0.0.1-rc.3 已发布**（release run 48245400368 全绿）。下一步：用 release 的 install.sh 重装 rc.3、重启实测 daemon、快速复测，然后请用户在 work chat 发一段真实语音
 - 15:10 用 release 的 install.sh 装好 v0.0.1-rc.3，实测 daemon 重启（日志 /tmp/pih-research/live-daemon3.log），work chat s001 回答 rc3-ok。等待用户在 s001 发真实 Teams 语音验证 ASR
+- 15:21 用户选择 MIT 许可证：新增 LICENSE（Copyright (c) 2026 baaaaaaaka），README 中英文的许可证一节已更新
