@@ -98,6 +98,11 @@ case "$1" in
     printf '{}' > node_modules/mathjax/package.json
     printf '{}' > node_modules/@resvg/resvg-js/package.json ;;
 */renderer.mjs)
+    if [ "${2-}" = --check-runtime ]; then
+        test -f node_modules/mathjax/package.json
+        test -f node_modules/@resvg/resvg-js/package.json
+        exit 0
+    fi
     formula=$(/bin/cat)
     case "$formula" in *sqrt*) ;; *) exit 4 ;; esac
     printf '%s' 'RESULT' ;;

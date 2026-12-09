@@ -11,6 +11,7 @@ import (
 
 	"github.com/baaaaaaaka/pi-helper/e2e/vtclient"
 	"github.com/baaaaaaaka/pi-helper/internal/app"
+	"github.com/baaaaaaaka/pi-helper/internal/local/ansi"
 	"github.com/baaaaaaaka/pi-helper/internal/local/attach"
 )
 
@@ -91,11 +92,34 @@ func assertColor(t *testing.T, f frame, want color) {
 
 func (m *monitor) fullscreen(t *testing.T, attachments int) {
 	t.Helper()
-	entered := bytes.Count(m.output, []byte(enterAlt))
-	exits := bytes.Count(m.output, []byte(leaveAlt))
-	resets := bytes.Count(m.output, []byte(detachReset))
-	if entered != attachments || exits != resets || resets < attachments {
-		t.Fatalf("fullscreen entries=%d exits=%d detach resets=%d, want %d attachments", entered, exits, resets, attachments)
+	entered, exited := 0, 0
+	active := false
+	for offset := 0; offset < len(m.output); {
+		_, n := ansi.Scan(m.output[offset:])
+		if n == 0 {
+			break
+		}
+		end := offset + n
+		switch string(m.output[offset:end]) {
+		case enterAlt:
+			// Pi reissues this command when it restarts its renderer on the same screen.
+			if !active {
+				entered++
+				active = true
+			}
+		case leaveAlt:
+			if !bytes.HasSuffix(m.output[:end], []byte(detachReset)) {
+				t.Fatal("alternate screen exit without a terminal reset")
+			}
+			if active {
+				exited++
+				active = false
+			}
+		}
+		offset = end
+	}
+	if entered != attachments || exited != attachments {
+		t.Fatalf("fullscreen entries=%d exits=%d, want %d of each", entered, exited, attachments)
 	}
 }
 
@@ -138,16 +162,26 @@ func (f *fixture) connect(t *testing.T, size attach.Size) (*client, time.Time) {
 
 func (c *client) firstFrame(t *testing.T, start time.Time, budget time.Duration) frame {
 	t.Helper()
+	return c.monitor.firstFrame(t, start, budget, c.result)
+}
+
+func (m *monitor) firstFrame(t *testing.T, start time.Time, budget time.Duration, ended <-chan result) frame {
+	t.Helper()
 	ctx := timeout(t)
 	select {
-	case got := <-c.first:
+	case got := <-m.first:
 		checkLatency(t, start, got, budget)
 		assertFrame(t, got.screen)
+		// The fallback can arrive after the first paint. Keep that paint's contents and cursor.
+		keyboard := m.waitFor(t, "modifyOtherKeys", ended, func(s vtclient.Snapshot) bool {
+			return s.Modes.ModifyOtherKeys
+		})
+		got.screen.Modes.ModifyOtherKeys = keyboard.Modes.ModifyOtherKeys
 		return got
-	case closed := <-c.result:
+	case closed := <-ended:
 		t.Fatalf("relay closed before first frame: %+v", closed)
 	case <-ctx.Done():
-		t.Fatalf("first frame: %v, screen: %q", ctx.Err(), c.Snapshot().Lines)
+		t.Fatalf("first frame: %v, screen: %q", ctx.Err(), m.Snapshot().Lines)
 	}
 	return frame{}
 }
@@ -215,26 +249,34 @@ const (
 
 func (m *monitor) await(t *testing.T, target screenBuffer, want string, ended <-chan result) vtclient.Snapshot {
 	t.Helper()
+	s := m.waitFor(t, fmt.Sprintf("%q on %s", want, target), ended, func(s vtclient.Snapshot) bool {
+		return s.Modes.AlternateScreen == (target == fullscreen) && strings.Contains(strings.Join(s.Lines, "\n"), want)
+	})
+	if target == fullscreen {
+		assertFrame(t, s)
+	} else if s.Modes != vtclient.DefaultModes() {
+		t.Fatalf("terminal reset: %+v", s.Modes)
+	}
+	return s
+}
+
+func (m *monitor) waitFor(t *testing.T, label string, ended <-chan result, match func(vtclient.Snapshot) bool) vtclient.Snapshot {
+	t.Helper()
 	ctx := timeout(t)
 	for i := 0; i < maxUpdates; i++ {
 		s := m.Snapshot()
-		if s.Modes.AlternateScreen == (target == fullscreen) && strings.Contains(strings.Join(s.Lines, "\n"), want) {
-			if target == fullscreen {
-				assertFrame(t, s)
-			} else if s.Modes != vtclient.DefaultModes() {
-				t.Fatalf("terminal reset: %+v", s.Modes)
-			}
+		if match(s) {
 			return s
 		}
 		select {
 		case <-m.Updates():
 		case closed := <-ended:
-			t.Fatalf("waiting for %q: %+v", want, closed)
+			t.Fatalf("waiting for %s: %+v", label, closed)
 		case <-ctx.Done():
-			t.Fatalf("waiting for %q on %s: %v (screen %q, modes %+v)", want, target, ctx.Err(), s.Lines, s.Modes)
+			t.Fatalf("waiting for %s: %v (screen %q, modes %+v)", label, ctx.Err(), s.Lines, s.Modes)
 		}
 	}
-	t.Fatalf("too many updates waiting for %q", want)
+	t.Fatalf("too many updates waiting for %s", label)
 	return vtclient.Snapshot{}
 }
 

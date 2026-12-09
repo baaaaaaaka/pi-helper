@@ -46,19 +46,41 @@ func closeStream(t *testing.T, f *os.File) {
 	}
 }
 
-func streamScreen(t *testing.T, stream *os.File, size attach.Size) (*monitor, func()) {
+func streamScreen(t *testing.T, stream *os.File, replies io.Writer, size attach.Size) (*monitor, func()) {
 	t.Helper()
 	m := newMonitor(t, size)
-	done := make(chan error, 1)
-	go func() { done <- readScreen(t.Context(), stream, m) }()
+	ctx, cancel := context.WithCancel(t.Context())
+	screenDone, repliesDone := make(chan error, 1), make(chan error, 1)
+	go func() { screenDone <- readScreen(ctx, stream, m) }()
+	go func() { repliesDone <- writeReplies(ctx, m, replies) }()
 	finish := sync.OnceFunc(func() {
+		cancel()
 		closeStream(t, stream)
-		if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
-			t.Error(err)
+		for _, err := range [...]error{<-screenDone, <-repliesDone} {
+			if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, os.ErrClosed) {
+				t.Error(err)
+			}
 		}
 	})
 	t.Cleanup(finish)
 	return m, finish
+}
+
+func writeReplies(ctx context.Context, m *monitor, out io.Writer) error {
+	const maxReplies = 256
+	var reply [512]byte
+	for range maxReplies {
+		n, err := m.Read(ctx, reply[:])
+		if err != nil {
+			return err
+		}
+		if written, err := out.Write(reply[:n]); err != nil {
+			return err
+		} else if written != n {
+			return io.ErrShortWrite
+		}
+	}
+	return errors.New("terminal stream exceeded reply limit")
 }
 
 func readScreen(ctx context.Context, in io.Reader, out *monitor) error {
@@ -129,7 +151,7 @@ func TestSuspendOnlyStopsClient(t *testing.T) {
 	f := setup(t, profile{"xterm-256color", indexed})
 	size := attach.Size{Columns: 80, Rows: 24}
 	master, slave := openPTY(t, size)
-	m, finish := streamScreen(t, master, size)
+	m, finish := streamScreen(t, master, master, size)
 	cmd := clientShell(f, timeout(t), suspendScript)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
@@ -144,7 +166,7 @@ func TestSuspendOnlyStopsClient(t *testing.T) {
 		}
 		<-exit
 	})
-	assertInitialFrame(t, timedFirst(t, m, cold).screen)
+	assertInitialFrame(t, m.firstFrame(t, cold, idleBudget, nil).screen)
 	gate := fakemodel.NewBarrier()
 	defer gate.Release()
 	must(t, f.model.Enqueue(fakemodel.Reply{Steps: []fakemodel.Step{
@@ -163,7 +185,7 @@ func TestSuspendOnlyStopsClient(t *testing.T) {
 	complete := witness.await(t, "finished while suspended")
 	witness.disconnect(t)
 	writeInput(t, master, "\n")
-	sameScreen(t, complete, next(t, timeout(t), m.first).screen)
+	sameScreen(t, complete, m.firstFrame(t, time.Time{}, 0, nil).screen)
 	writeInput(t, master, "/quit\r")
 	m.await(t, primary, "R8-EXIT-CLEAN", nil)
 	must(t, next(t, timeout(t), exit))
@@ -215,29 +237,23 @@ func TestTmuxPane(t *testing.T) {
 	must(t, unix.Mkfifo(pipe, 0600))
 	reader, err := os.OpenFile(pipe, os.O_RDWR|unix.O_NONBLOCK, 0600)
 	must(t, err)
-	m, finish := streamScreen(t, reader, attach.Size{Columns: 80, Rows: 24})
+	// tmux answers the queries itself. pipe-pane observes the same output.
+	m, finish := streamScreen(t, reader, io.Discard, attach.Size{Columns: 80, Rows: 24})
 	tmuxRun(t, f, socket, "pipe-pane", "-t", "0", "cat > "+pipe)
 	cold := time.Now()
 	tmuxRun(t, f, socket, "send-keys", "-t", "0", "Enter")
-	first := timedFirst(t, m, cold).screen
+	first := m.firstFrame(t, cold, idleBudget, nil).screen
 	assertInitialFrame(t, first)
 	assertPane(t, f, socket, first)
 	tmuxRun(t, f, socket, "send-keys", "-t", "0", "/quit", "Enter")
 	m.await(t, primary, "R8-TMUX-CLEAN", nil)
 	tmuxRun(t, f, socket, "send-keys", "-t", "0", "Enter")
-	sameScreen(t, first, next(t, timeout(t), m.first).screen)
+	sameScreen(t, first, m.firstFrame(t, time.Time{}, 0, nil).screen)
 	assertPane(t, f, socket, first)
 	tmuxRun(t, f, socket, "send-keys", "-t", "0", "/quit", "Enter")
 	m.await(t, primary, "R8-TMUX-REOPEN-CLEAN", nil)
 	finish()
 	m.fullscreen(t, 2)
-}
-
-func timedFirst(t *testing.T, m *monitor, start time.Time) frame {
-	t.Helper()
-	got := next(t, timeout(t), m.first)
-	checkLatency(t, start, got, idleBudget)
-	return got
 }
 
 func assertPane(t *testing.T, f *fixture, socket string, want vtclient.Snapshot) {

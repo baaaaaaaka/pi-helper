@@ -11,3 +11,4 @@ Teams owner 调用 `New(Config)` 创建渲染器，登录验证后调用 `Warm` 
 
 `go test -race -count=1 ./internal/math/... ./internal/channel/teams/...` 验证安装布局、冷缓存、
 私有 Node、按需字体、hostedContents 和保留的 cxp 测试。
+发布布局测试的 Node 替身分别响应 `--check-runtime` 依赖探测和读取公式的渲染请求。
