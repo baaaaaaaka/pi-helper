@@ -30,7 +30,20 @@ func (t *Transcriber) Close() error { return t.asr.Close() }
 // in progress (or an interrupted run) wraps engine.ErrTranscribeLater so
 // the attachment stays pending; other failures carry a path-free UserText.
 func (t *Transcriber) Transcribe(ctx context.Context, path string) (string, error) {
-	res, err := t.asr.Transcribe(ctx, asr.Request{Path: path, Name: filepath.Base(path), Language: t.language})
+	return t.TranscribeWithNotice(ctx, path, nil)
+}
+
+// TranscribeWithNotice reports a first-time download while transcription is pending.
+func (t *Transcriber) TranscribeWithNotice(ctx context.Context, path string, notice func(string)) (string, error) {
+	req := asr.Request{Path: path, Name: filepath.Base(path), Language: t.language}
+	if notice != nil {
+		req.Notify = func(event asr.Event) {
+			if event.Kind == asr.EventPreparing {
+				notice(asr.UserMessage(&asr.Error{Kind: asr.KindPreparing}))
+			}
+		}
+	}
+	res, err := t.asr.Transcribe(ctx, req)
 	if err != nil {
 		return "", &failure{err: err, later: asr.Retryable(err)}
 	}

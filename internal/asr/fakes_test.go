@@ -403,6 +403,18 @@ func newFixture(t *testing.T, server []byte) *fixture {
 	return f
 }
 
+// NewGatedSetupFixture keeps cold managed setup pending until the test releases the model download.
+func NewGatedSetupFixture(t *testing.T) (*Managed, func()) {
+	t.Helper()
+	f := newFixture(t, nil)
+	gate := make(chan struct{})
+	f.srv.set(func(s *assetServer) { s.hold["model.gguf"] = gate })
+	m := f.managed(t, func(c *ManagedConfig) { c.StallTimeout = time.Minute })
+	release := sync.OnceFunc(func() { close(gate) })
+	t.Cleanup(release)
+	return m, release
+}
+
 func (f *fixture) totalBytes() int64 {
 	m := f.manifest
 	return m.Runtime.Size + m.Model.Size + m.MMProj.Size + m.FFmpeg.Size
