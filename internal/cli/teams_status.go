@@ -62,7 +62,7 @@ func (o *rootOptions) writeTeamsVersions(cmd *cobra.Command, info lease.Info, no
 		return err
 	}
 	installed := buildVersion()
-	target, err := runtimes.Current(cmd.Context())
+	target, err := currentRuntime(cmd.Context(), runtimes, runtime.GOARCH)
 	switch {
 	case err == nil:
 		installed = target.Version

@@ -60,14 +60,10 @@ func (u managedPiUpgrade) Upgrade(ctx context.Context) error {
 }
 
 func (r *cliRuntime) upgradeManagedPi(ctx context.Context, want string) (string, error) {
-	next, err := r.piManager().Upgrade(ctx, want)
-	if err != nil {
-		return "", err
-	}
 	if err := configureManagedPiUpdate(r.agentDir); err != nil {
-		return "", fmt.Errorf("Pi %s installed, but its self-update command could not be configured: %w", next, err)
+		return "", fmt.Errorf("configure Pi self-update: %w", err)
 	}
-	return next, nil
+	return r.piManager().Upgrade(ctx, want)
 }
 
 func validPiVersion(s string) bool {

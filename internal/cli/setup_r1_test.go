@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"io"
 	"net/url"
 	"os"
 	"os/exec"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/baaaaaaaka/pi-helper/internal/setup"
+	"github.com/spf13/cobra"
 )
 
 func TestFetchLocalProviderPackage(t *testing.T) {
@@ -108,5 +110,72 @@ export class SettingsManager {
 	got, readErr := os.ReadFile(filepath.Join(dir, "saved.json"))
 	if err != nil || readErr != nil || string(got) != `{"level":"high","provider":"fixture","model":"chat"}` {
 		t.Fatalf("saved = %s, save error = %v, read error = %v", got, err, readErr)
+	}
+}
+
+func TestManagedUpgradeLeavesCurrentWhenSettingsAreLocked(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fixture Node is a POSIX script")
+	}
+	root := t.TempDir()
+	preparePiLaunchFixture(t, root, "1.8.1")
+	ready := filepath.Join(root, "pi", "versions", "1.8.1", ".ready")
+	writePiLaunchFixture(t, ready, "", 0o600)
+	preparePiLaunchFixture(t, root, "1.8.2")
+	writePiLaunchFixture(t, filepath.Join(root, "pi", "versions", "1.8.2", ".ready"), "", 0o600)
+	current := filepath.Join(root, "pi", "current")
+	writePiLaunchFixture(t, current, "1.8.1\n", 0o600)
+	t.Setenv("PATH", filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
+	r := cliRuntime{configPath: filepath.Join(root, "config.sqlite"), agentDir: filepath.Join(root, "agent")}
+	if err := os.MkdirAll(filepath.Join(r.agentDir, "settings.json.lock"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.upgradeManagedPi(t.Context(), "1.8.2"); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("upgrade with locked settings: %v", err)
+	}
+	data, err := os.ReadFile(current)
+	if err != nil || string(data) != "1.8.1\n" {
+		t.Fatalf("active version after failed upgrade = %q, %v", data, err)
+	}
+}
+
+func TestSetupDoesNotSaveRejectedAPIKey(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fixture Node is a POSIX script")
+	}
+	dir := t.TempDir()
+	node := filepath.Join(dir, "node")
+	writePiLaunchFixture(t, node, `#!/bin/sh
+for arg in "$@"; do
+    case "$arg" in
+    login) printf '%s' '{"fixture":{"type":"api_key","key":"staged"}}' > "$PI_CODING_AGENT_DIR/auth.json"; exit;;
+    probe-key) test "$PIH_TEST_KEY_VALID" = yes; exit;;
+    esac
+done
+exit 0
+`, 0o700)
+	agent := filepath.Join(dir, "agent")
+	auth := filepath.Join(agent, "auth.json")
+	const before = `{"other":{"type":"api_key","key":"keep"}}`
+	writePiLaunchFixture(t, auth, before, 0o600)
+	r := cliRuntime{node: node, cli: "cli.js", configPath: filepath.Join(dir, "config.sqlite"), agentDir: agent}
+	cmd := &cobra.Command{}
+	cmd.SetContext(t.Context())
+	cmd.SetOut(io.Discard)
+	p := setup.LoginProvider{ID: "fixture", APIKey: true}
+	t.Setenv("PIH_TEST_KEY_VALID", "no")
+	if err := r.login(cmd, p); err == nil {
+		t.Fatal("accepted the rejected key")
+	}
+	if got, err := os.ReadFile(auth); err != nil || string(got) != before {
+		t.Fatalf("failed login changed existing credentials: %s, %v", got, err)
+	}
+	t.Setenv("PIH_TEST_KEY_VALID", "yes")
+	if err := r.login(cmd, p); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(auth)
+	if err != nil || !strings.Contains(string(got), `"key": "staged"`) || !strings.Contains(string(got), `"key": "keep"`) {
+		t.Fatalf("validated credential was not merged: %s, %v", got, err)
 	}
 }

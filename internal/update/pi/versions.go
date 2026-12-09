@@ -12,6 +12,8 @@ import (
 	"golang.org/x/mod/semver"
 )
 
+var errUpdateBusy = errors.New("Pi update or collection in progress")
+
 const (
 	maxVersionLen = 128
 	maxVersions   = 1024
@@ -64,7 +66,7 @@ func (m *Manager) updateLock() (*flock.Flock, error) {
 		return nil, err
 	}
 	if !ok {
-		return nil, errors.New("Pi update or collection in progress")
+		return nil, errUpdateBusy
 	}
 	return l, nil
 }
@@ -86,15 +88,12 @@ func (m *Manager) retainCurrent() (_ string, _ *flock.Flock, err error) {
 			err = errors.Join(err, state.Close())
 		}
 	}()
-	version, err := m.current()
+	version, err := m.CurrentVersion()
 	if err != nil {
 		return "", nil, err
 	}
 	if version == "" {
 		return "", nil, os.ErrNotExist
-	}
-	if err := regular(entryPath(m.versionDir(version))); err != nil {
-		return "", nil, err
 	}
 	l := m.lock(version)
 	ok, err = l.TryRLock()
@@ -104,6 +103,9 @@ func (m *Manager) retainCurrent() (_ string, _ *flock.Flock, err error) {
 	if !ok {
 		return "", nil, errors.New("Pi version is being collected")
 	}
+	if err := regular(entryPath(m.versionDir(version))); err != nil {
+		return "", nil, errors.Join(err, l.Close())
+	}
 	// Close the pointer lock before transferring ownership of the version lock.
 	if err := state.Close(); err != nil {
 		return "", nil, errors.Join(err, l.Close())
@@ -112,7 +114,8 @@ func (m *Manager) retainCurrent() (_ string, _ *flock.Flock, err error) {
 	return version, l, nil
 }
 
-func (m *Manager) current() (string, error) {
+// CurrentVersion reads the installed version even if its entry needs repair.
+func (m *Manager) CurrentVersion() (string, error) {
 	f, err := os.Open(filepath.Join(m.Root, "current"))
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
@@ -168,10 +171,14 @@ func (m *Manager) Collect() (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, l.Close()) }()
-	current, err := m.current()
+	current, err := m.CurrentVersion()
 	if err != nil {
 		return err
 	}
+	return m.collectUnused(current, "")
+}
+
+func (m *Manager) collectUnused(current, candidate string) error {
 	versions, err := os.Open(filepath.Join(m.Root, "versions"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -191,7 +198,7 @@ func (m *Manager) Collect() (err error) {
 	}
 	for _, entry := range entries {
 		v := entry.Name()
-		if current == v || !entry.IsDir() || !validVersion(v) {
+		if current == v || candidate == v || !entry.IsDir() || !validVersion(v) {
 			continue
 		}
 		if err := m.collectVersion(v); err != nil {
@@ -199,6 +206,23 @@ func (m *Manager) Collect() (err error) {
 		}
 	}
 	return nil
+}
+
+func (m *Manager) collectReleased(version string) (err error) {
+	l, err := m.updateLock()
+	if errors.Is(err, errUpdateBusy) {
+		// An upgrade under this lock makes its own pass over old versions.
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, l.Close()) }()
+	current, err := m.CurrentVersion()
+	if err != nil || current == version {
+		return err
+	}
+	return m.collectVersion(version)
 }
 
 func (m *Manager) collectVersion(version string) error {

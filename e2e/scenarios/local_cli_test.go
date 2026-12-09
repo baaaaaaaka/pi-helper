@@ -22,7 +22,11 @@ func TestRunDefaultsToPi(t *testing.T) {
 	dir := filepath.Join(root, "bundle")
 	testOK(t, os.MkdirAll(dir, 0o700))
 	testOK(t, os.WriteFile(filepath.Join(dir, "cli.js"), []byte("console.log('fixture Pi CLI', JSON.stringify(process.argv.slice(2)))\n"), 0o600))
-	env := map[string]string{"PIH_PI_ENTRY": filepath.Join(root, "index.js")}
+	launcher := filepath.Join(root, "node", "pi-launcher", "src", "main.ts")
+	testOK(t, os.MkdirAll(filepath.Dir(launcher), 0o700))
+	testOK(t, os.WriteFile(launcher, []byte("import '../../../bundle/cli.js'\n"), 0o600))
+	env := map[string]string{"PIH_PI_ENTRY": filepath.Join(root, "index.js"),
+		"PIH_EGRESS_DIR": filepath.Join(root, "node", "pih-control", "src")}
 	result := s.RunCLIAs(commandLimit, harness.CLIAs{Env: env}, "run", "--")
 	s.Check("the default program is Pi with no arguments", result.Code == 0 && strings.TrimSpace(result.Stdout) == "fixture Pi CLI []", "fixture Pi CLI []", result.Combined)
 }

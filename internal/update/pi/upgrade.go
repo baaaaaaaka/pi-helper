@@ -30,10 +30,14 @@ type Launch struct {
 	Entry   string
 	runtime Runtime
 	lock    *flock.Flock
+	manager *Manager
 }
 
 func (l *Launch) Close() error {
-	return errors.Join(l.runtime.Close(), l.lock.Close())
+	if err := errors.Join(l.runtime.Close(), l.lock.Close()); err != nil {
+		return err
+	}
+	return l.manager.collectReleased(l.Version)
 }
 
 // Upgrade is the common installer action. An empty version selects npm's latest version.
@@ -63,18 +67,20 @@ func (m *Manager) Upgrade(ctx context.Context, version string) (_ string, err er
 			return "", invalidVersion(version)
 		}
 	}
-	current, err := m.current()
+	current, err := m.CurrentVersion()
 	if err != nil {
 		return "", err
 	}
-	if current == version {
-		return version, regular(entryPath(m.versionDir(version)))
-	}
-	if err := m.install(ctx, r, version); err != nil {
+	if err := m.install(ctx, r, version, current); err != nil {
 		return "", err
 	}
-	if err := m.activate(ctx, version); err != nil {
-		return "", err
+	if current != version {
+		if err := m.collectUnused(current, version); err != nil {
+			return "", err
+		}
+		if err := m.activate(ctx, version); err != nil {
+			return "", err
+		}
 	}
 	return version, nil
 }
@@ -93,14 +99,29 @@ func (m *Manager) activate(ctx context.Context, version string) error {
 	return m.switchCurrent(version)
 }
 
-func (m *Manager) install(ctx context.Context, r Runtime, version string) (err error) {
+func (m *Manager) install(ctx context.Context, r Runtime, version, current string) (err error) {
 	dir := m.versionDir(version)
 	ready := filepath.Join(dir, ".ready")
-	if err := regular(ready); err == nil {
-		return regular(entryPath(dir))
+	if err := regular(ready); err == nil || version == current {
+		if err := regular(entryPath(dir)); !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	lease := m.lock(version)
+	ok, err := lease.TryLock()
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errors.New("Pi version is still in use")
+	}
+	defer func() { err = errors.Join(err, lease.Close()) }()
+	return m.rebuild(ctx, r, version, dir, ready)
+}
+
+func (m *Manager) rebuild(ctx context.Context, r Runtime, version, dir, ready string) (err error) {
 	// The updater owns this version until it writes .ready. A killed
 	// installer leaves current unchanged and the next attempt rebuilds it.
 	if err := os.RemoveAll(dir); err != nil {
@@ -151,7 +172,7 @@ func (m *Manager) AcquireCurrent(ctx context.Context) (_ *Launch, err error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Launch{Version: version, Node: r.Node, Entry: entryPath(m.versionDir(version)), runtime: r, lock: lock}, nil
+	return &Launch{Version: version, Node: r.Node, Entry: entryPath(m.versionDir(version)), runtime: r, lock: lock, manager: m}, nil
 }
 
 // SelfUpdateCommand uses the version found by Pi's own update check.

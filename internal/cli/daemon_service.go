@@ -56,7 +56,11 @@ func (o *rootOptions) installDaemon(cmd *cobra.Command, _ []string) error {
 	case noUAC:
 		prompt.Policy = service.SkipUAC
 	}
-	backend, err := manager.Install(cmd.Context(), spec, prompt)
+	install := manager.Install
+	if cmd.Name() == "bootstrap" {
+		install = manager.Bootstrap
+	}
+	backend, err := install(cmd.Context(), spec, prompt)
 	if err != nil {
 		return err
 	}

@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import hashlib
 import json
+import os
+import shutil
+import textwrap
 import subprocess
 import sys
 import tempfile
@@ -8,6 +12,28 @@ import unittest
 from pathlib import Path
 
 import release_update_index
+
+
+@unittest.skipUnless(sys.platform.startswith("linux") and shutil.which("bash"), "Linux release runner")
+class PublishReleaseTests(unittest.TestCase):
+    def test_retry_reuses_public_release(self) -> None:
+        workflow = Path(__file__).with_name("release.yml").read_text()
+        step = workflow.split("- name: Publish verified assets", 1)[1].split("  publish-update-index:", 1)[0]
+        command = textwrap.dedent(step.split("run: |\n", 1)[1])
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            release = root / "release"
+            release.mkdir()
+            asset = release / "pih"
+            asset.write_bytes(b"fixture")
+            (release / "checksums.txt").write_text(f"{hashlib.sha256(asset.read_bytes()).hexdigest()}  pih\n")
+            gh = root / "gh"
+            gh.write_text('#!/bin/sh\ncase "$2" in view) echo false;; *) exit 19;; esac\n')
+            gh.chmod(0o700)
+            env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}", RUNNER_TEMP=temp,
+                       GITHUB_REF_NAME="v1.2.3", GITHUB_REPOSITORY="owner/name")
+            result = subprocess.run(["bash", "-e", "-c", command], env=env, capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 class ReleaseUpdateIndexTests(unittest.TestCase):

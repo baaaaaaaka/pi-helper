@@ -76,3 +76,29 @@ func TestDaemonFindsHostInInstalledRuntime(t *testing.T) {
 		t.Fatalf("daemon host = %q, %v; want %q", got, err, host)
 	}
 }
+
+func TestRunPiUsesManagedLauncher(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fixture Node is a POSIX script")
+	}
+	root := t.TempDir()
+	entry := preparePiLaunchFixture(t, root, "1.8.1")
+	control := filepath.Join(root, "node", "pih-control", "src")
+	launcher := filepath.Join(root, "node", "pi-launcher", "src", "main.ts")
+	writePiLaunchFixture(t, launcher, "", 0o600)
+	t.Setenv("PATH", filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("PIH_PI_ENTRY", "")
+	t.Setenv("PIH_EGRESS_DIR", control)
+	t.Setenv("PIH_CONFIG", filepath.Join(root, "config.sqlite"))
+	t.Setenv("PI_CODING_AGENT_DIR", filepath.Join(root, "agent"))
+	t.Setenv("PIH_TEST_NODE_EXIT", "37")
+
+	var out, stderr bytes.Buffer
+	args := []string{"run", "--", "pi", "--session", "history.jsonl"}
+	code := Execute(t.Context(), args, strings.NewReader(""), &out, &stderr)
+	want := entry + "\n"
+	if code != 37 || !strings.HasPrefix(out.String(), want) ||
+		!strings.HasSuffix(out.String(), launcher+"\n--session\nhistory.jsonl\n") {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, &out, &stderr)
+	}
+}

@@ -63,6 +63,7 @@ type Config struct {
 	Backend        Backend
 	Runner         Runner
 	ResolveRuntime func(context.Context, Spec) (string, error)
+	WatchRuntime   func(context.Context, Spec) (string, error)
 }
 
 type Manager struct {
@@ -183,29 +184,46 @@ func (m *Manager) configuredLinuxBackend(ctx context.Context) (Backend, error) {
 	}
 }
 
-func (m *Manager) Install(ctx context.Context, spec Spec, prompt Prompt) (backend Backend, err error) {
-	if err = validateSpec(m.cfg.GOOS, spec); err != nil {
+func (m *Manager) Install(ctx context.Context, spec Spec, prompt Prompt) (Backend, error) {
+	return m.installService(ctx, spec, prompt, "")
+}
+
+func (m *Manager) Bootstrap(ctx context.Context, spec Spec, prompt Prompt) (Backend, error) {
+	return m.installService(ctx, spec, prompt, Enable)
+}
+
+func (m *Manager) installService(ctx context.Context, spec Spec, prompt Prompt, followup Action) (backend Backend, err error) {
+	if err := validateSpec(m.cfg.GOOS, spec); err != nil {
 		return Auto, err
 	}
 	err = m.withLock(func() error {
-		backend, err = m.Backend(ctx)
-		if err != nil {
+		backend, err = m.install(ctx, spec, prompt)
+		if err != nil || followup == "" {
 			return err
 		}
-		switch backend {
-		case Systemd:
-			return m.installSystemd(ctx, spec)
-		case LaunchAgent:
-			return writeConfig(m.launchPath(), buildLaunchAgent(spec))
-		case WindowsTask, WSLTask:
-			backend, err = m.installWindows(ctx, backend, spec, prompt)
-			return err
-		case WSLStartup:
-			return m.installStartup(ctx, spec)
-		default:
-			return m.installLocal(ctx, spec, backend)
-		}
+		_, err = m.run(ctx, followup)
+		return err
 	})
+	return backend, err
+}
+
+func (m *Manager) install(ctx context.Context, spec Spec, prompt Prompt) (Backend, error) {
+	backend, err := m.Backend(ctx)
+	if err != nil {
+		return backend, err
+	}
+	switch backend {
+	case Systemd:
+		err = m.installSystemd(ctx, spec)
+	case LaunchAgent:
+		err = writeConfig(m.launchPath(), buildLaunchAgent(spec))
+	case WindowsTask, WSLTask:
+		return m.installWindows(ctx, backend, spec, prompt)
+	case WSLStartup:
+		err = m.installStartup(ctx, spec)
+	default:
+		err = m.installLocal(ctx, spec, backend)
+	}
 	return backend, err
 }
 

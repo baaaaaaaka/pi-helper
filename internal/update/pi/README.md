@@ -9,10 +9,10 @@
   `SelfUpdateCommand()` 提供 Pi 全局设置的 argv，沿用 Pi 自身的更新检查。
 - `AcquireCurrent` 返回固定版本的 Node 和 Pi 入口。
   启动器或宿主在进程退出后调用 `Launch.Close`。
-- `Collect` 回收未被引用的旧版本，始终保留当前版本。
+- `Collect` 回收未被引用的旧版本。升级前清理更旧的版本，旧进程关闭最后一个引用时也会尝试清理。
 
 npm 使用 `--prefix <root>/versions/<version> --ignore-scripts`。
-安装成功且入口存在时才写完成标记。安装被中断后，重试会重建未完成版本。
+安装成功且入口存在时才写完成标记。安装被中断或入口丢失后，重试会在版本锁内重建。
 托管入口传入 `Gate`，暂停新输入并等任务完成，再原子替换 `current`。
 `current` 保存版本号。已经打开的进程继续使用启动时获取的固定路径。
 启动器、CLI、桥接命令和 Teams 在各自模块接入此接口。
