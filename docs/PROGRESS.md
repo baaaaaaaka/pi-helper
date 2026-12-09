@@ -116,3 +116,5 @@
 - 13:03 实测：通知卡（@Jason Wei、生成的标题、Open answer 链接）正确；短任务的追加输入落在最终回答阶段 → 按设计转为下一轮（cxp 原文提示 + ▶️ Next to run），结果正确
 - 13:05 实测通过：运行中 steer（工具执行期间追加「报告 hello.txt 大小」）在回合边界注入当前任务，同一个回答里给出 15 bytes
 - 13:06 实测通过：helper cancel 取消运行中的 sleep 60（cxp 原文回复 + Pi request canceled.）
+- 13:06 实测通过：helper model list / effort list（只列 off/low/high/max，符合 R2）/ status。实测问题 #7：model list 文案仍有 Codex 时代的说法（"Pi Official""Pi account default""Official Pi models"），且写着 "active work is interrupted and continued"，与已批准的 R3（直接用 pi 的 setModel，不中断）不符——需按 R3 与替换表重新核对模型相关文案。cancel 后 sleep 60 进程已被终止（无残留）。
+- 实测待做：公式渲染、effort set、fork、park/unpark、语音（需上传音频，可用 pih teams send-file 发送 voice.m4a 验证附件路径）、确认 cxp 未受影响；然后合并 R1/M29，修 #6 #7，发 rc.2。
