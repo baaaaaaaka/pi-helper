@@ -23,6 +23,7 @@ const (
 	mirrorPassRecords = 32
 	firstPromptMax    = 256 << 10
 	mirrorRecordsMax  = 256
+	mirrorOwnerCache  = 1024
 )
 
 type mirrorState struct {
@@ -32,6 +33,8 @@ type mirrorState struct {
 	progressClients map[string]int64
 	progressTurns   map[string]int64
 	skipTurns       map[string]bool // helper-owned Pi turn id -> shared transport
+	skipOrder       [mirrorOwnerCache]string
+	skipNext        int
 	files           map[string]*mirrorFile
 	poll            *mirrorSchedule
 	watch           *mirrorWatch
@@ -94,6 +97,7 @@ const oldWalkFiles = 256
 type mirrorFile struct {
 	src           store.TranscriptSource
 	tracker       *transcript.Tracker
+	ownershipErr  error
 	scan          transcript.BatchReader
 	piScanEnd     int64
 	info          transcript.FileInfo
@@ -212,16 +216,19 @@ func sourceInfo(i transcript.Info) store.SourceInfo {
 	return n
 }
 
-func (e *Engine) mirrorSkipTurn(codexTurnID string) {
-	e.mirrorSkipTurnMode(codexTurnID, false)
-}
 func (e *Engine) mirrorSkipTurnMode(codexTurnID string, shared bool) {
-	if e.mirror == nil || codexTurnID == "" {
+	m := e.mirror
+	if m == nil || codexTurnID == "" {
 		return
 	}
-	e.mirror.mu.Lock()
-	e.mirror.skipTurns[codexTurnID] = shared
-	e.mirror.mu.Unlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, exists := m.skipTurns[codexTurnID]; !exists {
+		delete(m.skipTurns, m.skipOrder[m.skipNext])
+		m.skipOrder[m.skipNext] = codexTurnID
+		m.skipNext = (m.skipNext + 1) % len(m.skipOrder)
+	}
+	m.skipTurns[codexTurnID] = shared
 }
 
 // mirrorBound is called when a conversation gets a (new) thread.
@@ -236,7 +243,7 @@ func (e *Engine) mirrorBound(threadID string, conv int64) {
 
 // skip reports helper-run turns: by client id (every helper turn key starts
 // with "pih-"), or by the Pi turn ids recorded on turns (legacy turns).
-func (e *Engine) mirrorSkip(clientID, turnID string) bool {
+func (e *Engine) mirrorSkip(f *mirrorFile, clientID, turnID string) bool {
 	if strings.HasPrefix(clientID, "pih-") {
 		return true
 	}
@@ -244,18 +251,18 @@ func (e *Engine) mirrorSkip(clientID, turnID string) bool {
 		return false
 	}
 	e.mirror.mu.Lock()
-	defer e.mirror.mu.Unlock()
 	shared, owned := e.mirror.skipTurns[turnID]
+	e.mirror.mu.Unlock()
+	if !owned && f.ownershipErr == nil {
+		var err error
+		shared, owned, err = e.st.CodexTurnMode(turnID)
+		f.ownershipErr = err
+	}
 	return owned && (clientID == "" || !shared)
 }
 
 func (e *Engine) mirrorInit() error {
-	m := &mirrorState{unreadable: map[string]transcript.FileInfo{}, startedAt: e.now()}
-	ids, err := e.st.CodexTurnModes()
-	if err != nil {
-		return err
-	}
-	m.skipTurns = ids
+	m := &mirrorState{unreadable: map[string]transcript.FileInfo{}, startedAt: e.now(), skipTurns: make(map[string]bool, mirrorOwnerCache)}
 	m.blocked = make(map[int64]map[string]blockedMirrorThread)
 	m.rebindActive = make(chan rebindRequest, 2)
 	m.rebindResults = make(chan rebindResult)
@@ -267,10 +274,7 @@ func (e *Engine) mirrorInit() error {
 	if err != nil {
 		return err
 	}
-	m.progressTurns, m.progressClients, err = e.st.TranscriptProgressTurns()
-	if err != nil {
-		return err
-	}
+	m.progressTurns, m.progressClients = make(map[string]int64), make(map[string]int64)
 	v, _, err := e.st.Meta(metaMirrorInit)
 	if err != nil {
 		return err

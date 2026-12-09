@@ -269,9 +269,8 @@ func (e *Engine) track(src store.TranscriptSource, catchUp int64) {
 		e.logf("mirror track %s: %v", filepath.Base(src.Path), err)
 		return
 	}
-	f := &mirrorFile{src: src, tracker: e.newMirrorTracker(src.ThreadID, src.Offset, src.Line, e.mirrorSkip),
-		catchUpEnd: catchUp, catchUpSet: true}
-	e.restoreInfo(f, f.tracker)
+	f := &mirrorFile{src: src, catchUpEnd: catchUp, catchUpSet: true}
+	f.tracker = e.mirrorTracker(f)
 	e.importRestore(f) // import.go
 	e.mirror.mu.Lock()
 	e.mirror.addFileLocked(f)
@@ -335,9 +334,11 @@ func (e *Engine) mirrorSession(ctx context.Context, src store.TranscriptSource, 
 	}
 	e.byThread[meta.ID] = id
 	e.mu.Unlock()
+	src.Offset = offset
+	f := &mirrorFile{src: src, catchUpEnd: catchUp, catchUpSet: true}
+	f.tracker = e.mirrorTracker(f)
 	e.mirror.mu.Lock()
-	e.mirror.addFileLocked(&mirrorFile{src: src, tracker: e.newMirrorTracker(meta.ID, offset, src.Line, e.mirrorSkip),
-		catchUpEnd: catchUp, catchUpSet: true})
+	e.mirror.addFileLocked(f)
 	e.mirror.mu.Unlock()
 	// The chat is created with the first record to mirror (mirrorRead).
 	e.logf("mirroring local session %s as %s", meta.ID, label)

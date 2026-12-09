@@ -62,6 +62,8 @@ var (
 	// ErrFenced means a later generation owns the store: stop writing,
 	// close the store and exit.
 	ErrFenced = errors.New("lease: superseded by a newer owner generation")
+	// ErrCorrupt means the last committed store cannot be identified safely.
+	ErrCorrupt = errors.New("lease: cannot determine the latest store generation")
 	// ErrDisabled means the kill-switch file exists.
 	ErrDisabled = errors.New("lease: disabled by the kill-switch file")
 	// ErrOwnerLive means another live process owns the store (only returned
@@ -330,7 +332,21 @@ func readView(path string) (view, error) {
 			break
 		}
 	}
-	return v, nil
+	return v, v.checkStoreRecord()
+}
+
+func (v view) checkStoreRecord() error {
+	_, current, _ := v.current(v.top + 1)
+	for g := v.top; g >= v.low && g > current; g-- {
+		slot := v.raw(g)
+		if len(slot) < len(slotMagic) || string(slot[:len(slotMagic)]) != slotMagic {
+			continue
+		}
+		if _, _, err := decode(slot); err != nil {
+			return fmt.Errorf("%w (slot %d): %v", ErrCorrupt, g, err)
+		}
+	}
+	return nil
 }
 
 // writeSlot writes slot gen in place. Close flushes it to the server (NFS

@@ -143,20 +143,9 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// dead reports whether r's process is known to be gone: a process of this
-// machine whose pid is gone or now names another process, or a process of
-// this host from before its last boot.
-//
-// A record with this host name and another boot id is from before this
-// machine's last boot only if it was last renewed before that boot (this
-// machine's clock wrote both times). A record renewed later comes from
-// another machine with the same host name: nothing is known about its
-// process, so it is waited out like any other host's.
+// A hostname and a different boot ID cannot prove that a process ran on
+// this machine. In that case the contender must observe the lease for Stale.
 func (c *Config) dead(r Record) bool {
-	if c.Self.rebooted(r) {
-		bt := c.BootTime()
-		return !bt.IsZero() && r.Wall > 0 && r.Wall < bt.UnixMilli()
-	}
 	if !c.Self.sameMachine(r) {
 		return false
 	}

@@ -20,11 +20,13 @@ const (
 )
 
 type Remote struct {
-	Mailbox  *exchange.Store
-	Route    func(session.SessionID) (host, path string, err error)
-	Fence    func() error
-	Admit    func() (release func(), ok bool)
-	FilesDir string
+	Mailbox        *exchange.Store
+	Route          func(session.SessionID) (host, path string, err error)
+	Fence          func() error
+	Admit          func() (release func(), ok bool)
+	FilesDir       string
+	ObserveFailure func()
+	RequestID      func() string
 }
 
 type remoteTurn struct {
@@ -37,6 +39,31 @@ func (a *Adapter) remoteRoute(id session.SessionID) (host, path string, err erro
 		return "", "", nil
 	}
 	return a.cfg.Remote.Route(id)
+}
+
+// TranscriptProgressFor uses the shared JSONL for progress from remote hosts.
+func (a *Adapter) TranscriptProgressFor(thread string) bool {
+	if a.cfg.Remote == nil || thread == "" {
+		return false
+	}
+	remote, err := a.threadIsRemote(thread)
+	if err != nil && a.cfg.Remote.ObserveFailure != nil {
+		a.cfg.Remote.ObserveFailure()
+	}
+	return err == nil && remote
+}
+
+func (a *Adapter) threadIsRemote(thread string) (bool, error) {
+	id, err := ParseThreadID(thread)
+	if err != nil {
+		return false, err
+	}
+	id, err = a.resolveSession(id)
+	if err != nil {
+		return false, err
+	}
+	host, _, err := a.remoteRoute(id)
+	return host != "", err
 }
 
 func (a *Adapter) runRemote(ctx context.Context, req engine.TurnRequest, hooks engine.TurnHooks, id session.SessionID, host, path string) (engine.TurnOutcome, error) {
@@ -84,7 +111,7 @@ func (a *Adapter) runRemote(ctx context.Context, req engine.TurnRequest, hooks e
 
 func (r *Remote) request(req engine.TurnRequest, host, path, header string) (exchange.HostRequest, error) {
 	out := exchange.HostRequest{ID: req.TurnKey, Host: host, SessionPath: path, SessionID: header,
-		Message: req.Text, Model: req.Model, Effort: req.Effort, Queue: req.Queue}
+		Message: req.Text, Model: req.Model, Effort: req.Effort, Queue: req.Queue, FilesDir: r.FilesDir}
 	if req.TurnKey == "" || len(req.Images) > len(out.Images) {
 		return out, errors.New("invalid Pi input ID or image count")
 	}
@@ -105,12 +132,11 @@ func (r *remoteTurn) awaitAdmission(ctx context.Context, cancelled <-chan struct
 	defer timer.Stop()
 	for {
 		reply, found, err := r.config.Mailbox.HostResult(r.request.ID)
-		if err != nil {
-			out, err := uncertain(ctx, "", err)
-			return out, false, err
-		}
-		if found {
+		if err == nil && found {
 			return r.admissionOutcome(ctx, reply)
+		}
+		if err != nil && r.config.ObserveFailure != nil {
+			r.config.ObserveFailure()
 		}
 		select {
 		case <-cancelled:
@@ -162,15 +188,22 @@ func (r *remoteTurn) expire(ctx context.Context) (engine.TurnOutcome, error) {
 func (a *Adapter) awaitRemoteRun(ctx context.Context, run *attempt, hooks engine.TurnHooks) (engine.TurnOutcome, error) {
 	tick := time.NewTicker(remotePoll)
 	defer tick.Stop()
+	return a.followRemoteRun(ctx, run, hooks, tick.C)
+}
+
+func (a *Adapter) followRemoteRun(ctx context.Context, run *attempt, hooks engine.TurnHooks, ticks <-chan time.Time) (engine.TurnOutcome, error) {
 	var previous os.FileInfo
 	for ctx.Err() == nil {
 		out, done, err := a.inspectRemoteRun(ctx, run, hooks, &previous)
-		if err != nil || done {
+		if done {
 			return out, err
+		}
+		if err != nil && run.remote.config.ObserveFailure != nil {
+			run.remote.config.ObserveFailure()
 		}
 		select {
 		case <-ctx.Done():
-		case <-tick.C:
+		case <-ticks:
 		}
 	}
 	return engine.TurnOutcome{}, ctx.Err()
@@ -185,24 +218,42 @@ func (a *Adapter) inspectRemoteRun(ctx context.Context, run *attempt, hooks engi
 	if found && len(reply.Lines) == 1 && reply.Lines[0] == cancelledQueued {
 		return cancelledBeforeStart(), true, nil
 	}
-	id := run.target.session()
-	st, err := os.Stat(id.Path)
-	if err != nil {
-		return engine.TurnOutcome{}, false, err
+	if out, done, err := a.inspectRemoteTranscript(ctx, run, hooks, previous); done || err != nil {
+		return out, done, err
 	}
-	if *previous == nil || !os.SameFile(*previous, st) || (*previous).Size() != st.Size() || !(*previous).ModTime().Equal(st.ModTime()) {
-		*previous = st
-		out, done, err := a.observeRemoteRun(ctx, run, id, hooks)
-		if err != nil || done {
-			return out, done, err
+	if !run.delivered() {
+		receipt, found, err := mail.HostResult(run.key)
+		if err != nil {
+			return engine.TurnOutcome{}, false, err
+		}
+		if found {
+			if out, done, err := remoteInputOutcome(ctx, receipt.Disposition); done {
+				return out, done, err
+			}
 		}
 	}
-	host, _, err := run.remote.config.Route(id)
+	host, _, err := run.remote.config.Route(run.target.session())
 	if err == nil && host != run.remote.request.Host {
 		out, err := uncertain(ctx, run.runID(), errors.New("remote Pi writer changed before the run settled"))
 		return out, true, err
 	}
 	return engine.TurnOutcome{}, false, err
+}
+
+func (a *Adapter) inspectRemoteTranscript(ctx context.Context, run *attempt, hooks engine.TurnHooks, previous *os.FileInfo) (engine.TurnOutcome, bool, error) {
+	id := run.target.session()
+	st, err := os.Stat(id.Path)
+	if err != nil {
+		return engine.TurnOutcome{}, false, err
+	}
+	if old := *previous; old != nil && os.SameFile(old, st) && old.Size() == st.Size() && old.ModTime().Equal(st.ModTime()) {
+		return engine.TurnOutcome{}, false, nil
+	}
+	out, done, err := a.observeRemoteRun(ctx, run, id, hooks)
+	if err == nil {
+		*previous = st
+	}
+	return out, done, err
 }
 
 func (a *Adapter) observeRemoteRun(ctx context.Context, run *attempt, id session.SessionID, hooks engine.TurnHooks) (engine.TurnOutcome, bool, error) {
@@ -218,10 +269,22 @@ func (a *Adapter) observeRemoteRun(ctx context.Context, run *attempt, id session
 		native = run.key
 	}
 	run.mu.Lock()
-	run.native, run.current = native, native
+	run.native, run.current, run.mapped = native, native, true
 	run.mu.Unlock()
 	run.started(hooks, native)
 	return out, out.Status != engine.StatusInProgress && out.Status != engine.StatusUnknown, nil
+}
+
+func remoteInputOutcome(ctx context.Context, status exchange.HostDisposition) (engine.TurnOutcome, bool, error) {
+	switch status {
+	case exchange.HostHandled:
+		return engine.TurnOutcome{Status: engine.StatusCompleted}, true, nil
+	case exchange.HostFailed, exchange.HostWrongTarget:
+		out, err := notStarted(ctx, errors.New("Pi input did not produce a settled run"))
+		return out, true, err
+	default:
+		return engine.TurnOutcome{}, false, nil
+	}
 }
 
 func remoteCancelKey(id string) string { return "cancel:" + id }

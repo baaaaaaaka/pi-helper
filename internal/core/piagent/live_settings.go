@@ -15,6 +15,13 @@ func (a *Adapter) ApplyLiveSettings(ctx context.Context, thread, model, effort s
 	if err != nil {
 		return false, err
 	}
+	remote, path, err := a.remoteRoute(id)
+	if err != nil {
+		return false, err
+	}
+	if remote != "" {
+		return true, a.applyRemoteSettings(ctx, id, remote, path, model, effort)
+	}
 	ctx, cancel := context.WithTimeout(ctx, hostStatusTimeout)
 	defer cancel()
 	host, found, err := a.cfg.Hosts.Find(ctx, id)

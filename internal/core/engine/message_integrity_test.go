@@ -72,11 +72,7 @@ func TestEarlierCapacityProgressSurvivesRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	ids, clients, err := s.TranscriptProgressTurns()
-	if err != nil {
-		t.Fatal(err)
-	}
-	e := &Engine{st: s, mirror: &mirrorState{progressTurns: ids, progressClients: clients}}
+	e := &Engine{st: s, mirror: &mirrorState{progressTurns: map[string]int64{}}}
 	w, err := rollout.New(t.TempDir(), "/work", rollout.Options{ID: "thread"})
 	if err != nil {
 		t.Fatal(err)
@@ -96,7 +92,7 @@ func TestEarlierCapacityProgressSurvivesRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tracker := e.newMirrorTracker("thread", 0, 0, func(client, _ string) bool { return strings.HasPrefix(client, "pih-") })
+	tracker := e.newMirrorTracker(&mirrorFile{src: store.TranscriptSource{ThreadID: "thread"}}, func(client, _ string) bool { return strings.HasPrefix(client, "pih-") })
 	got := tracker.Feed(lines)
 	var notes []string
 	for _, o := range got {

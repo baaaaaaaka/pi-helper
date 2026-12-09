@@ -305,24 +305,13 @@ func (s *Store) OutboxHasKeyPrefix(prefix string) (bool, error) {
 	return yes, err
 }
 
-// CodexTurnModes loads mirror ownership once, without a second copy of turn IDs.
-// The value distinguishes shared turns (keep local user input) from legacy ones.
-func (s *Store) CodexTurnModes() (map[string]bool, error) {
-	rows, err := s.r.QueryContext(context.Background(), `SELECT codex_turn_id,shared FROM turns WHERE codex_turn_id IS NOT NULL AND steering=0`)
-	if err != nil {
-		return nil, err
+// CodexTurnMode finds the durable mirror ownership of one run.
+func (s *Store) CodexTurnMode(id string) (shared, found bool, err error) {
+	err = s.r.QueryRowContext(context.Background(), `SELECT shared FROM turns WHERE codex_turn_id=? AND steering=0 ORDER BY shared DESC LIMIT 1`, id).Scan(&shared)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, false, nil
 	}
-	defer rows.Close()
-	modes := map[string]bool{}
-	for rows.Next() {
-		var id string
-		var shared bool
-		if err := rows.Scan(&id, &shared); err != nil {
-			return nil, err
-		}
-		modes[id] = modes[id] || shared
-	}
-	return modes, rows.Err()
+	return shared, err == nil, err
 }
 
 // SetTranscriptProgress assigns commentary publication to the incremental reader.
@@ -332,30 +321,24 @@ func (t *Tx) SetTranscriptProgress(id int64) error {
 	return err
 }
 
-func (s *Store) TranscriptProgressTurns() (map[string]int64, map[string]int64, error) {
-	// Capacity retries replace codex_turn_id. The stable client key still owns
-	// unread records from earlier attempts, including after a restart.
-	rows, err := s.r.QueryContext(context.Background(), `SELECT id,COALESCE(codex_turn_id,''),CASE WHEN state='starting' OR codex_turn_id IS NOT NULL THEN turn_key ELSE '' END FROM turns WHERE transcript_progress=1 AND steering=0`)
-	if err != nil {
-		return nil, nil, err
+const transcriptProgressOwnerSQL = `SELECT id FROM turns WHERE codex_turn_id=? AND steering=0 AND transcript_progress=1
+UNION ALL SELECT id FROM turns WHERE turn_key=? AND steering=0 AND transcript_progress=1 AND (state='starting' OR codex_turn_id IS NOT NULL) LIMIT 1`
+
+func (s *Store) TranscriptProgressTurn(client, native string) (int64, error) {
+	return scanTranscriptProgressOwner(s.r.QueryRowContext(context.Background(), transcriptProgressOwnerSQL, native, client))
+}
+
+func (t *Tx) TranscriptProgressTurn(client, native string) (int64, error) {
+	return scanTranscriptProgressOwner(t.row(transcriptProgressOwnerSQL, native, client))
+}
+
+func scanTranscriptProgressOwner(row scanner) (int64, error) {
+	var id int64
+	err := row.Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
 	}
-	defer rows.Close()
-	ids := map[string]int64{}
-	clients := map[string]int64{}
-	for rows.Next() {
-		var id, client string
-		var localID int64
-		if err := rows.Scan(&localID, &id, &client); err != nil {
-			return nil, nil, err
-		}
-		if id != "" {
-			ids[id] = localID
-		}
-		if client != "" {
-			clients[client] = localID
-		}
-	}
-	return ids, clients, rows.Err()
+	return id, err
 }
 
 // RecordedParts checks representation, not delivery confirmation. Queued and

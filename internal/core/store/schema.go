@@ -4,7 +4,7 @@ package store
 const ApplicationID = 0x50494832
 
 // SchemaVersion is the PRAGMA user_version this code writes and understands.
-const SchemaVersion = 15
+const SchemaVersion = 16
 
 // migrations[i] upgrades user_version i to i+1. Each step runs in one
 // transaction together with the user_version bump. There is no pointer file.
@@ -85,6 +85,8 @@ var migrations = [][]string{
 		`UPDATE outbox SET recovery_review=1,state=CASE WHEN state='queued' THEN 'dropped' ELSE state END
 		   WHERE state IN ('queued','sending','unknown') AND kind='mirror' AND progress_group GLOB 'recovery:*'`},
 	{unsupportedLevelsSchema},
+	{`ALTER TABLE outbox ADD COLUMN attempt_chat TEXT`,
+		`CREATE INDEX turns_mirror_owner ON turns(codex_turn_id,shared DESC) WHERE codex_turn_id IS NOT NULL AND steering=0`},
 }
 
 // schemaV1 is the complete initial schema (STORE-DESIGN.md §3). No triggers

@@ -8,6 +8,8 @@
 每代由同目录的硬链接仲裁。接管方使用本机单调时钟观察心跳。
 跨主机接管使用独立的库和 WAL。状态域目录中的 `DISABLED`
 文件阻止新 owner，当前 owner 在停机时完成收尾并释放写权。
+主机名相同但 boot ID 不同的 contender 按远端租约等待并复制数据库。
+最后一次激活之后的可识别损坏槽会阻止接管，保留业务库和 WAL。
 
 ```sh
 go test -race -count=1 ./internal/core/lease/...

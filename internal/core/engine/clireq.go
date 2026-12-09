@@ -241,12 +241,13 @@ func (e *Engine) cliSource(conv int64, thread string) (store.TranscriptSource, b
 	found := false
 	target, pi := transcript.ParsePiThreadID(thread)
 	for _, s := range srcs {
-		if pi && s.Path != target.Path {
+		if s.ConvID != conv || s.State != store.SrcTracking || (thread != "" && s.ThreadID != thread) {
 			continue
 		}
-		if s.ConvID == conv && s.State == store.SrcTracking && (thread == "" || s.ThreadID == thread) {
-			src, found = s, true
+		if pi && s.Path == target.Path {
+			return s, true
 		}
+		src, found = s, true
 	}
 	return src, found
 }

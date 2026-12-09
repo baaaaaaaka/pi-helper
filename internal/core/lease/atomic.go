@@ -25,13 +25,12 @@ func LinkClaim(source, target string) (bool, error) {
 }
 
 // ProcessGone reports whether this machine can confirm the recorded process
-// has exited. The timestamp is used only to distinguish a local reboot from
-// another machine that shares the local hostname.
-func ProcessGone(self, owner Ident, claimedAt time.Time) bool {
+// has exited in the local kernel instance.
+func ProcessGone(self, owner Ident, _ time.Time) bool {
 	c := Config{Self: self}
 	c.defaults()
 	return c.dead(Record{
 		Host: owner.Host, Boot: owner.Boot, PIDNS: owner.PIDNS,
-		PID: owner.PID, Start: owner.Start, Wall: claimedAt.UnixMilli(),
+		PID: owner.PID, Start: owner.Start,
 	})
 }

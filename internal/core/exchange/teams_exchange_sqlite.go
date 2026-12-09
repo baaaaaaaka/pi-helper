@@ -102,7 +102,7 @@ func scanIDs(rows *sql.Rows) (ids []string, err error) {
 }
 
 func exchangeResultInsert(tx *sql.Tx, id string, state HandoffState, r CLIResult, at int64) (err error) {
-	if _, err = tx.Exec(`INSERT INTO results VALUES(?,?,?,?,?)`, id, r.Error, at, r.Lines != nil, state); err != nil {
+	if _, err = tx.Exec(`INSERT INTO results(id,error,completed_at,lines_present,handoff_state) VALUES(?,?,?,?,?)`, id, r.Error, at, r.Lines != nil, state); err != nil {
 		return err
 	}
 	stmt, err := tx.Prepare(`INSERT INTO result_lines VALUES(?,?,?)`)
@@ -146,21 +146,27 @@ func (s *Store) complete(id, host string, from, to HandoffState, r CLIResult, at
 }
 
 func (s *Store) Result(id string) (CLIResult, bool, error) {
-	r, ok, err := s.readResult(id)
+	r, ok, err := s.readResult(id, handoffCLI)
 	if r.State != handoffCLI {
 		return CLIResult{}, false, err
 	}
 	return r.CLIResult, ok, err
 }
 
-func (s *Store) readResult(id string) (r HostReceipt, ok bool, err error) {
+func (s *Store) readResult(id string, kind HandoffState) (r HostReceipt, ok bool, err error) {
 	tx, err := s.db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return r, false, err
 	}
 	defer rollback(tx, &err)
 	var present bool
-	err = tx.QueryRow(`SELECT error,lines_present,handoff_state FROM results WHERE id=?`, id).Scan(&r.Error, &present, &r.State)
+	columns := "error,lines_present,handoff_state"
+	values := []any{&r.Error, &present, &r.State}
+	if kind != handoffCLI {
+		columns += ",host_disposition"
+		values = append(values, &r.Disposition)
+	}
+	err = tx.QueryRow(`SELECT `+columns+` FROM results WHERE id=?`, id).Scan(values...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, false, nil
 	}

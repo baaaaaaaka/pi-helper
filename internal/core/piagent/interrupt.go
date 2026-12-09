@@ -116,7 +116,18 @@ func (r *attempt) started(hooks engine.TurnHooks, native string) {
 }
 
 func (a *Adapter) Interrupt(ctx context.Context, convID int64) error {
+	return interruptAttempt(ctx, a.activeAttempt(convID))
+}
+
+func (a *Adapter) InterruptExecution(ctx context.Context, convID int64, key string) error {
 	r := a.activeAttempt(convID)
+	if r == nil || r.key != key {
+		return nil
+	}
+	return interruptAttempt(ctx, r)
+}
+
+func interruptAttempt(ctx context.Context, r *attempt) error {
 	if r == nil {
 		return nil
 	}

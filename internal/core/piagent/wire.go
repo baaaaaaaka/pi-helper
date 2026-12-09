@@ -86,6 +86,14 @@ func dial(ctx context.Context, ep Endpoint) (*wire, target, error) {
 	return w, result.Target, nil
 }
 
+func (w *wire) rebind(ctx context.Context) error {
+	if !w.stop() {
+		return context.Canceled
+	}
+	w.stop = context.AfterFunc(ctx, func() { _ = w.conn.Close() })
+	return nil
+}
+
 func (w *wire) close() {
 	if w.stop() {
 		_ = w.conn.Close()

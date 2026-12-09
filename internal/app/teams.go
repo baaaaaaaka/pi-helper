@@ -120,6 +120,10 @@ func (r teamsRuntime) run(ctx context.Context) (err error) {
 }
 
 func (r teamsRuntime) runOwner(ctx context.Context) error {
+	return r.runOwnerWith(ctx, r.serve, waitTeamsStart)
+}
+
+func (r teamsRuntime) runOwnerWith(ctx context.Context, serve func(context.Context, *lease.Holder) error, wait func(context.Context, time.Duration) error) error {
 	leaseCfg := lease.Config{Anchor: r.cfg.Anchor, Self: r.self, Timing: leaseTiming(r.seam), Wait: r.start != TeamsForeground, Clock: r.now,
 		Report: r.reportStandby}
 	for ctx.Err() == nil {
@@ -127,17 +131,60 @@ func (r teamsRuntime) runOwner(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		err = r.serve(ctx, holder)
+		err = serve(ctx, holder)
 		release := holder.Release()
 		if release != nil {
 			return errors.Join(err, release)
 		}
-		if r.start == TeamsForeground || !lostOwnership(err) {
+		if r.start == TeamsForeground {
 			return err
 		}
-		r.observe(Standby, 0)
+		var retry *teamsStartupRetry
+		switch {
+		case lostOwnership(err):
+			r.observe(Standby, 0)
+		case errors.As(err, &retry):
+			r.observe(Standby, 0)
+			r.log.failure("Teams owner identity lookup")
+			if err := wait(ctx, retry.delay); err != nil {
+				return err
+			}
+		default:
+			return err
+		}
 	}
 	return ctx.Err()
+}
+
+type teamsStartupRetry struct {
+	cause error
+	delay time.Duration
+}
+
+func (e *teamsStartupRetry) Error() string { return e.cause.Error() }
+func (e *teamsStartupRetry) Unwrap() error { return e.cause }
+
+func ownerLookupError(err error) error {
+	const retryDelay = 5 * time.Second
+	if throttle, ok := channel.AsThrottled(err); ok {
+		return &teamsStartupRetry{cause: err, delay: max(retryDelay, throttle.RetryAfter)}
+	}
+	var rejected *channel.Rejected
+	if errors.As(err, &rejected) && !rejected.Permanent {
+		return &teamsStartupRetry{cause: err, delay: retryDelay}
+	}
+	return err
+}
+
+func waitTeamsStart(ctx context.Context, delay time.Duration) error {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
 
 func (r teamsRuntime) reportStandby(s lease.Standby) {
@@ -153,6 +200,9 @@ func (r teamsRuntime) reportStandby(s lease.Standby) {
 	}
 	r.observe(mode, s.Gen)
 	r.log.event("Teams lease: " + string(s.Reason))
+	if errors.Is(s.Err, lease.ErrCorrupt) {
+		r.log.limitedEvent(s.Err.Error())
+	}
 }
 
 func lostOwnership(err error) bool {
@@ -295,7 +345,7 @@ func bindAccount(ctx context.Context, st *store.Store, ch *chteams.Adapter) erro
 	const key = "scope_id"
 	id, _, err := ch.Owner(ctx)
 	if err != nil {
-		return err
+		return ownerLookupError(err)
 	}
 	if id == "" {
 		return errors.New("Teams Graph did not identify the signed-in account")

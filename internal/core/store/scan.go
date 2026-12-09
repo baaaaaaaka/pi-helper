@@ -143,7 +143,7 @@ func scanTurn(sc scanner) (Turn, error) {
 	return t, err
 }
 
-const outboxCols = `id,conv_id,delivery_key,seq,kind,part,parts,body,body_hash,mention,reply_to,state,attempt_token,ext_msg_id,next_attempt_at,created_at,sent_at,note,hash_algo,progress_group,batch_head,batch_body,hold_turn,append_to`
+const outboxCols = `id,conv_id,delivery_key,seq,kind,part,parts,body,body_hash,mention,reply_to,state,attempt_token,ext_msg_id,next_attempt_at,created_at,sent_at,note,hash_algo,progress_group,batch_head,batch_body,hold_turn,append_to,attempt_chat`
 
 func scanOutbox(sc scanner) (Outbox, error) {
 	var o Outbox
@@ -172,6 +172,7 @@ func scanOutbox(sc scanner) (Outbox, error) {
 	p.str(&o.BatchBody)
 	p.int(&o.HoldTurn)
 	p.str(&o.AppendTo)
+	p.str(&o.AttemptChat)
 	err := p.scan(sc)
 	if o.BatchBody != "" {
 		o.Body = o.BatchBody

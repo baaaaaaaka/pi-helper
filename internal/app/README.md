@@ -30,7 +30,8 @@ local daemon. `pih history open <session-id>` uses the same entry point.
   Engine shutdown saves and stops idle Teams hosts before releasing ownership,
   so the next owner can open those sessions.
 - The first owner prepares and opens the database before publishing its
-  generation. A missing database for a published generation is an error.
+  generation. A missing published database is an error. On transient identity
+  errors the owner releases the lease and retries.
 - The owner applies CLI Workflow changes before startup delivery and on the
   mailbox tick. It validates the private URL file outside the store
   transaction. Workflow delivery uses the fenced Teams HTTP client.
@@ -42,7 +43,7 @@ local daemon. `pih history open <session-id>` uses the same entry point.
 - A failed terminal start checks the session write lease for an SSH hint.
   A replayed Teams fork command reuses its published child.
 - The Teams owner routes remote turns through the shared mailbox. Each daemon
-  claims its host's requests, including while on standby.
+  claims requests on standby, checks the stop switch and records admission results.
 - Managed Pi upgrades hold an authenticated connection while work drains and the
   version switches. New hosts take a reference to the current version at launch.
 - Snapshot timestamps advance only when changed content is published.
@@ -56,5 +57,4 @@ Run `go test -race -count=1 ./internal/app/...` from the repository root.
 Run the `pih_daemon_integration` tests in a disposable Linux container with
 loopback access, a built `pih`, Node, and the pinned Pi. Set
 `PIH_M24_CONTAINER=1`, `PIH_M24_BINARY`, `PIH_HOST_ENTRY` and `PIH_PI_ENTRY`.
-Each scenario sets up a temporary HOME and uses a fake Graph and model.
 The performance test commands are in [e2e/perf](../../e2e/perf/README.md).

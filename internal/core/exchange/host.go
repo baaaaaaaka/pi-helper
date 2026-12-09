@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -22,6 +24,8 @@ type HostOperation string
 const (
 	HostInput     HostOperation = ""
 	HostCancel    HostOperation = "cancel"
+	HostSteer     HostOperation = "steer"
+	HostSettings  HostOperation = "settings"
 	MaxHostImages               = 32
 )
 
@@ -34,13 +38,33 @@ const hostImagesDDL = `CREATE TABLE host_images(
 type HostRequest struct {
 	ID, Host, SessionPath, SessionID, Message string
 	Operation                                 HostOperation
-	TargetInput, Model, Effort                string
+	TargetInput, Model, Effort, FilesDir      string
 	Queue                                     bool
 	Images                                    [MaxHostImages]string
 }
 
+// MessageAtFilesDir translates the shared root used by the sender.
+func (r HostRequest) MessageAtFilesDir(dir string) string {
+	if r.FilesDir == "" || dir == "" || r.FilesDir == dir {
+		return r.Message
+	}
+	separator := string(filepath.Separator)
+	return strings.ReplaceAll(r.Message, r.FilesDir+separator, dir+separator)
+}
+
+type HostDisposition string
+
+const (
+	HostDelivered    HostDisposition = "delivered"
+	HostHandled      HostDisposition = "handled"
+	HostFailed       HostDisposition = "failed"
+	HostWrongTarget  HostDisposition = "wrong_target"
+	HostSteerExpired HostDisposition = "steer_expired"
+)
+
 type HostReceipt struct {
-	State HandoffState
+	State       HandoffState
+	Disposition HostDisposition
 	CLIResult
 }
 
@@ -66,9 +90,9 @@ func (s *Store) putHost(r HostRequest) (inserted bool, err error) {
 		return false, err
 	}
 	defer rollback(tx, &err)
-	result, err := tx.Exec(`INSERT INTO requests(id,op,selector,chat_id,history,activate,force,file,message,host,session_path,session_id)
- SELECT ?,?,?,?,0,0,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM results WHERE id=?) ON CONFLICT(id) DO NOTHING`,
-		r.ID, r.Operation, r.TargetInput, r.Effort, r.Queue, r.Model, r.Message, r.Host, r.SessionPath, r.SessionID, r.ID)
+	result, err := tx.Exec(`INSERT INTO requests(id,op,selector,chat_id,history,activate,force,file,message,host,session_path,session_id,files_dir)
+ SELECT ?,?,?,?,0,0,?,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM results WHERE id=?) ON CONFLICT(id) DO NOTHING`,
+		r.ID, r.Operation, r.TargetInput, r.Effort, r.Queue, r.Model, r.Message, r.Host, r.SessionPath, r.SessionID, r.FilesDir, r.ID)
 	if err != nil {
 		return false, err
 	}
@@ -182,10 +206,10 @@ func (s *Store) RecoverHost(ctx context.Context, host, id string, at time.Time, 
 	return s.complete(id, host, handoffStarted, HandoffAcknowledged, receipt, at)
 }
 
-const hostFields = "id,host,session_path,session_id,message,op,selector,file,chat_id,force"
+const hostFields = "id,host,session_path,session_id,message,op,selector,file,chat_id,force,files_dir"
 
 func scanHostRequest(row *sql.Row) (r HostRequest, ok bool, err error) {
-	err = row.Scan(&r.ID, &r.Host, &r.SessionPath, &r.SessionID, &r.Message, &r.Operation, &r.TargetInput, &r.Model, &r.Effort, &r.Queue)
+	err = row.Scan(&r.ID, &r.Host, &r.SessionPath, &r.SessionID, &r.Message, &r.Operation, &r.TargetInput, &r.Model, &r.Effort, &r.Queue, &r.FilesDir)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, false, nil
 	}
@@ -193,9 +217,25 @@ func scanHostRequest(row *sql.Row) (r HostRequest, ok bool, err error) {
 }
 
 func (s *Store) HostResult(id string) (HostReceipt, bool, error) {
-	r, ok, err := s.readResult(id)
+	r, ok, err := s.readResult(id, HandoffAcknowledged)
 	if r.State == handoffCLI {
 		return HostReceipt{}, false, err
 	}
 	return r, ok, err
+}
+
+// RecordHostDisposition records the first matching event after admission.
+func (s *Store) RecordHostDisposition(id string, status HostDisposition) error {
+	_, err := s.db.Exec(`UPDATE results SET host_disposition=? WHERE id=? AND handoff_state='acknowledged' AND host_disposition=''`, status, id)
+	return err
+}
+
+// HostPending returns the destination of a request still present in the mailbox.
+func (s *Store) HostPending(id string) (string, error) {
+	var host string
+	err := s.db.QueryRow(`SELECT host FROM requests WHERE id=? AND host<>''`, id).Scan(&host)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return host, err
 }

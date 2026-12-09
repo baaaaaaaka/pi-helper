@@ -30,7 +30,7 @@ func (t *Tx) RelocateSource(id int64, from, to string) error {
 	if _, err := t.exec(`UPDATE history_checks SET path=? WHERE path=?`, to, from); err != nil {
 		return err
 	}
-	_, err = t.exec(`UPDATE import_jobs SET path=? WHERE source_id=? AND path=?`, to, id, from)
+	_, err = t.exec(`UPDATE import_jobs SET path=? WHERE path=? AND (source_id=? OR (source_id=0 AND applied=0))`, to, from, id)
 	return err
 }
 
