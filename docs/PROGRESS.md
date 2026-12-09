@@ -127,3 +127,4 @@
 - 13:35 R3 合并（根因：已有收件游标的 work chat 在热轮询期结束后只靠 Graph 活动预览触发读取，预览滞后时漏读；恢复 cxp 的直接补读，fork 子 chat 确认后立即进入热轮询；限频诊断日志）。R2 合并（公式：首次使用时异步安装渲染依赖、npm 从 PATH 找，现改为 daemon 启动后预热、用私有 Node 的 npm 并带代理；清单命令；模型文案；exit 255）。下一步：重建、替换已安装的 pih、重启实测 daemon，复测
 - 13:37 复测（R2/R3 后的本地构建，daemon 日志 /tmp/pih-research/live-daemon2.log）：fork 后漏读的消息全部补读并处理（子 chat 回答 hello.txt；父 chat 依次处理语音附件与 pong）——#9 已修复。语音：以 OneDrive 引用附件发送的 voice.m4a 被当作普通文件交给 Pi，没有走 ASR 转写（待查：cxp 对音频文件附件是否转写；真实 Teams 语音消息的附件形态）。下一步：复测公式；查语音路径。
 - 13:38 复测通过：公式渲染为图片（TeX 代码块 + 渲染图片，与 cxp golden math-ok 的格式一致）——#8 已修复
+- 13:40 实测：effort set high（cxp 原文回复）、helper park（park 提示含暂停期间消息会在唤醒后执行）通过；正在测 park 期间发消息 + r s001 唤醒
