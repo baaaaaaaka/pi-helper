@@ -93,7 +93,10 @@ func (r *cliRuntime) piJSON(ctx context.Context, dest any, args ...string) (err 
 	out, stderr := newPiOutput(), newPiOutput()
 	cmd.Stdout, cmd.Stderr = out, stderr
 	if err := cmd.Run(); err != nil {
-		return errors.Join(errors.New("Pi setup: "+strings.TrimSpace(stderr.String())), err, ctx.Err())
+		if detail := strings.TrimSpace(stderr.String()); detail != "" {
+			return errors.Join(fmt.Errorf("Pi setup: %w\n%s", err, detail), ctx.Err())
+		}
+		return errors.Join(fmt.Errorf("Pi setup: %w", err), ctx.Err())
 	}
 	if dest == nil {
 		return nil
@@ -114,6 +117,7 @@ func (o *rootOptions) launchPi(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("Pi launcher: %w", err)
 	}
 	return o.withRoute(cmd.Context(), func(r *cliRuntime) (err error) {
+		r.progress = cmd.ErrOrStderr()
 		closePi, err := r.openManagedPi(cmd.Context())
 		if err != nil {
 			return err

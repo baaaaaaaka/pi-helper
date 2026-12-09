@@ -167,7 +167,7 @@ if (import.meta.url.startsWith("data:")) {
     const entry = process.env.PIH_COMPILE_CACHE_PI;
     delete process.env.PIH_COMPILE_CACHE_PI;
     // Restore user flags before Pi, npm, or a tool starts any children.
-    const suffix = " --import=" + import.meta.url;
+    const suffix = (entry ? " --disable-warning=UNDICI-EHPA" : "") + " --import=" + import.meta.url;
     const options = process.env.NODE_OPTIONS ?? "";
     if (options.endsWith(suffix)) {
         if (options === suffix) delete process.env.NODE_OPTIONS;

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os/exec"
 	"strings"
+	"syscall"
 
 	"github.com/spf13/cobra"
 )
@@ -34,8 +35,13 @@ func exitCodeFor(err error) int {
 		return daemon.ExitCode()
 	}
 	var child *exec.ExitError
-	if errors.As(err, &child) && child.ExitCode() > 0 {
-		return child.ExitCode()
+	if errors.As(err, &child) {
+		if status, ok := child.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+			return 128 + int(status.Signal())
+		}
+		if child.ExitCode() > 0 {
+			return child.ExitCode()
+		}
 	}
 	return 1
 }

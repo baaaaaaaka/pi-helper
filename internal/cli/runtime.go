@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -29,6 +30,7 @@ type cliRuntime struct {
 	configPath, agentDir string
 	proxyURL             string
 	transport            *http.Transport
+	progress             io.Writer
 	node, entry, cli     string
 }
 
@@ -66,9 +68,10 @@ func (r *cliRuntime) piManager() *pi.Manager {
 	dir := filepath.Dir(r.configPath)
 	transport := &http.Client{Transport: r.transport, Timeout: requestLimit}
 	return &pi.Manager{
-		Root: filepath.Join(dir, "pi"),
-		Node: pi.NodeResolver{Assets: assets.New(filepath.Join(dir, "assets"), transport)},
-		NPM:  pi.ExecNPM{Env: proxyEnv(r.proxyURL)},
+		Root:     filepath.Join(dir, "pi"),
+		Node:     pi.NodeResolver{Assets: assets.New(filepath.Join(dir, "assets"), transport).WithProgress(r.progress, "managed Node.js")},
+		NPM:      pi.ExecNPM{Env: proxyEnv(r.proxyURL)},
+		Progress: r.progress,
 	}
 }
 
@@ -93,7 +96,12 @@ func (r *cliRuntime) openManagedPi(ctx context.Context) (func() error, error) {
 	manager := r.piManager()
 	launch, err := manager.AcquireCurrent(ctx)
 	if errors.Is(err, os.ErrNotExist) {
-		if _, err := r.upgradeManagedPi(ctx, piPin); err != nil {
+		// Configure before activating the first version so a failed settings
+		// write cannot be skipped when setup retries opening managed Pi.
+		if err := configureManagedPiUpdate(r.agentDir); err != nil {
+			return nil, fmt.Errorf("configure Pi self-update: %w", err)
+		}
+		if _, err := manager.Upgrade(ctx, piPin); err != nil {
 			return nil, err
 		}
 		launch, err = manager.AcquireCurrent(ctx)

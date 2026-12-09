@@ -9,6 +9,10 @@ const write = fs.writeFileSync;
 const link = fs.linkSync;
 const newer = new Date("2026-01-03T00:00:00Z");
 
+if (mode === "unset-exit-status") {
+    process.once("beforeExit", () => { process.exitCode ??= -1; });
+}
+
 function pause() {
     fs.writeSync(2, "fixture-publication-barrier\n");
     process.kill(process.pid, "SIGSTOP");

@@ -18,7 +18,7 @@ func TestPiLaunchPreservesNativeArgumentsAndExitCode(t *testing.T) {
 	root := t.TempDir()
 	control := filepath.Join(root, "node", "pih-control", "src")
 	launcher := filepath.Join(root, "node", "pi-launcher", "src", "main.ts")
-	entry := preparePiLaunchFixture(t, root)
+	entry := preparePiLaunchFixture(t, root, "1.8.1")
 	config := filepath.Join(root, "config.sqlite")
 	agent := filepath.Join(root, "pi agent")
 	bin := filepath.Join(root, "bin")
@@ -29,22 +29,27 @@ func TestPiLaunchPreservesNativeArgumentsAndExitCode(t *testing.T) {
 	t.Setenv("PIH_CONFIG", config)
 	t.Setenv("PI_CODING_AGENT_DIR", agent)
 	args := []string{"--agent-dir", "other agent", "auth", "--help", "--", "with spaces", ""}
-	var out, stderr bytes.Buffer
-	code := Execute(t.Context(), append([]string{"pi-launch"}, args...), strings.NewReader(""), &out, &stderr)
 	want := strings.Join(append([]string{entry, config, agent, nodecache.PiGCFlag, launcher}, args...), "\n") + "\n"
-	if code != 37 || out.String() != want {
-		t.Fatalf("exit %d, stdout %q, stderr %q; want exit 37 and stdout %q", code, &out, &stderr, want)
+	for status, expected := range map[string]int{"0": 0, "37": 37, "255": 255, "SIGTERM": 143} {
+		t.Run(status, func(t *testing.T) {
+			t.Setenv("PIH_TEST_NODE_EXIT", status)
+			var out, stderr bytes.Buffer
+			code := Execute(t.Context(), append([]string{"pi-launch"}, args...), strings.NewReader(""), &out, &stderr)
+			if code != expected || out.String() != want {
+				t.Fatalf("exit %d, stdout %q, stderr %q; want exit %d and stdout %q", code, &out, &stderr, expected, want)
+			}
+		})
 	}
 }
 
-func preparePiLaunchFixture(t *testing.T, root string) string {
+func preparePiLaunchFixture(t *testing.T, root, version string) string {
 	t.Helper()
-	const version = "1.8.1"
 	dist := filepath.Join(root, "pi", "versions", version, "node_modules", filepath.FromSlash(piModule), "dist")
 	writePiLaunchFixture(t, filepath.Join(root, "pi", "current"), version+"\n", 0o600)
 	writePiLaunchFixture(t, filepath.Join(dist, "bundle", "cli.js"), "", 0o600)
 	node := "#!/bin/sh\nif [ \"$1\" = --version ]; then echo v22.21.1; exit 0; fi\n" +
-		"printf '%s\\n' \"$PIH_PI_ENTRY\" \"$PIH_CONFIG\" \"$PI_CODING_AGENT_DIR\" \"$@\"\nexit 37\n"
+		"printf '%s\\n' \"$PIH_PI_ENTRY\" \"$PIH_CONFIG\" \"$PI_CODING_AGENT_DIR\" \"$@\"\n" +
+		"if [ \"$PIH_TEST_NODE_EXIT\" = SIGTERM ]; then kill -TERM \"$$\"; fi\nexit \"$PIH_TEST_NODE_EXIT\"\n"
 	writePiLaunchFixture(t, filepath.Join(root, "bin", "node"), node, 0o700)
 	writePiLaunchFixture(t, filepath.Join(root, "bin", "npm"), "#!/bin/sh\nexit 1\n", 0o700)
 	return filepath.Join(dist, "index.js")

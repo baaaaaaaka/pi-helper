@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 )
 
 const (
@@ -119,7 +120,20 @@ func trailingComma(out []byte, last int, next byte) bool {
 
 func jsonSpace(ch byte) bool { return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' }
 
-func readFile(path string, limit int64) ([]byte, error) {
+// ReadLocalPackage uses the same size limit as an HTTP package.
+func ReadLocalPackage(path string) ([]byte, error) {
+	target, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return nil, err
+	}
+	data, err := readFile(target, maxPackageBytes)
+	if err != nil {
+		return nil, fmt.Errorf("read provider manifest %q: %w", path, err)
+	}
+	return data, nil
+}
+
+func readFile(path string, limit int64) (_ []byte, err error) {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return nil, err
@@ -131,7 +145,7 @@ func readFile(path string, limit int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { err = errors.Join(err, f.Close()) }()
 	info, err = f.Stat()
 	if err != nil {
 		return nil, err

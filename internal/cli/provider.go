@@ -28,10 +28,24 @@ func (r *cliRuntime) providerManager() *provider.Manager {
 	})
 }
 
-func (r *cliRuntime) fetchPackage(ctx context.Context, source string) (_ []byte, err error) {
+func (r *cliRuntime) fetchPackage(ctx context.Context, source string) ([]byte, error) {
+	path, err := localPackagePath(source)
+	if err != nil {
+		return nil, err
+	}
+	if path != "" {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return provider.ReadLocalPackage(path)
+	}
 	if !strings.HasPrefix(source, "git+https://") && !strings.HasSuffix(source, ".git") {
 		return provider.HTTPSource(r.transport)(ctx, source)
 	}
+	return r.fetchGitPackage(ctx, source)
+}
+
+func (r *cliRuntime) fetchGitPackage(ctx context.Context, source string) (_ []byte, err error) {
 	addr := strings.TrimPrefix(source, "git+")
 	if !strings.HasPrefix(addr, "https://") {
 		return nil, errors.New("provider Git package requires an HTTPS repository")
@@ -63,6 +77,13 @@ func (r *cliRuntime) fetchPackage(ctx context.Context, source string) (_ []byte,
 }
 
 func (r *cliRuntime) addProvider(ctx context.Context, t setup.Terminal, source string) error {
+	path, err := localPackagePath(source)
+	if err != nil {
+		return err
+	}
+	if path != "" {
+		source = path
+	}
 	manager := r.providerManager()
 	fetchCtx, cancel := context.WithTimeout(ctx, requestLimit)
 	defer cancel()
@@ -173,7 +194,7 @@ func (r *cliRuntime) probe(ctx context.Context, target provider.ProbeModel) (err
 	nodecache.SetUser(child, r.entry)
 	child.Stdin = bytes.NewReader(data)
 	if err := child.Run(); err != nil {
-		return errors.Join(errors.New("Pi generation probe failed"), ctx.Err())
+		return errors.Join(fmt.Errorf("Pi generation probe failed: %w", err), ctx.Err())
 	}
 	return nil
 }
@@ -238,6 +259,7 @@ func (o *rootOptions) withPi(cmd *cobra.Command, work func(*cliRuntime) error) (
 	if err != nil {
 		return err
 	}
+	r.progress = cmd.ErrOrStderr()
 	defer r.transport.CloseIdleConnections()
 	cfg, err := o.readConfig()
 	if err != nil {

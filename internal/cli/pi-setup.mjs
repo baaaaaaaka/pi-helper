@@ -54,3 +54,6 @@ if (action === "save") {
         Models: modelsForSetup, Providers: providersForLogin, DefaultModel: Boolean(current.defaultModel),
     }));
 }
+
+// Set the status before Node runs exit handlers, after SDK writes finish.
+process.exitCode ??= 0;

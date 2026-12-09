@@ -35,6 +35,7 @@ func (o *rootOptions) runPiUpgrade(cmd *cobra.Command, args []string) (err error
 	if err != nil {
 		return err
 	}
+	r.progress = cmd.ErrOrStderr()
 	defer r.transport.CloseIdleConnections()
 	stop, err := r.chooseProxy(cmd, cfg, "")
 	if err != nil {

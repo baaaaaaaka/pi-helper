@@ -12,6 +12,15 @@ function fault(mode: string, file: string) {
     return { PIH_FAULT: mode, PIH_FAULT_FILE: file, NODE_OPTIONS: "--import=" + new URL("./fault.ts", import.meta.url) };
 }
 
+test("print mode reports successful output and an explicit exit status", { timeout: DEADLINE }, async (t) => {
+    const f = await fixture(t);
+    await f.command({ op: "reply", text: "pih-ok" });
+    const io = start(f, ["-p", "Reply with exactly: pih-ok"], fault("unset-exit-status", f.path));
+    const run = await capture(io);
+    assert.match(run.stdout, /^pih-ok$/m);
+    assert.equal(run.code, 0, run.stderr);
+});
+
 async function stopAtPublication(io: ReturnType<typeof start>) {
     const lines = createInterface({ input: io.child.stderr });
     io.child.stdin.end();

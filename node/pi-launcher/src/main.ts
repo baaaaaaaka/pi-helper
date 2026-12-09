@@ -126,3 +126,5 @@ const entry = process.env.PIH_PI_ENTRY;
 if (!entry) throw new Error("Set PIH_PI_ENTRY to the Pi package dist/index.js");
 startCompileCache(entry);
 await launch(await loadPi(entry), process.argv.slice(2));
+// Keep Pi's status and mark an implicit success before Node runs exit handlers.
+process.exitCode ??= 0;

@@ -30,8 +30,8 @@ func TestFirstRunTerminal(t *testing.T) {
 		{"login", "", []exchange{{"Choose how to configure Pi credentials [1]: ", "1"}, {"Choose a provider [1]: ", "1"}, {"Choose a default model [1]: ", "0"}}, nil, false},
 		{"provider package", "", []exchange{{"Choose how to configure Pi credentials [1]: ", "2"}, {"Provider package address: ", "https://example.test/package.json"}, {"Choose a default model [1]: ", ""}, {"Choose a reasoning effort [high]: ", "off"}}, nil, true},
 		{"provider declined", "", packageSteps(), ErrDeclined, false},
-		{"provider timed out", "", packageSteps(), context.DeadlineExceeded, false},
-		{"provider import failed", "", packageSteps(), errImport, false},
+		{"provider timed out", "", stopPackageSteps(), context.DeadlineExceeded, false},
+		{"provider import failed", "", stopPackageSteps(), errImport, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			runTerminalCase(t, c.auth, c.setup, c.err, c.saved)
@@ -43,6 +43,10 @@ var errImport = errors.New("credential import failed")
 
 func packageSteps() []exchange {
 	return []exchange{{"Choose how to configure Pi credentials [1]: ", "2"}, {"Provider package address: ", "https://example.test/package.json"}}
+}
+
+func stopPackageSteps() []exchange {
+	return append(packageSteps(), exchange{"Provider package address: ", ""}, exchange{"Retry this step? (y/n) [y]: ", "n"})
 }
 
 func runTerminalCase(t *testing.T, auth string, steps []exchange, wantErr error, saved bool) {

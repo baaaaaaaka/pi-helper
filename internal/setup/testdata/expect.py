@@ -10,6 +10,7 @@ import re
 import subprocess
 import tempfile
 import threading
+import urllib.request
 
 MAX_OUTPUT = 1 << 20
 
@@ -23,11 +24,11 @@ class Terminal:
 
     def expect(self, text, reply):
         token = text.encode()
-        start = len(self.output)
+        start = max(0, len(self.output) - len(token) + 1)
         for _ in range(MAX_OUTPUT):
             if not self.read():
                 break
-            if token in self.output[max(0, start - len(token)):]:
+            if token in self.output[start:]:
                 answer = reply(self.output.decode()) if callable(reply) else reply
                 os.write(self.fd, (answer + "\n").encode())
                 return
@@ -146,10 +147,12 @@ class Package(http.server.BaseHTTPRequestHandler):
         self.wfile.write(payload)
 
 
-def run_provider(binary, home, url, decision):
+def run_provider(binary, home, url, decision, bad_address=None):
     terminal = Terminal(binary, ["setup"], with_home(home))
     terminal.expect("Use SSH proxy for Pi? (y/n) [n]: ", "n")
     terminal.expect("Choose how to configure Pi credentials [1]: ", "2")
+    if bad_address is not None:
+        terminal.expect("Provider package address: ", bad_address)
     terminal.expect("Provider package address: ", url)
     terminal.expect("Approve these addresses? (y/n) [n]: ", decision)
     if decision == "n":
@@ -162,6 +165,8 @@ def run_provider(binary, home, url, decision):
     terminal.expect("Choose a reasoning effort [off]: ", "")
     transcript = terminal.finish(0)
     assert "Installed provider fixture" in transcript and "(recommended)" in transcript
+    if bad_address is not None:
+        assert "Could not add provider package" in transcript
     assert "API key: fixture-key" not in transcript
     key = subprocess.check_output([binary, "secret", "get", "fixture-key"], env=with_home(home), text=True)
     assert key == "fixture-key\n"
@@ -170,6 +175,16 @@ def run_provider(binary, home, url, decision):
         print("PASS provider key import failure and terminal fallback", flush=True)
     else:
         print("PASS provider approval, hidden input, probe, publication and defaults", flush=True)
+
+
+def run_local_provider(binary, root, url):
+    manifest = root / "fixture #1.json"
+    with urllib.request.urlopen(url) as response:
+        manifest.write_bytes(response.read(MAX_OUTPUT))
+    missing = str(root / "missing.json")
+    run_provider(binary, root / "local", str(manifest), "y", bad_address=missing)
+    run_provider(binary, root / "file-url", manifest.as_uri(), "y", bad_address="https://")
+    print("PASS local path and file URL after invalid address", flush=True)
 
 
 if __name__ == "__main__":
@@ -192,4 +207,5 @@ if __name__ == "__main__":
             run_provider(binary, root / "declined", url, "n")
             run_provider(binary, root / "approved", url, "y")
             run_provider(binary, root / "import", url.replace("manifest.json", "missing-import.json"), "y")
+            run_local_provider(binary, root, url)
             server.shutdown()

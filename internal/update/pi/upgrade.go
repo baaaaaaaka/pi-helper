@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -16,10 +17,11 @@ type Gate interface {
 }
 
 type Manager struct {
-	Root string
-	Node NodeResolver
-	NPM  NPM
-	Gate Gate
+	Root     string
+	Node     NodeResolver
+	NPM      NPM
+	Gate     Gate
+	Progress io.Writer
 }
 
 type Launch struct {
@@ -112,6 +114,11 @@ func (m *Manager) install(ctx context.Context, r Runtime, version string) (err e
 			err = errors.Join(err, os.RemoveAll(dir))
 		}
 	}()
+	if m.Progress != nil {
+		if _, err := fmt.Fprintf(m.Progress, "Installing Pi %s with npm...\n", version); err != nil {
+			return err
+		}
+	}
 	if err := m.NPM.Install(ctx, r, dir, version); err != nil {
 		return fmt.Errorf("install Pi %s: %w", version, err)
 	}
@@ -121,7 +128,13 @@ func (m *Manager) install(ctx context.Context, r Runtime, version string) (err e
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return atomicFile(ready, nil)
+	if err := atomicFile(ready, nil); err != nil {
+		return err
+	}
+	if m.Progress != nil {
+		_, err = fmt.Fprintf(m.Progress, "Installed Pi %s.\n", version)
+	}
+	return err
 }
 
 func (m *Manager) AcquireCurrent(ctx context.Context) (_ *Launch, err error) {
