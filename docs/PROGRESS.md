@@ -101,3 +101,4 @@
 - 08:22 CI run 48190730907 全绿（macOS/Windows/Ubuntu 原生、交叉编译、Linux 离线集成）。剩余需用户批准：pih 首个预发布（release.yml）与 live canary
 - 09:59 用户批准：发布 v0.0.1-rc.1（已打 tag 并推送，release run 48209364502）；Teams 实测；README 改为英文默认 + 中文版（M29 已派发；仓库与 cxp 均无 LICENSE 文件，待用户决定）
 - Teams 实测计划（用户已同意）：①release 完成后用 install.sh 安装 v0.0.1-rc.1；②`pih teams auth`/`pih teams setup`（设备码登录需用户操作一次）；③`pih teams service` 启动；④用 pih 自己保存的 Graph token，以 owner 身份向 control chat / work chat 发测试消息（与真实用户输入等价），用 `pih teams read` 观察回复：new → prompt → ACK/进度/final/通知、steer、queue、cancel、model/effort、语音转写、公式、fork、park；⑤与正在运行的 cxp 共存、互不干扰（独立 control chat 与 marker 前缀）。
+- 10:29 **v0.0.1-rc.1 已发布**（预发布，release run 48209364502 全绿；6 平台二进制、runtime 包、install.sh/ps1、checksums）。本机用 release 的 install.sh 安装成功（/home/baka/.local/share/pih/bin）；非交互安装跳过了首次运行，需在终端里运行 pih setup。下一步：tty 中运行 pih setup，然后 Teams 实测
