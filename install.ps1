@@ -46,6 +46,24 @@ function Publish-File([string]$Source, [string]$Target) {
   }
 }
 
+function Repair-RuntimeEntry([string]$Source, [string]$RuntimeDir, [string]$Entry) {
+  $dest = Join-Path $RuntimeDir $Entry
+  $parent = $RuntimeDir
+  # Provider paths can expand aliases, so use the known relative components.
+  foreach ($component in ((Split-Path -Parent $Entry) -split '[/\\]')) {
+    $parent = Join-Path $parent $component
+    if (Test-Path -LiteralPath $parent) {
+      $item = Get-Item -LiteralPath $parent -Force
+      if (-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw "Cannot replace $dest"
+      }
+    } else {
+      $null = New-Item -ItemType Directory -Force -Path $parent
+    }
+  }
+  Publish-File $Source $dest
+}
+
 function Publish-Runtime([string]$Archive) {
   $runtimeDir = Join-Path $dir '.pih-runtime'
   $hash = (Get-FileHash -LiteralPath $Archive -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -68,15 +86,7 @@ function Publish-Runtime([string]$Archive) {
     }
     if (Test-Path -LiteralPath $target -PathType Container) {
       foreach ($entry in $entries) {
-        $dest = Join-Path $target $entry
-        $parent = Split-Path -Parent $dest
-        $null = New-Item -ItemType Directory -Force -Path $parent
-        $dirEntry = Get-Item -LiteralPath $parent -Force
-        while ($dirEntry.FullName -ne $runtimeDir) {
-          if ($dirEntry.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Cannot replace $dest" }
-          $dirEntry = $dirEntry.Parent
-        }
-        Publish-File (Join-Path $unpack $entry) $dest
+        Repair-RuntimeEntry (Join-Path $unpack $entry) $runtimeDir "$hash/$entry"
       }
     } else {
       [IO.Directory]::Move($unpack, $target)

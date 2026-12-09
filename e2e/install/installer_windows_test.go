@@ -3,6 +3,7 @@ package installtest
 import (
 	"archive/tar"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"os"
@@ -10,6 +11,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+)
+
+const (
+	powerShellTestTimeout = 15 * time.Second
+	powerShellOutputDrain = 2 * time.Second
 )
 
 func TestInstallPowerShellRepairsMissingRuntimeEntry(t *testing.T) {
@@ -30,10 +37,18 @@ func TestInstallPowerShellRepairsMissingRuntimeEntry(t *testing.T) {
 	}
 	wrapper := filepath.Join(root, "fixture.ps1")
 	write(t, wrapper, "$ErrorActionPreference = 'Stop'\nfunction tar.exe { throw 'tar.exe resolved from PATH' }\n"+script[start:end]+
-		"\n$dir=$env:PIH_FIXTURE_BIN\n$tmp=$env:PIH_FIXTURE_ROOT\nPublish-Runtime $env:PIH_FIXTURE_ARCHIVE\n")
-	cmd := exec.CommandContext(t.Context(), "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", wrapper)
-	cmd.Env = append(os.Environ(), "PIH_FIXTURE_BIN="+bin, "PIH_FIXTURE_ROOT="+root, "PIH_FIXTURE_ARCHIVE="+fixture)
-	if out, err := cmd.CombinedOutput(); err != nil {
+		"\n$dir=$env:PIH_FIXTURE_BIN\n$tmp=$env:PIH_FIXTURE_ROOT\nWrite-Output 'Repairing the runtime fixture'\nPublish-Runtime $env:PIH_FIXTURE_ARCHIVE\n")
+	ctx, cancel := context.WithTimeout(t.Context(), powerShellTestTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", wrapper)
+	cmd.WaitDelay = powerShellOutputDrain
+	// The provider can return a different spelling for an ancestor of this path.
+	cmd.Env = append(os.Environ(), "PIH_FIXTURE_BIN="+bin+`\..\bin`, "PIH_FIXTURE_ROOT="+root, "PIH_FIXTURE_ARCHIVE="+fixture)
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		t.Fatalf("PowerShell installer timed out after %v: %v\n%s", powerShellTestTimeout, err, out)
+	}
+	if err != nil {
 		t.Fatalf("PowerShell installer: %v\n%s", err, out)
 	}
 	if got := read(t, filepath.Join(target, "pih-host", "src", "main.ts")); got != "fixture" {
