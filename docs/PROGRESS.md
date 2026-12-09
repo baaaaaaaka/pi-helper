@@ -129,3 +129,4 @@
 - 13:38 复测通过：公式渲染为图片（TeX 代码块 + 渲染图片，与 cxp golden math-ok 的格式一致）——#8 已修复
 - 13:40 实测：effort set high（cxp 原文回复）、helper park（park 提示含暂停期间消息会在唤醒后执行）通过；正在测 park 期间发消息 + r s001 唤醒
 - 13:40 实测通过：park 期间发的消息在 r s001 唤醒后执行（唤醒提示 + parked-ok）。已通过项汇总：help、new、提问/工具/回答/模型行、通知、steer、queue、cancel、model/effort list、effort set、status、fork（修复后）、公式（修复后）、park/unpark；cxp 未受影响。待：语音（R4）、rc.2 发布后用正式安装复测
+- 13:47 R4：pih 与 cxp 行为一致——OneDrive 引用附件（.m4a）按普通文件处理；只有 Teams 录音生成的音频卡片（application/vnd.microsoft.card.audio + hostedContents）走 ASR。真实语音需要用户在 Teams 里录一段发到 work chat。下一步：打 v0.0.1-rc.2
