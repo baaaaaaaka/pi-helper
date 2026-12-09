@@ -115,3 +115,4 @@
 - 13:02 实测通过：work chat 中提问 → 原消息 ACK「⏳ Pi is working. Request accepted.」→ 真实模型执行工具（hello.txt 已创建）→「🤖 ✅ Pi answer」+ H5 模型附加行 + 完成行
 - 13:03 实测：通知卡（@Jason Wei、生成的标题、Open answer 链接）正确；短任务的追加输入落在最终回答阶段 → 按设计转为下一轮（cxp 原文提示 + ▶️ Next to run），结果正确
 - 13:05 实测通过：运行中 steer（工具执行期间追加「报告 hello.txt 大小」）在回合边界注入当前任务，同一个回答里给出 15 bytes
+- 13:06 实测通过：helper cancel 取消运行中的 sleep 60（cxp 原文回复 + Pi request canceled.）
