@@ -1,0 +1,182 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/baaaaaaaka/pi-helper/internal/agent/session"
+	"github.com/baaaaaaaka/pi-helper/internal/core/engine"
+	"github.com/baaaaaaaka/pi-helper/internal/core/exchange"
+	"github.com/baaaaaaaka/pi-helper/internal/core/piagent"
+	"github.com/baaaaaaaka/pi-helper/internal/core/sessionlease"
+	"github.com/baaaaaaaka/pi-helper/internal/core/store"
+)
+
+const hostHandoffLimit = 5 * time.Second
+
+type hostInbox struct {
+	mail     *exchange.Store
+	pool     *hostPool
+	host     string
+	filesDir string
+	now      func() time.Time
+	log      *diagnostics
+}
+
+func (r teamsRuntime) hostInbox() hostInbox {
+	return hostInbox{mail: r.mail, pool: r.hosts, host: r.self.Host, now: r.now, log: r.log,
+		filesDir: r.filesDir()}
+}
+
+func (r teamsRuntime) filesDir() string {
+	return filepath.Join(filepath.Dir(r.cfg.Anchor), "core-files")
+}
+
+func (r teamsRuntime) newAgent(ctx context.Context, st *store.Store) (engine.Agent, error) {
+	models, err := r.hosts.models(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return piagent.New(piagent.Config{Hosts: r.hosts, Pi: models,
+		ResolveSession: func(id session.SessionID) (session.SessionID, error) { return resolveTeamSession(r.sessions, id) },
+		Remote: &piagent.Remote{Mailbox: r.mail, Fence: st.Fence, Route: r.hosts.remoteRoute,
+			Admit: r.hosts.admitRemote, FilesDir: r.filesDir()}}), nil
+}
+
+func (h *hostPool) admitRemote() (func(), bool) {
+	if !h.admissions.begin() {
+		return nil, false
+	}
+	return h.admissions.end, true
+}
+
+func (h *hostPool) remoteRoute(id session.SessionID) (host, path string, err error) {
+	root, err := filepath.EvalSymlinks(h.cfg.SessionsDir())
+	if err != nil {
+		return "", "", err
+	}
+	rel, err := filepath.Rel(root, id.Path)
+	if err != nil || !filepath.IsLocal(rel) {
+		return "", "", nil
+	}
+	manager, err := sessionlease.New(root, h.self, h.cfg.Now)
+	if err != nil {
+		return "", "", err
+	}
+	for _, key := range [...]string{hostSessionKey(root, id), id.Path} {
+		snapshot, err := manager.Inspect(key)
+		if err != nil {
+			return "", "", err
+		}
+		if !manager.WriterGone(snapshot) && !strings.EqualFold(snapshot.Owner.Host, h.self.Host) {
+			return snapshot.Owner.Host, filepath.ToSlash(rel), nil
+		}
+	}
+	return "", "", nil
+}
+
+func (m hostInbox) run(ctx context.Context) {
+	tick := time.NewTicker(mailboxInterval)
+	defer tick.Stop()
+	var after string
+	for ctx.Err() == nil {
+		after = m.drain(ctx, after)
+		select {
+		case <-ctx.Done():
+		case <-tick.C:
+		}
+	}
+}
+
+func (m hostInbox) drain(ctx context.Context, after string) string {
+	ids, err := m.mail.HostIDs(m.host, after)
+	if err != nil {
+		m.log.failure("Host mailbox read")
+		return ""
+	}
+	for _, id := range ids {
+		if err := ctx.Err(); err != nil {
+			return ""
+		}
+		if err := m.handle(ctx, id); err != nil && ctx.Err() == nil {
+			m.log.failure("Host mailbox handoff")
+		}
+		after = id
+	}
+	if len(ids) == 0 {
+		return ""
+	}
+	return after
+}
+
+func (m hostInbox) handle(ctx context.Context, id string) error {
+	ctx, cancel := context.WithTimeout(ctx, hostHandoffLimit)
+	defer cancel()
+	at := m.now()
+	if err := m.mail.RecoverHost(ctx, m.host, id, at, m.recover); err != nil {
+		return err
+	}
+	release, allowed := m.pool.admitRemote()
+	if allowed {
+		defer release()
+	} else {
+		isCancel, err := m.mail.IsHostCancel(m.host, id)
+		if err != nil || !isCancel {
+			return err
+		}
+	}
+	return m.mail.DeliverHost(ctx, m.host, id, at, m.deliver)
+}
+
+func (m hostInbox) target(req exchange.HostRequest) (session.SessionID, error) {
+	rel := filepath.FromSlash(req.SessionPath)
+	if !filepath.IsLocal(rel) || filepath.Ext(rel) != ".jsonl" {
+		return session.SessionID{}, errors.New("invalid remote Pi session path")
+	}
+	root, err := filepath.EvalSymlinks(m.pool.cfg.SessionsDir())
+	if err != nil {
+		return session.SessionID{}, err
+	}
+	path, err := filepath.EvalSymlinks(filepath.Join(root, rel))
+	if err != nil {
+		return session.SessionID{}, err
+	}
+	rel, err = filepath.Rel(root, path)
+	if err != nil || !filepath.IsLocal(rel) {
+		return session.SessionID{}, errors.New("remote Pi session resolves outside the session root")
+	}
+	return session.SessionID{Path: path, HeaderID: req.SessionID}, nil
+}
+
+func (m hostInbox) recover(ctx context.Context, req exchange.HostRequest) (exchange.CLIResult, bool, error) {
+	id, err := m.target(req)
+	if errors.Is(err, os.ErrNotExist) {
+		return exchange.CLIResult{}, false, nil
+	}
+	if err != nil {
+		return exchange.CLIResult{}, false, err
+	}
+	return piagent.RecoverRemote(ctx, id, req)
+}
+
+func (m hostInbox) deliver(ctx context.Context, req exchange.HostRequest) (exchange.CLIResult, error) {
+	id, err := m.target(req)
+	if err != nil {
+		return exchange.CLIResult{Error: err.Error()}, nil
+	}
+	for i, image := range req.Images {
+		if image == "" {
+			continue
+		}
+		rel := filepath.FromSlash(image)
+		if !filepath.IsLocal(rel) || rel == "." {
+			return exchange.CLIResult{Error: "invalid remote Pi attachment path"}, nil
+		}
+		req.Images[i] = filepath.Join(m.filesDir, rel)
+	}
+	return piagent.DeliverRemote(ctx, m.pool, id, req)
+}

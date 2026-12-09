@@ -10,6 +10,7 @@ import (
 
 	"github.com/baaaaaaaka/pi-helper/e2e/fakemodel"
 	"github.com/baaaaaaaka/pi-helper/e2e/harness"
+	"github.com/baaaaaaaka/pi-helper/e2e/vtclient"
 )
 
 const managedTestVersion = "1.8.0"
@@ -55,21 +56,26 @@ func TestTeamsRunsManagedPi(t *testing.T) {
 }
 
 func installManagedPiFixture(s *scenario, marker string) {
-	t := s.T
 	realPi := s.Opts.UserEnv["PIH_PI_ENTRY"]
 	s.Opts.UserEnv["PIH_PI_ENTRY"] = ""
+	stageManagedPiFixture(s, realPi, managedTestVersion, marker)
 	root := filepath.Join(filepath.Dir(s.Env.Vars["PIH_CONFIG"]), "pi")
-	version := filepath.Join(root, "versions", managedTestVersion)
+	testOK(s.T, os.WriteFile(filepath.Join(root, "current"), []byte(managedTestVersion+"\n"), 0o600))
+}
+
+func stageManagedPiFixture(s *scenario, realPi, tag, marker string) {
+	t := s.T
+	root := filepath.Join(filepath.Dir(s.Env.Vars["PIH_CONFIG"]), "pi")
+	version := filepath.Join(root, "versions", tag)
 	pkg := filepath.Join(version, "node_modules", "@earendil-works", "pi-coding-agent")
 	dist := filepath.Join(pkg, "dist")
 	testOK(t, os.MkdirAll(filepath.Join(dist, "bundle"), 0o700))
-	testOK(t, os.WriteFile(filepath.Join(root, "current"), []byte(managedTestVersion+"\n"), 0o600))
 	testOK(t, os.WriteFile(filepath.Join(version, ".ready"), nil, 0o600))
 	testOK(t, os.WriteFile(filepath.Join(pkg, "package.json"), []byte(`{"type":"module"}`), 0o600))
 	cli := fmt.Sprintf("import %q;\n", filepath.Join(filepath.Dir(realPi), "bundle", "cli.js"))
 	testOK(t, os.WriteFile(filepath.Join(dist, "bundle", "cli.js"), []byte(cli), 0o600))
 	module := fmt.Sprintf("import {appendFileSync} from 'node:fs';\nappendFileSync(%q, %q);\nexport * from %q;\n",
-		marker, managedTestVersion+"\n", realPi)
+		marker, tag+"\n", realPi)
 	testOK(t, os.WriteFile(filepath.Join(dist, "index.js"), []byte(module), 0o600))
 }
 
@@ -122,4 +128,46 @@ func TestPiSelfUpdateUsesManagedUpgrade(t *testing.T) {
 	s.Check("Pi's native update action delegates to the pih installer", ok && len(argv) == 3 &&
 		argv[0] == "pih" && argv[1] == "--upgrade-pi" && argv[2] == "{version}",
 		"pih --upgrade-pi {version}", fmt.Sprint(argv))
+}
+
+func TestPiUpgradeKeepsOpenTerminalAndStartsNewVersion(t *testing.T) {
+	harness.Parallel(t)
+	s := newScenario(t, "local", "PI-UPGRADE-LIVE", harness.Options{
+		Guarantees: []string{"UX:R7"}, Title: "an existing Pi terminal survives activation and a new host selects the new version",
+		NoStart: true, Budget: 90 * time.Second,
+		Golden: harness.GoldenOptions{Skip: "Pi version activation has no Codex equivalent"},
+	})
+	modelCount(s, 1)
+	const next = "1.8.1"
+	entry := s.Opts.UserEnv["PIH_PI_ENTRY"]
+	firstMarker := filepath.Join(s.Env.Root, "first-version")
+	nextMarker := filepath.Join(s.Env.Root, "next-version")
+	installManagedPiFixture(s, firstMarker)
+	stageManagedPiFixture(s, entry, next, nextMarker)
+	s.StartSUT()
+	readyControlChat(s)
+	old := attachTerminal(s, "history-new:"+s.Env.WorkDir(t, "before-upgrade"))
+	msg, code := s.RunCLI(commandLimit, "--upgrade-pi", next)
+	if code != 0 {
+		t.Fatalf("activate Pi %s: %s", next, msg)
+	}
+	const draft = "draft on the old terminal"
+	old.input(s, draft)
+	old.awaitFrame(s, func(frame vtclient.Snapshot) bool {
+		return strings.Contains(strings.Join(frame.Lines, "\n"), draft)
+	})
+	const answer = "The old Pi host finished working after activation"
+	enqueue(s, fakemodel.Text(answer))
+	old.input(s, "\r")
+	checkModelPrompt(s, 1, draft)
+	old.awaitFrame(s, func(frame vtclient.Snapshot) bool {
+		return strings.Contains(strings.Join(frame.Lines, "\n"), answer)
+	})
+	attachTerminal(s, "history-new:"+s.Env.WorkDir(t, "after-upgrade"))
+	before, err := readDocument(firstMarker)
+	testOK(t, err)
+	after, err := readDocument(nextMarker)
+	testOK(t, err)
+	s.Check("the two hosts use their respective Pi versions", strings.TrimSpace(before) == managedTestVersion &&
+		strings.TrimSpace(after) == next, managedTestVersion+" then "+next, before+after)
 }

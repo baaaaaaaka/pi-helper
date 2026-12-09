@@ -37,6 +37,7 @@ type hostPool struct {
 	ctl      *hostctl.Controller
 	self     lease.Ident
 
+	admissions piAdmissions
 	compatible atomic.Bool
 	runtimeMu  sync.Mutex
 	runtime    PiRuntime
@@ -54,6 +55,10 @@ func newHostPool(cfg Config, env []string, log *diagnostics, self lease.Ident) (
 }
 
 func (h *hostPool) pi(ctx context.Context) (PiRuntime, error) {
+	return h.cfg.OpenPi(ctx)
+}
+
+func (h *hostPool) modelRuntime(ctx context.Context) (PiRuntime, error) {
 	h.runtimeMu.Lock()
 	defer h.runtimeMu.Unlock()
 	if h.runtime.Node == "" {
@@ -67,7 +72,7 @@ func (h *hostPool) pi(ctx context.Context) (PiRuntime, error) {
 }
 
 func (h *hostPool) models(ctx context.Context) (piagent.PiModels, error) {
-	pi, err := h.pi(ctx)
+	pi, err := h.modelRuntime(ctx)
 	return piagent.PiModels{Node: pi.Node, Entry: pi.Entry, Cwd: h.cfg.Home, AgentDir: h.cfg.AgentDir, CacheDir: h.cfg.CacheDir, Now: h.cfg.Now}, err
 }
 
@@ -92,30 +97,61 @@ func (h *hostPool) acquire(ctx context.Context, conv int64, target session.Sessi
 }
 
 func (h *hostPool) Acquire(ctx context.Context, conv int64, target session.SessionID, cwd string) (piagent.HostLease, error) {
+	if !h.admissions.begin() {
+		return nil, piagent.ErrHostCapacity
+	}
 	lease, err := h.acquire(ctx, conv, target, cwd)
+	if err != nil {
+		h.admissions.end()
+	}
 	if errors.Is(err, hostctl.ErrCapacity) {
 		return nil, piagent.ErrHostCapacity
 	}
 	if err != nil {
 		return nil, err
 	}
-	return agentLease{lease}, nil
+	return agentLease{Lease: lease, done: sync.OnceFunc(h.admissions.end)}, nil
 }
 
-type agentLease struct{ hostctl.Lease }
+type agentLease struct {
+	hostctl.Lease
+	done func()
+}
+
+func (l agentLease) Release() {
+	l.Lease.Release()
+	if l.done != nil {
+		l.done()
+	}
+}
 
 func (l agentLease) Endpoint() piagent.Endpoint {
 	ep := l.Lease.Endpoint()
 	return piagent.Endpoint{Socket: ep.Path, Token: ep.Token}
 }
 
-func (h *hostPool) Find(_ context.Context, id session.SessionID) (piagent.HostLease, bool, error) {
+func (h *hostPool) Find(ctx context.Context, id session.SessionID) (piagent.HostLease, bool, error) {
 	h.mu.Lock()
 	host := h.active[id.Path]
 	h.mu.Unlock()
-	if host == nil || host.id != id {
-		return nil, false, nil
+	if host != nil && host.id == id {
+		return pinExistingHost(host)
 	}
+	// Hosts can switch Pi sessions while their process and socket stay alive.
+	for _, candidate := range h.hosts() {
+		status, err := piagent.CheckHost(ctx, candidate.endpoint)
+		if err != nil {
+			h.log.failure("Pi host target lookup")
+			continue
+		}
+		if status.Session == id {
+			return pinExistingHost(candidate)
+		}
+	}
+	return nil, false, ctx.Err()
+}
+
+func pinExistingHost(host *managedHost) (piagent.HostLease, bool, error) {
 	lease, err := host.acquire(0)
 	if errors.Is(err, hostctl.ErrHostExited) {
 		return nil, false, nil
@@ -123,10 +159,14 @@ func (h *hostPool) Find(_ context.Context, id session.SessionID) (piagent.HostLe
 	if err != nil {
 		return nil, false, err
 	}
-	return agentLease{lease}, true, nil
+	return agentLease{Lease: lease}, true, nil
 }
 
 func (h *hostPool) terminal(ctx context.Context, selector string) (endpointLease, error) {
+	if !h.admissions.begin() {
+		return nil, hostctl.ErrCapacity
+	}
+	defer h.admissions.end()
 	id, cwd, err := h.historyTerminalTarget(ctx, selector)
 	if err != nil {
 		return nil, err
@@ -202,7 +242,7 @@ func (h *hostPool) writeFork(snapshot piagent.ForkSnapshot, child session.Sessio
 		return err
 	}
 	defer func() { err = errors.Join(err, pathLease.Release()) }()
-	writer, err := pathLease.Promote(hostSessionKey(child))
+	writer, err := pathLease.Promote(hostSessionKey(h.cfg.SessionsDir(), child))
 	if err != nil {
 		return err
 	}

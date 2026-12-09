@@ -1,7 +1,6 @@
 package app
 
 import (
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"strings"
@@ -15,7 +14,7 @@ func (h *hostPool) terminalStartError(id session.SessionID, cause error) error {
 	if err != nil {
 		return errors.Join(cause, err)
 	}
-	for _, key := range [...]string{hostSessionKey(id), id.Path} {
+	for _, key := range [...]string{hostSessionKey(h.cfg.SessionsDir(), id), id.Path} {
 		current, err := manager.Inspect(key)
 		if err != nil {
 			return errors.Join(cause, err)
@@ -32,7 +31,7 @@ func (h *hostPool) WriterStopped(id session.SessionID) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	for _, key := range [...]string{hostSessionKey(id), id.Path} {
+	for _, key := range [...]string{hostSessionKey(h.cfg.SessionsDir(), id), id.Path} {
 		current, err := manager.Inspect(key)
 		if err != nil || !manager.WriterGone(current) {
 			return false, err
@@ -42,6 +41,6 @@ func (h *hostPool) WriterStopped(id session.SessionID) (bool, error) {
 }
 
 // Match the ID lease key in node/pih-control/src/session-lease.ts.
-func hostSessionKey(id session.SessionID) string {
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(id.Path+"\x00"+id.HeaderID)))
+func hostSessionKey(root string, id session.SessionID) string {
+	return sessionlease.SessionKey(root, id.Path, id.HeaderID)
 }

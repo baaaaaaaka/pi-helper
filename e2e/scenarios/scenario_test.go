@@ -49,6 +49,8 @@ func newScenario(t *testing.T, family, id string, opts harness.Options) *scenari
 		opts.UserEnv = make(map[string]string)
 	}
 	opts.UserEnv["PIH_PI_ENTRY"], opts.UserEnv["PIH_HOST_ENTRY"] = pi, host
+	// Wrapper entries outside the pinned Pi package still use that package's TUI.
+	opts.UserEnv["NODE_PATH"] = filepath.Join(filepath.Dir(filepath.Dir(pi)), "node_modules")
 	opts.UserEnv["PI_OFFLINE"] = "1"
 	opts.Model = fakemodel.New()
 	t.Cleanup(opts.Model.Close)

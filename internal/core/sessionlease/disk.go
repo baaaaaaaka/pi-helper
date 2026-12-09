@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	maxGeneration = 1 << 62
+	maxGeneration = 1 << 40
 	maxRecordSize = 1024
 	recordMagic   = "PIH1"
 	recordPrefix  = 1 + len(recordMagic) + 16
@@ -34,17 +34,24 @@ func generationExists(base string, gen uint64) (bool, error) {
 	return err == nil, err
 }
 
-// Claim names are never reused. A cached negative lookup can make a
-// contender try an older generation, whose link the server will refuse.
+// Claims above the committed generation are contiguous, even if a writer
+// died between linking its record and advancing the watermark.
 func latestGeneration(base string) (uint64, error) {
-	var low uint64
-	for high := uint64(1); high <= maxGeneration; high *= 2 {
+	low, err := watermark(base + ".head")
+	if err != nil || low == maxGeneration {
+		return low, err
+	}
+	for step := uint64(1); step <= maxGeneration; step *= 2 {
+		high := min(low+step, maxGeneration)
 		exists, err := generationExists(base, high)
 		if err != nil {
 			return 0, err
 		}
 		if !exists {
 			return searchGenerations(base, low, high)
+		}
+		if high == maxGeneration {
+			return high, nil
 		}
 		low = high
 	}
@@ -73,15 +80,15 @@ func currentSnapshot(base string) (Snapshot, uint64, error) {
 		return Snapshot{}, gen, err
 	}
 	s, err := readSnapshot(generationFile(base, gen))
+	if errors.Is(err, os.ErrNotExist) {
+		return Snapshot{}, gen, ErrBusy
+	}
 	return s, gen, err
 }
 
 func (m *Manager) publish(file string) error {
 	data, err := encodeRecord(m.self, m.clock())
 	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(m.dir, 0o700); err != nil {
 		return err
 	}
 	f, err := os.CreateTemp(m.dir, ".claim-*")
@@ -161,10 +168,16 @@ func decodeRecord(data []byte) (Snapshot, error) {
 
 func release(file string) error {
 	s, err := readSnapshot(file)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
 	if err != nil || s.State == Released {
 		return err
 	}
 	f, err := os.OpenFile(file, os.O_WRONLY, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}

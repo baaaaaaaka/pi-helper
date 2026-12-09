@@ -50,6 +50,7 @@ type broker struct {
 	token, tokenPath string
 	resolve          attachResolver
 	history          func(context.Context) []HistoryActivity
+	drainPi          func(context.Context) (func(), error)
 	log              *diagnostics
 }
 
@@ -191,6 +192,8 @@ func (b *broker) serve(parent context.Context, conn net.Conn) (err error) {
 			return errors.New("history status is unavailable")
 		}
 		return json.NewEncoder(conn).Encode(b.history(ctx))
+	case piUpgradeQuery:
+		return b.servePiUpgrade(parent, conn)
 	case "":
 		return b.serveAttach(parent, ctx, conn, request.Session)
 	default:

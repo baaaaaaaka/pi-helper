@@ -92,15 +92,34 @@ type teamsRuntime struct {
 	assets                   *assets.Manager
 	log                      *diagnostics
 	seam                     *testseam.Seam
-	agent                    func(context.Context) (engine.Agent, error)
+	mail                     *exchange.Store
+	hosts                    *hostPool
 	piUpgrader               engine.CodexUpgrader
+	updater                  engine.Updater
 	observe                  func(Mode, int64)
 }
 
-func (r teamsRuntime) run(ctx context.Context) error {
-	if err := os.MkdirAll(filepath.Dir(r.cfg.Anchor), 0700); err != nil {
+func (r teamsRuntime) run(ctx context.Context) (err error) {
+	mail, err := exchange.Open(r.cfg.Anchor)
+	if err != nil {
 		return err
 	}
+	defer func() { err = errors.Join(err, mail.Close()) }()
+	r.mail = mail
+	ctx, cancel := context.WithCancel(ctx)
+	inboxDone := make(chan struct{})
+	go func() {
+		defer close(inboxDone)
+		r.hostInbox().run(ctx)
+	}()
+	defer func() {
+		cancel()
+		<-inboxDone
+	}()
+	return r.runOwner(ctx)
+}
+
+func (r teamsRuntime) runOwner(ctx context.Context) error {
 	leaseCfg := lease.Config{Anchor: r.cfg.Anchor, Self: r.self, Timing: leaseTiming(r.seam), Wait: r.start != TeamsForeground, Clock: r.now,
 		Report: r.reportStandby}
 	for ctx.Err() == nil {
@@ -192,11 +211,6 @@ func (r teamsRuntime) owned(ctx context.Context, holder *lease.Holder, st *store
 	}
 	defer func() { err = errors.Join(err, ch.Close()) }()
 	renderer.Warm()
-	mail, err := exchange.Open(r.cfg.Anchor)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, mail.Close()) }()
 	tr := voice.New(asr.New(r.asrCommand, nil, asr.ManagedConfig{
 		CacheDir: filepath.Join(r.cache, "asr"), Hostname: r.self.Host, HTTPClient: r.http,
 		Logf: func(string, ...any) { r.log.failure("ASR maintenance") },
@@ -206,7 +220,7 @@ func (r teamsRuntime) owned(ctx context.Context, holder *lease.Holder, st *store
 		ConfigDir: r.configDir, CacheDir: filepath.Join(r.cache, "skill-subscriptions"), HomeDir: r.home, Now: r.now,
 	})
 	defer func() { err = errors.Join(err, skills.Close()) }()
-	ag, err := r.agent(ctx)
+	ag, err := r.newAgent(ctx, st)
 	if err != nil {
 		return err
 	}
@@ -218,7 +232,7 @@ func (r teamsRuntime) owned(ctx context.Context, holder *lease.Holder, st *store
 	if err := r.configureRegistry(ctx, &config, ch); err != nil {
 		r.log.event("Machine registry is off until the next start: " + err.Error())
 	}
-	notifier := &teamsWorkflowNotifier{st: st, mail: mail, client: fenced, log: r.log, dir: filepath.Dir(r.cfg.Anchor)}
+	notifier := &teamsWorkflowNotifier{st: st, mail: r.mail, client: fenced, log: r.log, dir: filepath.Dir(r.cfg.Anchor)}
 	config.Notifier = notifier
 	e, err := engine.New(config)
 	if err != nil {
@@ -312,8 +326,8 @@ func (r teamsRuntime) engineConfig(st *store.Store, ch *chteams.Adapter, ag engi
 		ReadDiagnostic: r.log.limitedEvent,
 		Now:            r.now, Timing: timing, ReadRate: readRate, Machine: r.cfg.Machine, Host: r.self.Host,
 		Version: r.version, TakeoverWhy: plan.Why, SessionsDir: r.sessions,
-		FilesDir: filepath.Join(filepath.Dir(r.cfg.Anchor), "core-files"), ActivityScan: true,
-		CodexUpgrader: r.piUpgrader, Defaults: setup.PiDefaults{AgentDir: filepath.Dir(r.sessions)}}
+		FilesDir: r.filesDir(), ActivityScan: true,
+		CodexUpgrader: r.piUpgrader, Updater: r.updater, Defaults: setup.PiDefaults{AgentDir: filepath.Dir(r.sessions)}}
 }
 
 func (r teamsRuntime) runEngine(ctx context.Context, e *engine.Engine, notifier *teamsWorkflowNotifier, gen int64, progress *channelProgress) error {

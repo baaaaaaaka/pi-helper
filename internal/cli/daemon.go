@@ -137,12 +137,14 @@ func (o *rootOptions) daemonConfig(cmd *cobra.Command) (app.Config, error) {
 	cfg.TeamsPathConfig = app.TeamsPathConfig(r.configPath)
 	cfg.TeamsASRCommand = os.Getenv("PIH_TEAMS_ASR_COMMAND")
 	cfg.Version, cfg.Log = buildVersion(), cmd.ErrOrStderr()
+	cfg.Updater = o.daemonUpdater(r, cfg.Version, cfg.Now)
 	if os.Getenv("PIH_PI_ENTRY") == "" {
 		cfg.PiUpgrader = managedPiUpgrade{r}
 	}
 	cfg.OpenPi = func(ctx context.Context) (app.PiRuntime, error) {
-		closePi, err := r.openPi(ctx)
-		return app.PiRuntime{Node: r.node, Entry: r.entry, Close: closePi}, err
+		launch := *r
+		closePi, err := launch.openPi(ctx)
+		return app.PiRuntime{Node: launch.node, Entry: launch.entry, Close: closePi}, err
 	}
 	cfg.StartNetwork = func(ctx context.Context) (app.Network, error) { return o.daemonNetwork(ctx, r, cfg.HostEntry) }
 	return cfg, nil

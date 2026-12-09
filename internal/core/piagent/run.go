@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"strings"
 
+	"github.com/baaaaaaaka/pi-helper/internal/agent/session"
 	"github.com/baaaaaaaka/pi-helper/internal/core/engine"
 	"github.com/baaaaaaaka/pi-helper/internal/core/sessionlease"
 	"github.com/baaaaaaaka/pi-helper/internal/hostframe"
@@ -15,15 +16,26 @@ import (
 var ErrHostCapacity = errors.New("all host slots are in use")
 
 func (a *Adapter) Run(ctx context.Context, req engine.TurnRequest, hooks engine.TurnHooks) (engine.TurnOutcome, error) {
-	q, err := delivery(req)
-	if err != nil {
-		return notStarted(ctx, err)
-	}
 	id, err := ParseThreadID(req.ThreadID)
 	if err != nil {
 		return notStarted(ctx, err)
 	}
 	id, err = a.resolveSession(id)
+	if err != nil {
+		return notStarted(ctx, err)
+	}
+	host, path, err := a.remoteRoute(id)
+	if err != nil {
+		return notStarted(ctx, err)
+	}
+	if host != "" {
+		return a.runRemote(ctx, req, hooks, id, host, path)
+	}
+	return a.runLocal(ctx, req, hooks, id)
+}
+
+func (a *Adapter) runLocal(ctx context.Context, req engine.TurnRequest, hooks engine.TurnHooks, id session.SessionID) (engine.TurnOutcome, error) {
+	q, err := delivery(req)
 	if err != nil {
 		return notStarted(ctx, err)
 	}

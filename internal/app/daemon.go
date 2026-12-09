@@ -10,11 +10,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/baaaaaaaka/pi-helper/internal/agent/session"
 	"github.com/baaaaaaaka/pi-helper/internal/assets"
 	"github.com/baaaaaaaka/pi-helper/internal/core/engine"
 	"github.com/baaaaaaaka/pi-helper/internal/core/lease"
-	"github.com/baaaaaaaka/pi-helper/internal/core/piagent"
 	"github.com/baaaaaaaka/pi-helper/internal/testseam"
 )
 
@@ -37,6 +35,7 @@ type Config struct {
 	TeamsPathConfig, TeamsASRCommand               string
 	Teams                                          *TeamsConfig
 	PiUpgrader                                     engine.CodexUpgrader
+	Updater                                        engine.Updater
 	TeamsStart                                     TeamsStartMode
 	Seam                                           *testseam.Seam
 	Now                                            func() time.Time
@@ -103,6 +102,7 @@ func Run(parent context.Context, cfg Config) (err error) {
 	}
 	defer func() { err = errors.Join(err, hosts.close()) }()
 	broker.history = hosts.historyActivity
+	broker.drainPi = hosts.drainPi
 	return runDaemon(parent, cfg, network, self, log, broker, hosts)
 }
 
@@ -126,15 +126,7 @@ func runDaemon(parent context.Context, cfg Config, network Network, self lease.I
 		teams := teamsRuntime{cfg: cfg.Teams, self: self, now: cfg.Now, http: network.HTTP, assets: network.Assets, proxyEnv: network.Env,
 			log: log, seam: cfg.Seam, sessions: cfg.SessionsDir(), cache: cfg.CacheDir, version: cfg.Version,
 			configDir: configDir, home: cfg.Home, asrCommand: cfg.TeamsASRCommand, start: cfg.TeamsStart,
-			observe: local.observe, piUpgrader: cfg.PiUpgrader, agent: func(ctx context.Context) (engine.Agent, error) {
-				models, err := hosts.models(ctx)
-				if err != nil {
-					return nil, err
-				}
-				return piagent.New(piagent.Config{Hosts: hosts, Pi: models, ResolveSession: func(id session.SessionID) (session.SessionID, error) {
-					return resolveTeamSession(cfg.SessionsDir(), id)
-				}}), nil
-			}}
+			observe: local.observe, piUpgrader: cfg.PiUpgrader, updater: cfg.Updater, hosts: hosts}
 		workers.Go(func() {
 			err := teams.run(ctx)
 			if ctx.Err() != nil {

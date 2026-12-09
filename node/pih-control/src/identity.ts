@@ -64,16 +64,10 @@ export function processIdentity(host: string, pid: number) {
     }
     const boot = readIfAvailable(() => readFileSync("/proc/sys/kernel/random/boot_id", "utf8")).trim();
     const pidNamespace = readIfAvailable(() => readlinkSync("/proc/self/ns/pid"));
-    const bootStat = readIfAvailable(() => readFileSync("/proc/stat", "utf8")).match(/^btime (\d+)$/m);
-    const bootMs = Number(bootStat?.[1] ?? 0) * 1000;
     const owner = { host, pid, boot, pidNamespace, start: processStat(pid).start };
-    const gone = (other: Owner, at: number) => {
-        if (!other.boot || !boot) return false;
-        if (other.boot !== boot) {
-            return other.host.toLowerCase() === host.toLowerCase() && bootMs > 0 && at > 0 && at < bootMs;
-        }
+    const gone = (other: Owner, _claimedAt?: number) => {
         // A shared kernel and PID namespace identify the same process table even when host labels differ.
-        if (!pidNamespace || other.pidNamespace !== pidNamespace) return false;
+        if (!boot || other.boot !== boot || !pidNamespace || other.pidNamespace !== pidNamespace) return false;
         try {
             process.kill(other.pid, 0);
         } catch (error) {

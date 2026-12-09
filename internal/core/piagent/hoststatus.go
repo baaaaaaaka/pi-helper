@@ -55,6 +55,35 @@ func CheckHost(ctx context.Context, ep Endpoint) (HostStatus, error) {
 	return status, nil
 }
 
+func PauseHostInput(ctx context.Context, ep Endpoint) (func() error, error) {
+	// The drain deadline limits the handshake. The connection holds the
+	// pause through activation and releases it if the daemon exits.
+	peer, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(ctx, cancel)
+	defer stop()
+	w, _, err := dial(peer, ep)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	if err := w.call(request{Type: "pause_input"}, new(struct{}), nil); err != nil {
+		cancel()
+		return nil, err
+	}
+	if !stop() {
+		cancel()
+		return nil, ctx.Err()
+	}
+	return func() error {
+		defer cancel()
+		defer w.close()
+		if err := w.conn.SetDeadline(time.Now().Add(hostStatusTimeout)); err != nil {
+			return err
+		}
+		return w.call(request{Type: "resume_input"}, new(struct{}), nil)
+	}, nil
+}
+
 func StopHostIfIdle(ctx context.Context, ep Endpoint, token string) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, hostStatusTimeout)
 	defer cancel()

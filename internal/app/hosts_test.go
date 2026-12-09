@@ -49,7 +49,7 @@ func TestTerminalReportsRemoteOwnerAfterHostExit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range [...]string{hostSessionKey(id), id.Path} {
+	for _, key := range [...]string{hostSessionKey(h.cfg.SessionsDir(), id), id.Path} {
 		holder, err := m.Acquire(key)
 		if err != nil {
 			t.Fatal(err)
@@ -71,7 +71,11 @@ func TestAcquirePinsHostAndPassesReservation(t *testing.T) {
 	now := func() time.Time { return clock }
 	id := session.SessionID{Path: "/fixture/session.jsonl", HeaderID: "session-id"}
 	pool := &hostPool{turns: make(map[int64]*managedHost)}
-	host := &managedHost{pool: pool, id: id, done: make(chan struct{}), endpoint: piagent.Endpoint{Socket: "/fixture/socket"}}
+	socket := filepath.Join(t.TempDir(), "socket")
+	if err := os.WriteFile(socket, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	host := &managedHost{pool: pool, id: id, done: make(chan struct{}), endpoint: piagent.Endpoint{Socket: socket}}
 	crashes := make(chan hostctl.Crash, 1)
 	ctl, err := hostctl.New(hostctl.Config{
 		MaxHosts: 1, MemoryBudget: 1, PeakRSS: 1, Now: now,
@@ -130,5 +134,20 @@ func TestForkReplayReusesPublishedChild(t *testing.T) {
 	}
 	if next != first {
 		t.Fatalf("replayed command forked %v after publishing %v", next, first)
+	}
+}
+
+func TestHostPoolSelectsCurrentPiForEachLaunch(t *testing.T) {
+	entry := "/pi/1/index.js"
+	pool := hostPool{cfg: Config{OpenPi: func(context.Context) (PiRuntime, error) {
+		return PiRuntime{Node: "/node", Entry: entry}, nil
+	}}}
+	first, err := pool.pi(t.Context())
+	testOK(t, err)
+	entry = "/pi/2/index.js"
+	second, err := pool.pi(t.Context())
+	testOK(t, err)
+	if first.Entry != "/pi/1/index.js" || second.Entry != entry {
+		t.Fatalf("first entry %q, next entry %q", first.Entry, second.Entry)
 	}
 }

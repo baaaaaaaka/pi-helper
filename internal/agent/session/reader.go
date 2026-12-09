@@ -66,6 +66,7 @@ type Reader struct {
 	path       string
 	checkpoint Checkpoint
 	progress   readProgress
+	input      *bufio.Reader
 	last       fileState
 	recent     entryIDs
 	replay     entryIDs
@@ -223,7 +224,7 @@ func (r *Reader) next(ctx context.Context, f io.ReaderAt, before fileState, budg
 		r.last = before
 		return nil, r.checkpoint, nil
 	}
-	entries, err := p.read(ctx, f, r.path, before.physical, scanBytes, r.mode)
+	entries, err := p.read(ctx, f, r.path, before.physical, scanBytes, r.mode, r.readBuffer())
 	if err != nil {
 		return nil, r.checkpoint, err
 	}
@@ -305,11 +306,18 @@ func (p *readProgress) prefixChanged(f io.ReaderAt) (bool, error) {
 	return false, nil
 }
 
-func (p *readProgress) read(ctx context.Context, f io.ReaderAt, path string, physical Identity, budget int64, mode readMode) ([]Entry, error) {
+func (r *Reader) readBuffer() *bufio.Reader {
+	if r.input == nil {
+		r.input = bufio.NewReaderSize(nil, readChunk)
+	}
+	return r.input
+}
+
+func (p *readProgress) read(ctx context.Context, f io.ReaderAt, path string, physical Identity, budget int64, mode readMode, input *bufio.Reader) ([]Entry, error) {
 	if budget <= 0 {
 		return nil, nil
 	}
-	input := bufio.NewReaderSize(io.NewSectionReader(f, p.scan.end, budget), int(min(budget, readChunk)))
+	input.Reset(io.NewSectionReader(f, p.scan.end, budget))
 	var entries []Entry
 	startOffset := p.cursor.Offset
 	// Each step consumes a full buffer or a complete record, except at EOF.
