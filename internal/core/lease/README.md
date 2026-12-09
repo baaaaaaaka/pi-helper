@@ -11,6 +11,8 @@
 主机名相同但 boot ID 不同的 contender 按远端租约等待并复制数据库。
 最后一次激活之后的可识别损坏槽会阻止接管，保留业务库和 WAL。
 
+Windows 使用原生进程句柄核对 PID 和 FILETIME。探测权限不足时保留锁。
+
 ```sh
 go test -race -count=1 ./internal/core/lease/...
 ```

@@ -1,8 +1,10 @@
-//go:build !unix
+//go:build !unix && !windows
 
 package lease
 
 import "os"
+
+func startTime(int) string { return "" }
 
 // pidAlive is conservative where no cheap check exists: the owner counts
 // as alive until its slot is stale.

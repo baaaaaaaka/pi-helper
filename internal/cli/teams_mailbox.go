@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -82,7 +81,7 @@ func submitTeamsCLIRequestWithFile(cmd *cobra.Command, req engine.CLIRequest, in
 }
 
 func teamsStageDir(anchor, id string) string {
-	return filepath.Join(filepath.Dir(anchor), "cli-requests", id+".d")
+	return exchange.CLIAttachmentDir(anchor, id)
 }
 
 func waitTeamsCLIResult(cmd *cobra.Command, mail *exchange.Store, id, staged string) error {

@@ -74,18 +74,61 @@ func (h *hostPool) spawn(ctx context.Context, ep piagent.Endpoint, req hostctl.R
 	if err != nil {
 		return nil, errors.Join(err, os.Remove(dir))
 	}
-	path, cwd := req.Session.Path, req.Cwd
 	var started bool
 	defer func() {
-		if !started && pi.Close != nil {
-			err = errors.Join(err, pi.Close())
+		if !started {
+			err = errors.Join(err, closeHostRuntime(pi.Close), os.Remove(dir))
 		}
 	}()
+	env, stop, err := h.hostEnvironment(ctx)
+	if err != nil {
+		return nil, err
+	}
+	closePi := pi.Close
+	pi.Close = func() error { return errors.Join(closeHostRuntime(closePi), closeHostRuntime(stop)) }
+	cmd, err := h.hostCommand(ctx, pi, ep, req, env)
+	if err != nil {
+		return nil, err
+	}
+	cmd.WaitDelay = hostStopLimit
+	isolateHost(cmd)
+	ready := make(chan struct{})
+	cmd.Stdout = &readyMarker{ready: ready}
+	cmd.Stderr = io.Discard
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	started = true
+	path := req.Session.Path
+	host := &managedHost{pool: h, cmd: cmd, id: session.SessionID{Path: path}, endpoint: ep, runtime: pi, done: make(chan struct{})}
+	go host.wait(dir, path)
+	if err := host.awaitReady(ctx, ready, req.Session); err != nil {
+		return nil, errors.Join(err, host.forceStop())
+	}
+	return host, nil
+}
+
+func closeHostRuntime(close func() error) error {
+	if close != nil {
+		return close()
+	}
+	return nil
+}
+
+func (h *hostPool) hostEnvironment(ctx context.Context) ([]string, func() error, error) {
+	if h.network.HostEnv == nil {
+		return h.network.Env, nil, nil
+	}
+	return h.network.HostEnv(ctx)
+}
+
+func (h *hostPool) hostCommand(ctx context.Context, pi PiRuntime, ep piagent.Endpoint, req hostctl.Reservation, env []string) (*exec.Cmd, error) {
+	path, cwd := req.Session.Path, req.Cwd
 	// V8's two idle compactions fall in the same one-second CPU window.
 	// The first recovers the bulk of the memory used during Pi startup.
 	cmd := exec.Command(pi.Node, nodecache.PiGCFlag, h.cfg.HostEntry, ep.Socket, cwd, h.cfg.SessionsDir(), path, "--restore")
 	cmd.Dir = cwd
-	cmd.Env = append(cmd.Environ(), h.proxyEnv...)
+	cmd.Env = append(cmd.Environ(), env...)
 	cmd.Env = append(cmd.Env, "PIH_HOST_READY=1", "PIH_PI_ENTRY="+pi.Entry, "PI_CODING_AGENT_DIR="+h.cfg.AgentDir,
 		"PIH_COMPILE_CACHE_ROOT="+nodecache.Root(h.cfg.CacheDir), "PIH_STATE_DIR="+h.cfg.StateDir,
 		"PIH_HOST_TOKEN="+ep.Token, "PIH_HOST_ID="+h.self.Host)
@@ -99,24 +142,10 @@ func (h *hostPool) spawn(ctx context.Context, ep piagent.Endpoint, req hostctl.R
 	}
 	if req.ConversationID != 0 && h.cfg.TeamsPathConfig != "" {
 		if err := teamsHostPath(ctx, h.cfg.TeamsPathConfig, cmd); err != nil {
-			return nil, errors.Join(err, os.Remove(dir))
+			return nil, err
 		}
 	}
-	cmd.WaitDelay = hostStopLimit
-	isolateHost(cmd)
-	ready := make(chan struct{})
-	cmd.Stdout = &readyMarker{ready: ready}
-	cmd.Stderr = io.Discard
-	if err := cmd.Start(); err != nil {
-		return nil, errors.Join(err, os.Remove(dir))
-	}
-	started = true
-	host := &managedHost{pool: h, cmd: cmd, id: session.SessionID{Path: path}, endpoint: ep, runtime: pi, done: make(chan struct{})}
-	go host.wait(dir, path)
-	if err := host.awaitReady(ctx, ready, req.Session); err != nil {
-		return nil, errors.Join(err, host.forceStop())
-	}
-	return host, nil
+	return cmd, nil
 }
 
 func teamsHostPath(ctx context.Context, config string, cmd *exec.Cmd) error {

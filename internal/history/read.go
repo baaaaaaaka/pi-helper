@@ -1,7 +1,6 @@
 package history
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,7 +16,7 @@ import (
 )
 
 const (
-	headerMaxBytes  = 64 << 10
+	headerMaxBytes  = session.MaxHeaderBytes
 	summaryBytes    = 256 << 10
 	summaryBatches  = 16
 	titleBytes      = 1536
@@ -42,7 +41,7 @@ func readHeader(path string) (h header, err error) {
 		return h, err
 	}
 	defer func() { err = errors.Join(err, f.Close()) }()
-	line, err := bufio.NewReaderSize(f, headerMaxBytes).ReadSlice('\n')
+	line, err := session.ReadHeader(f)
 	if err != nil {
 		return h, err
 	}

@@ -125,7 +125,7 @@ func resume(path string, checkpoint Checkpoint, mode readMode) (*Reader, error) 
 	}
 	if !matchesCheckpointPath(checkpoint.Path, r.path) || checkpoint.Offset <= 0 || checkpoint.Line <= 0 ||
 		checkpoint.Identity.HeaderID == "" || checkpoint.HeaderBytes <= 0 ||
-		checkpoint.HeaderBytes > proofWindow || int64(checkpoint.HeaderBytes) >= checkpoint.Offset ||
+		checkpoint.HeaderBytes >= MaxHeaderBytes || int64(checkpoint.HeaderBytes) >= checkpoint.Offset ||
 		!validEntryProof(checkpoint, mode) {
 		return nil, errors.New("session: invalid checkpoint for path")
 	}
@@ -148,7 +148,7 @@ func matchesCheckpointPath(path, canonical string) bool {
 }
 
 func validEntryProof(cp Checkpoint, mode readMode) bool {
-	if cp.Line == 1 || (mode == mirrorSession && cp.EntryID == "") {
+	if cp.EntryID == "" && (mode == mirrorSession || cp.Line == 1 || int64(cp.HeaderBytes) == cp.Offset-1) {
 		return cp.EntryStart == 0 && cp.EntryHeadBytes == 0
 	}
 	return cp.EntryID != "" && cp.EntryStart > 0 && cp.EntryStart < cp.Offset &&
@@ -283,7 +283,7 @@ type readProgress struct {
 
 func (p *readProgress) changed(f io.ReaderAt, before fileState) (bool, error) {
 	cp := p.cursor
-	if before.size < p.scan.end || (cp.Offset != 0 &&
+	if before.size < p.scan.end || (cp.Identity.HeaderID != "" &&
 		(cp.Identity.Device != before.physical.Device || cp.Identity.Inode != before.physical.Inode)) {
 		return true, nil
 	}
@@ -305,13 +305,18 @@ func (p *readProgress) changed(f io.ReaderAt, before fileState) (bool, error) {
 
 func (p *readProgress) prefixChanged(f io.ReaderAt) (bool, error) {
 	cp := p.cursor
+	if cp.HeaderBytes != 0 {
+		got, err := digestHeader(f, cp.HeaderBytes)
+		if err != nil || got != cp.Header {
+			return got != cp.Header, err
+		}
+	}
 	pending := proofPrefix(p.scan.data)
 	for _, proof := range [...]struct {
 		off  int64
 		n    int
 		want [sha256.Size]byte
 	}{
-		{0, cp.HeaderBytes, cp.Header},
 		{cp.EntryStart, cp.EntryHeadBytes, cp.EntryHead},
 		{cp.Offset, len(pending), sha256.Sum256(pending)},
 	} {
@@ -347,6 +352,9 @@ func (p *readProgress) read(ctx context.Context, f io.ReaderAt, path string, phy
 			return nil, err
 		}
 		chunk, err := input.ReadSlice('\n')
+		if p.cursor.Identity.HeaderID == "" && p.scan.end+int64(len(chunk)) > MaxHeaderBytes {
+			return nil, errors.New("session: header scan limit exceeded")
+		}
 		p.scan.append(chunk)
 		switch {
 		case err == nil:
@@ -377,32 +385,56 @@ func ignoreEOF(err error) error {
 }
 
 func (p *readProgress) finishLine(f io.ReaderAt, path string, identity Identity, mode readMode) (Entry, error) {
+	if p.cursor.Identity.HeaderID == "" {
+		return Entry{}, p.finishHeader(f, path, identity)
+	}
 	record, err := p.scan.entry(f, p.cursor.Offset)
 	var readErr *tailReadError
-	if err != nil && (p.cursor.Line == 0 || mode == strictSession || errors.As(err, &readErr)) {
+	if err != nil && (mode == strictSession || errors.As(err, &readErr)) {
 		return Entry{}, err
 	}
-	if p.cursor.Line == 0 {
-		if record.Type != "session" || record.Oversize {
-			return Entry{}, errors.New("missing complete Pi session header")
-		}
-		identity.HeaderID = record.ID
-		header := proofPrefix(record.Raw)
-		p.cursor = Checkpoint{Identity: identity, Path: path, HeaderBytes: len(header), Header: sha256.Sum256(header)}
-		record = Entry{}
-	} else if record.Type == "session" {
+	if record.Type == "session" {
 		return Entry{}, errors.New("unexpected session header")
-	} else if err == nil {
+	}
+	if err == nil {
 		head := proofPrefix(p.scan.data)
 		p.cursor.EntryID = record.ID
 		p.cursor.EntryStart, p.cursor.EntryHeadBytes = p.cursor.Offset, len(head)
 		p.cursor.EntryHead = sha256.Sum256(head)
 	}
+	p.advanceLine()
+	record.mode = mode
+	return record, nil
+}
+
+func (p *readProgress) finishHeader(f io.ReaderAt, path string, identity Identity) error {
+	record, err := headerCandidate(p.scan.data)
+	if err != nil {
+		return err
+	}
+	if record.ID != "" {
+		identity.HeaderID = record.ID
+		n := min(len(p.scan.data), proofWindow)
+		sum := sha256.Sum256(p.scan.data[:n])
+		if p.cursor.Line != 0 {
+			// Cover the actual header even when the damaged prefix exceeds the normal proof window.
+			n = int(p.scan.end) - 1
+			sum, err = digestHeader(f, n)
+			if err != nil {
+				return err
+			}
+		}
+		p.cursor.Identity, p.cursor.Path = identity, path
+		p.cursor.HeaderBytes, p.cursor.Header = n, sum
+	}
+	p.advanceLine()
+	return nil
+}
+
+func (p *readProgress) advanceLine() {
 	p.cursor.Offset = p.scan.end
 	p.cursor.Line++
 	p.scan = lineScan{end: p.scan.end}
-	record.mode = mode
-	return record, nil
 }
 
 func (p *readProgress) prove(f io.ReaderAt, startOffset int64) error {
@@ -428,6 +460,17 @@ func proofPrefix(data []byte) []byte {
 func digestBefore(f io.ReaderAt, off int64) ([sha256.Size]byte, error) {
 	n := min(off, proofWindow)
 	return digestAt(f, off-n, int(n))
+}
+
+func digestHeader(f io.ReaderAt, n int) ([sha256.Size]byte, error) {
+	if n <= proofWindow {
+		return digestAt(f, 0, n)
+	}
+	proof := make([]byte, n)
+	if _, err := f.ReadAt(proof, 0); err != nil {
+		return [sha256.Size]byte{}, err
+	}
+	return sha256.Sum256(proof), nil
 }
 
 func digestAt(f io.ReaderAt, off int64, n int) ([sha256.Size]byte, error) {

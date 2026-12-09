@@ -13,6 +13,7 @@ import (
 	"github.com/baaaaaaaka/pi-helper/internal/assets"
 	"github.com/baaaaaaaka/pi-helper/internal/core/engine"
 	"github.com/baaaaaaaka/pi-helper/internal/local/attach"
+	"github.com/baaaaaaaka/pi-helper/internal/proxy/config"
 	"github.com/baaaaaaaka/pi-helper/internal/testseam"
 	"github.com/spf13/cobra"
 )
@@ -224,28 +225,36 @@ func (o *rootOptions) daemonNetwork(ctx context.Context, r *cliRuntime, hostEntr
 	if err != nil {
 		return app.Network{}, err
 	}
-	stop, err := r.route(ctx, cfg, "")
+	profile, err := routeProfile(cfg, "")
 	if err != nil {
 		return app.Network{}, err
 	}
-	addr, closeConnect, err := r.connectProxy()
+	addr, stop, err := r.startDaemonRoute(ctx, cfg, profile)
 	if err != nil {
-		return app.Network{}, errors.Join(err, stop())
+		return app.Network{}, err
 	}
 	closeNetwork := func() error {
 		r.transport.CloseIdleConnections()
-		return errors.Join(closeConnect(), stop())
-	}
-	env, err := r.daemonHostEnv(ctx, hostEntry, addr)
-	if err != nil {
-		return app.Network{}, errors.Join(err, closeNetwork())
+		return stop()
 	}
 	if err := r.setProxy(addr); err != nil {
 		return app.Network{}, errors.Join(err, closeNetwork())
 	}
 	client := &http.Client{Transport: r.transport}
 	return app.Network{HTTP: client, Assets: assets.New(filepath.Join(filepath.Dir(r.configPath), "assets"), client),
-		Env: env, Close: closeNetwork}, nil
+		Env: append(proxyEnv(addr), "PIH_CONFIG="+r.configPath), Close: closeNetwork,
+		HostEnv: r.daemonHostEnvironment(hostEntry, profile, addr)}, nil
+}
+
+func (r *cliRuntime) startDaemonRoute(ctx context.Context, cfg config.Config, profile config.Profile) (string, func() error, error) {
+	if profile.ID == "" {
+		return r.connectProxy()
+	}
+	stop, err := r.routeProfile(ctx, profile, cfg.Instances)
+	if err != nil {
+		return "", nil, err
+	}
+	return r.proxyURL, stop, nil
 }
 
 func teamsStatusPaths() (string, *app.TeamsConfig, error) {

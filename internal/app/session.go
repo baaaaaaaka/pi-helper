@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,8 +15,7 @@ import (
 )
 
 const (
-	maxSessionHeader = 64 << 10
-	maxHistoryDepth  = 32
+	maxHistoryDepth = 32
 )
 
 type sessionHeader struct {
@@ -141,7 +139,7 @@ func readSession(path string) (id session.SessionID, cwd string, err error) {
 		return id, cwd, err
 	}
 	defer func() { err = errors.Join(err, f.Close()) }()
-	line, err := bufio.NewReaderSize(f, maxSessionHeader).ReadSlice('\n')
+	line, err := session.ReadHeader(f)
 	if err != nil {
 		return id, cwd, err
 	}

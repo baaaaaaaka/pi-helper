@@ -8,7 +8,7 @@ import (
 func TestS2AWriteLeaseWithMissingBootIdentityStaysBusy(t *testing.T) {
 	root := t.TempDir()
 	local := lease.Local("same-host", "known-boot")
-	// Native Windows Node currently writes empty boot and start fields.
+	// Older launchers could leave a lease without boot or start evidence.
 	incomplete := lease.Ident{Host: local.Host, PID: local.PID}
 	stale := acquire(t, manager(t, root, incomplete, fixedClock), sessionID)
 	t.Cleanup(func() { mustRelease(t, stale) })

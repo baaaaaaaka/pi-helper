@@ -43,7 +43,7 @@ func (r *Reader) startReplay(end int64) {
 
 func (r *Reader) publish(entries []Entry) []Entry {
 	next := r.progress.cursor
-	if next.Line == 0 {
+	if next.Identity.HeaderID == "" {
 		return nil
 	}
 	if r.checkpoint.Identity.HeaderID != next.Identity.HeaderID {

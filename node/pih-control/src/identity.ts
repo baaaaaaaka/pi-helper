@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, readlinkSync } from "node:fs";
+import { win32 } from "node:path";
 import type { Owner } from "./session-lease.ts";
 
 function readIfAvailable<T>(read: () => T): T | "" {
@@ -57,11 +58,51 @@ export function darwinProcessCommand(pid: number) {
     return darwinProbe("/bin/ps", ["-ww", "-p", String(pid), "-o", "command="]);
 }
 
+function windowsProbe(pid: number, readBoot = "") {
+    const root = process.env.SystemRoot;
+    if (!root || !win32.isAbsolute(root)) throw new Error("Windows SystemRoot is unavailable");
+    const shell = win32.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    const script = `${readBoot}
+$p = Get-Process -Id ${pid} -ErrorAction SilentlyContinue
+if ($null -eq $p) { 'missing' } else {
+    try { $p.StartTime.ToUniversalTime().ToFileTimeUtc().ToString([Globalization.CultureInfo]::InvariantCulture) }
+    catch { 'unknown' }
+}`;
+    const result = spawnSync(shell, ["-NoProfile", "-NonInteractive", "-Command", script],
+        { encoding: "utf8", windowsHide: true, maxBuffer: MAX_PROCESS_OUTPUT, timeout: PROCESS_PROBE_MS });
+    if (result.error) throw result.error;
+    if (result.status !== 0) throw new Error("Windows process probe: " + result.stderr.trim());
+    return result.stdout.trim().split(/\r?\n/);
+}
+
+function windowsIdentity(host: string, pid: number) {
+    // Match the Go lease writer's registry boot counter and raw Windows FILETIME.
+    const bootProbe = String.raw`
+$key = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters'
+$boot = (Get-ItemProperty -LiteralPath $key -Name BootId -ErrorAction SilentlyContinue).BootId
+if ($null -eq $boot) { 'unknown' } else { 'win-boot-' + ([long]$boot -band 4294967295) }
+`;
+    const [boot, start] = windowsProbe(pid, bootProbe);
+    const owner = { host, pid, boot: /^win-boot-\d+$/.test(boot) ? boot : "",
+        pidNamespace: "", start: /^\d+$/.test(start) ? start : "" };
+    return {
+        owner,
+        gone(other: Owner) {
+            if (!owner.boot || other.boot !== owner.boot || other.pidNamespace ||
+                other.host.toLowerCase() !== host.toLowerCase() ||
+                !Number.isSafeInteger(other.pid) || other.pid <= 0) return false;
+            const [current] = windowsProbe(other.pid);
+            return current === "missing" || Boolean(other.start && /^\d+$/.test(current) && current !== other.start);
+        },
+    };
+}
+
 export function processIdentity(host: string, pid: number) {
     if (!host || !Number.isSafeInteger(pid) || pid <= 0) throw new Error("Host and PID are required");
     if (process.platform === "darwin") {
         return darwinIdentity(host, pid, darwinProbe("/usr/sbin/sysctl", ["-n", "kern.bootsessionuuid"]) ?? "");
     }
+    if (process.platform === "win32") return windowsIdentity(host, pid);
     const boot = readIfAvailable(() => readFileSync("/proc/sys/kernel/random/boot_id", "utf8")).trim();
     const pidNamespace = readIfAvailable(() => readlinkSync("/proc/self/ns/pid"));
     const owner = { host, pid, boot, pidNamespace, start: processStat(pid).start };

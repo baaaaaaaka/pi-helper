@@ -60,16 +60,21 @@ func selectProfile(cfg config.Config, ref string) (config.Profile, error) {
 	return config.Profile{}, fmt.Errorf("multiple profiles exist; specify one: `pih <profile>` or `pih run <profile> -- ...`")
 }
 
+func routeProfile(cfg config.Config, ref string) (config.Profile, error) {
+	if ref == "" && ((cfg.ProxyEnabled != nil && !*cfg.ProxyEnabled) ||
+		(cfg.ProxyEnabled == nil && len(cfg.Profiles) == 0)) {
+		return config.Profile{}, nil
+	}
+	return selectProfile(cfg, ref)
+}
+
 func (r *cliRuntime) route(ctx context.Context, cfg config.Config, ref string) (func() error, error) {
-	if ref == "" && cfg.ProxyEnabled != nil && !*cfg.ProxyEnabled {
-		return func() error { return nil }, nil
-	}
-	if ref == "" && cfg.ProxyEnabled == nil && len(cfg.Profiles) == 0 {
-		return func() error { return nil }, nil
-	}
-	profile, err := selectProfile(cfg, ref)
+	profile, err := routeProfile(cfg, ref)
 	if err != nil {
 		return nil, err
+	}
+	if profile.ID == "" {
+		return func() error { return nil }, nil
 	}
 	return r.routeProfile(ctx, profile, cfg.Instances)
 }
