@@ -9,7 +9,9 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { Frames, encodeFrame } from "../../pih-host/src/protocol.ts";
 import { DEADLINE } from "../../pih-host/test/fixture.ts";
-import { appears, capture, fixture, start, transcript } from "./fixture.ts";
+import { capture, fixture, start, transcript } from "./fixture.ts";
+
+const HOST_READY_LINE = "\nPIH_HOST_READY\n";
 
 async function startHost(f: Awaited<ReturnType<typeof fixture>>, env: NodeJS.ProcessEnv = {}) {
     const root = dirname(f.path);
@@ -18,15 +20,30 @@ async function startHost(f: Awaited<ReturnType<typeof fixture>>, env: NodeJS.Pro
     await writeFile(f.path, transcript(f.cwd, randomUUID()));
     const entry = fileURLToPath(new URL("../../pih-host/src/main.ts", import.meta.url));
     const host = spawn(process.execPath, ["--memory-reducer-gc-count=1", entry, socket, f.cwd, root, f.path], {
-        cwd: f.cwd, env: { ...process.env, PIH_HOST_TOKEN: "test-only", ...env }, stdio: ["ignore", "ignore", "inherit"],
+        cwd: f.cwd,
+        env: { ...process.env, ...env, PIH_HOST_TOKEN: "test-only", PIH_HOST_READY: "1" },
+        stdio: ["ignore", "pipe", "inherit"],
     });
-    const stopped = once(host, "exit");
+    const stopped = once(host, "close");
     f.cleanup(async () => {
         if (host.exitCode === null && host.signalCode === null) host.kill("SIGKILL");
         await stopped;
     });
-    await Promise.race([appears(f, socket), stopped.then(([code]) => {
-        throw new Error("Host exited before listening: " + code);
+    const ready = new Promise<void>((resolve) => {
+        let tail = "";
+        function scan(chunk: string) {
+            const output = tail + chunk;
+            if (output.includes(HOST_READY_LINE)) {
+                host.stdout.off("data", scan);
+                resolve();
+                return;
+            }
+            tail = output.slice(-(HOST_READY_LINE.length - 1));
+        }
+        host.stdout.setEncoding("utf8").on("data", scan);
+    });
+    await Promise.race([ready, stopped.then(([code, signal]) => {
+        throw new Error("Host exited before listening: " + (signal ?? code));
     })]);
     return socket;
 }

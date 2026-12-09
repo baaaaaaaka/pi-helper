@@ -45,3 +45,6 @@ node --test node/pi-launcher/test/*.test.ts
 go test -race -count=1 ./node/pi-launcher/...
 ./scripts/check.sh
 ```
+
+`test/attach.test.ts` 等宿主完成监听并输出 `PIH_HOST_READY` 后，
+才检查会话转接和 provider origin 约束。
