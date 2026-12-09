@@ -243,34 +243,42 @@ func NewSOCKS5Dialer(socksAddr string, timeout time.Duration) (Dialer, error) {
 		timeout = 10 * time.Second
 	}
 
-	forward := &net.Dialer{Timeout: timeout}
-	fwd := dialerFunc(func(network, addr string) (net.Conn, error) {
-		return forward.Dial(network, addr)
-	})
-
-	d, err := xproxy.SOCKS5("tcp", socksAddr, nil, fwd)
+	d, err := xproxy.SOCKS5("tcp", socksAddr, nil, nil)
 	if err != nil {
 		return nil, err
 	}
-	return socks5Dialer{dialer: d}, nil
+	return socks5Dialer{socksAddr, net.Dialer{Timeout: timeout}, d.(socksHandshake)}, nil
+}
+
+type socksHandshake interface {
+	DialWithConn(context.Context, net.Conn, string, string) (net.Addr, error)
 }
 
 type socks5Dialer struct {
-	dialer xproxy.Dialer
+	address string
+	dialer  net.Dialer
+	socks   socksHandshake
 }
 
 func (d socks5Dialer) Dial(network, addr string) (net.Conn, error) {
-	return d.dialer.Dial(network, addr)
+	return d.DialContext(context.Background(), network, addr)
 }
 
 func (d socks5Dialer) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if cd, ok := d.dialer.(xproxy.ContextDialer); ok {
-		return cd.DialContext(ctx, network, addr)
+	ctx, cancel := context.WithTimeout(ctx, d.dialer.Timeout)
+	defer cancel()
+	conn, err := d.dialer.DialContext(ctx, "tcp", d.address)
+	if err != nil {
+		return nil, err
 	}
-	return dialContextFallback(ctx, d.dialer, network, addr)
+	if _, err := d.socks.DialWithConn(ctx, conn, network, addr); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	return conn, nil
 }
 
 type dialerFunc func(network, addr string) (net.Conn, error)
@@ -500,6 +508,7 @@ func (p *HTTPProxy) copyTunnel(tunnel *proxyTunnel) {
 		_ = clientConn.Close()
 		_ = upstream.Close()
 	}
+	defer once.Do(closeBoth)
 	resetDeadline := func() {
 		if p.tunnelIdle <= 0 {
 			return
@@ -510,34 +519,42 @@ func (p *HTTPProxy) copyTunnel(tunnel *proxyTunnel) {
 	}
 	resetDeadline()
 	done := make(chan struct{}, 2)
-	go func() {
-		copyTunnelDirection(upstream, clientConn, resetDeadline)
-		once.Do(closeBoth)
+	copyDirection := func(dst, src net.Conn) {
+		if err := copyTunnelDirection(dst, src, resetDeadline); err != nil {
+			once.Do(closeBoth)
+		}
 		done <- struct{}{}
-	}()
-	go func() {
-		copyTunnelDirection(clientConn, upstream, resetDeadline)
-		once.Do(closeBoth)
-		done <- struct{}{}
-	}()
+	}
+	go copyDirection(upstream, clientConn)
+	go copyDirection(clientConn, upstream)
 	<-done
 	<-done
 }
 
-func copyTunnelDirection(dst net.Conn, src net.Conn, markActive func()) {
+func copyTunnelDirection(dst net.Conn, src net.Conn, markActive func()) error {
 	buf := make([]byte, 32*1024)
 	for {
 		n, readErr := src.Read(buf)
 		if n > 0 {
 			markActive()
 			if _, writeErr := dst.Write(buf[:n]); writeErr != nil {
-				return
+				return writeErr
 			}
 		}
+		if errors.Is(readErr, io.EOF) {
+			return closeWrite(dst)
+		}
 		if readErr != nil {
-			return
+			return readErr
 		}
 	}
+}
+
+func closeWrite(conn net.Conn) error {
+	if tcp, ok := conn.(interface{ CloseWrite() error }); ok {
+		return tcp.CloseWrite()
+	}
+	return errors.ErrUnsupported
 }
 
 func (p *HTTPProxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
@@ -549,6 +566,7 @@ func (p *HTTPProxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	outReq := r.Clone(r.Context())
 	outReq.RequestURI = ""
 	outReq.Header.Del("Proxy-Connection")
+	outReq.Header.Del("Proxy-Authorization")
 	// Chain metadata is transported out-of-band to another proxy-capable
 	// dialer. It must not be exposed to the origin server.
 	outReq.Header.Del(ProxyHopHeader)

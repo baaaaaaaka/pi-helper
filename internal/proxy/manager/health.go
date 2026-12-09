@@ -47,17 +47,15 @@ func (c HealthClient) CheckHTTPProxyContext(ctx context.Context, port int, expec
 	}
 
 	tr := &http.Transport{
-		Proxy: nil,
-		DialContext: (&net.Dialer{
-			Timeout: timeout,
-		}).DialContext,
+		DialContext:       (&net.Dialer{Timeout: timeout}).DialContext,
 		DisableKeepAlives: true,
 	}
 	defer tr.CloseIdleConnections()
 
 	client := &http.Client{
-		Timeout:   timeout,
-		Transport: tr,
+		Timeout:       timeout,
+		Transport:     tr,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d%s", port, localproxy.HealthPath), nil)

@@ -54,7 +54,11 @@ type Entry struct {
 	Raw      []byte `json:"-"`
 	End      int64  `json:"-"`
 	Oversize bool   `json:"-"`
+	mode     readMode
 }
+
+// AllowsInvalidPayload reports whether a mirror decoder can skip invalid JSON.
+func (e Entry) AllowsInvalidPayload() bool { return e.mode == mirrorSession }
 
 // Reader tracks a single session. Use it from one goroutine at a time.
 type Reader struct {
@@ -66,6 +70,7 @@ type Reader struct {
 	recent     entryIDs
 	replay     entryIDs
 	replayEnd  int64
+	revision   uint64
 }
 
 // Open starts a reader at the beginning of path.
@@ -101,7 +106,7 @@ func Resume(path string, checkpoint Checkpoint) (*Reader, error) {
 }
 
 // ResumeMirror allows a mirror to advance past complete invalid records after
-// the session header. Writers and tree readers still require valid records.
+// the session header. Payload decoders apply the same policy to long entries.
 func ResumeMirror(path string, checkpoint Checkpoint) (*Reader, error) {
 	return resume(path, checkpoint, mirrorSession)
 }
@@ -152,6 +157,12 @@ func validEntryProof(cp Checkpoint, mode readMode) bool {
 func (r *Reader) SessionID() SessionID {
 	return SessionID{Path: r.path, HeaderID: r.checkpoint.Identity.HeaderID}
 }
+
+// Scanned includes bytes of the current incomplete line. It is not a checkpoint.
+func (r *Reader) Scanned() int64 { return r.progress.scan.end }
+
+// Revision increases when a read restarts from the header after a rewrite.
+func (r *Reader) Revision() uint64 { return r.revision }
 
 // Next scans up to budget new bytes and returns completed tree entries.
 // A non-positive budget selects the default. An empty result may have more
@@ -224,6 +235,7 @@ func (r *Reader) next(ctx context.Context, f io.ReaderAt, before fileState, budg
 		return nil, r.checkpoint, errors.New("session: file changed during read")
 	}
 	if reset {
+		r.revision++
 		r.startReplay(before.size)
 	} else if r.replay.set != nil && r.replayEnd == 0 {
 		r.replayEnd = before.size
@@ -310,7 +322,7 @@ func (p *readProgress) read(ctx context.Context, f io.ReaderAt, path string, phy
 		p.scan.append(chunk)
 		switch {
 		case err == nil:
-			entry, err := p.finishLine(path, physical, mode)
+			entry, err := p.finishLine(f, path, physical, mode)
 			if err != nil {
 				return nil, fmt.Errorf("session: line %d: %w", p.cursor.Line+1, err)
 			}
@@ -336,9 +348,10 @@ func ignoreEOF(err error) error {
 	return err
 }
 
-func (p *readProgress) finishLine(path string, identity Identity, mode readMode) (Entry, error) {
-	record, err := p.scan.entry()
-	if err != nil && (p.cursor.Line == 0 || mode == strictSession) {
+func (p *readProgress) finishLine(f io.ReaderAt, path string, identity Identity, mode readMode) (Entry, error) {
+	record, err := p.scan.entry(f)
+	var readErr *tailReadError
+	if err != nil && (p.cursor.Line == 0 || mode == strictSession || errors.As(err, &readErr)) {
 		return Entry{}, err
 	}
 	if p.cursor.Line == 0 {
@@ -360,6 +373,7 @@ func (p *readProgress) finishLine(path string, identity Identity, mode readMode)
 	p.cursor.Offset = p.scan.end
 	p.cursor.Line++
 	p.scan = lineScan{end: p.scan.end}
+	record.mode = mode
 	return record, nil
 }
 

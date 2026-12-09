@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"os"
+	"slices"
 
 	"github.com/baaaaaaaka/pi-helper/internal/agent/session"
 )
@@ -24,24 +25,68 @@ func (c *Catalog) Preview(ctx context.Context, id session.SessionID, maxMessages
 	if !errors.Is(err, sql.ErrNoRows) {
 		c.report(err)
 	}
-	body, err = readPreview(ctx, id, maxMessages, 0)
+	state, err := scanPreview(ctx, id, st, c.takePreview(id, st))
 	if err != nil {
 		return "", err
 	}
+	body = FormatPreviewMessages(state.tree.branch(maxMessages), 0)
 	after, err := os.Stat(id.Path)
 	if err != nil {
 		return "", err
 	}
-	if !os.SameFile(st, after) || st.Size() != after.Size() || !st.ModTime().Equal(after.ModTime()) {
-		return body, nil
+	stable := samePreviewVersion(st, after)
+	if stable || (os.SameFile(st, after) && after.Size() > st.Size()) {
+		c.rememberPreview(state)
 	}
-	if len(body) < min(int(c.config.Budget)/4, PreviewMaxBytes) {
+	if stable && len(body) < min(int(c.config.Budget)/4, PreviewMaxBytes) {
 		err := c.storePreview(ctx, id, maxMessages, st, body)
 		if err != nil && !errors.Is(err, errWriterBusy) {
 			c.report(err)
 		}
 	}
 	return body, nil
+}
+
+func samePreviewVersion(a, b os.FileInfo) bool {
+	return os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
+}
+
+func (c *Catalog) takePreview(id session.SessionID, st os.FileInfo) savedPreview {
+	c.previewMu.Lock()
+	defer c.previewMu.Unlock()
+	for i, state := range c.previews {
+		if state.id != id {
+			continue
+		}
+		c.previews = slices.Delete(c.previews, i, i+1)
+		if samePreviewVersion(state.stat, st) || (os.SameFile(state.stat, st) && st.Size() > state.stat.Size()) {
+			return state
+		}
+		break
+	}
+	return savedPreview{}
+}
+
+func (c *Catalog) rememberPreview(state savedPreview) {
+	const maxCachedTrees = 6
+	if state.cp.Offset == 0 || state.tree.cost() > PreviewMaxBytes {
+		return
+	}
+	c.previewMu.Lock()
+	defer c.previewMu.Unlock()
+	c.previews = slices.DeleteFunc(c.previews, func(old savedPreview) bool { return old.id == state.id })
+	remaining, cost := 0, state.tree.cost()
+	for _, old := range c.previews[:min(len(c.previews), maxCachedTrees-1)] {
+		cost += old.tree.cost()
+		if cost > PreviewMaxBytes {
+			break
+		}
+		remaining++
+	}
+	clear(c.previews[remaining:])
+	c.previews = append(c.previews[:remaining], savedPreview{})
+	copy(c.previews[1:], c.previews)
+	c.previews[0] = state
 }
 
 func (c *Catalog) cachedPreview(ctx context.Context, id session.SessionID, maxMessages int, st os.FileInfo) (body string, err error) {

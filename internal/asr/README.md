@@ -19,11 +19,14 @@ The backend holds the asset references while it can use their paths.
 The pinned llama-server and ffmpeg are probed before downloading the models.
 On Windows, the process launcher uses extended executable paths so the
 loader can find app-local DLLs in the content-addressed cache.
+It starts each process suspended and resumes it after it joins its Job Object.
+External commands that exceed the transcript output limit return an error.
 
 The server uses a private key and binds to IPv4 loopback. The managed
 backend serializes requests, caps inference at four threads, uses CPU on
 Linux and unloads after 30 idle minutes. Typed SQLite records identify
 local servers by process identity so cleanup can leave other hosts alone.
+A stop timeout retains the server handle for the next cleanup attempt.
 
 Run the offline checks with fake executables and loopback asset servers.
 

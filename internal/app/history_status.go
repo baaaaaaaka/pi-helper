@@ -29,6 +29,7 @@ const (
 	HistoryRunningTeams HistoryActivityState = "teams"
 	HistoryRunningLocal HistoryActivityState = "local"
 	HistoryWaiting      HistoryActivityState = "waiting"
+	HistoryUnknown      HistoryActivityState = "unknown"
 )
 
 type HistoryActivity struct {
@@ -37,8 +38,9 @@ type HistoryActivity struct {
 }
 
 type HistoryStatus struct {
-	Local []HistoryActivity
-	Teams []session.SessionID
+	Local            []HistoryActivity
+	Teams            []session.SessionID
+	LocalUnavailable bool
 }
 
 // HistoryStatusReader observes one Teams profile.
@@ -66,7 +68,7 @@ func (r *HistoryStatusReader) Read(ctx context.Context) (HistoryStatus, error) {
 	})
 	teams, teamsErr := r.readTeams()
 	worker.Wait()
-	return HistoryStatus{Local: local, Teams: teams}, errors.Join(localErr, teamsErr)
+	return HistoryStatus{Local: local, Teams: teams, LocalUnavailable: localErr != nil}, errors.Join(localErr, teamsErr)
 }
 
 func (r *HistoryStatusReader) readTeams() ([]session.SessionID, error) {
@@ -120,6 +122,7 @@ func (h *hostPool) historyActivity(ctx context.Context) []HistoryActivity {
 			status, err := piagent.CheckHost(ctx, host.endpoint)
 			if err != nil {
 				h.log.failure("Pi host history status")
+				results <- HistoryActivity{Session: host.id, State: HistoryUnknown}
 				return
 			}
 			results <- HistoryActivity{Session: status.Session, State: historyActivityState(status)}

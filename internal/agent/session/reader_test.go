@@ -108,6 +108,36 @@ func TestOversizeMetadataAndNextEntry(t *testing.T) {
 	}
 }
 
+func TestPiOversizeCustomEntryKeepsParentChain(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "custom.jsonl")
+	f, err := os.Create(path)
+	checkError(t, err)
+	writeString(t, f, testHeader+treeEntry("root", "")+`{"type":"custom","customType":"test","data":{"body":"`)
+	part := strings.Repeat("x", 1<<20)
+	for i := 0; i < MaxLine/len(part); i++ {
+		writeString(t, f, part)
+	}
+	writeString(t, f, `"},"id":"big","parentId":"root","timestamp":"2020-01-01T00:00:00Z"}`+"\n"+treeEntry("leaf", "big"))
+	checkError(t, f.Close())
+	for _, reader := range []struct {
+		name string
+		open func() (*Reader, error)
+	}{
+		{"strict", func() (*Reader, error) { return Open(path) }},
+		{"mirror", func() (*Reader, error) { return ResumeMirror(path, Checkpoint{}) }},
+	} {
+		t.Run(reader.name, func(t *testing.T) {
+			r, err := reader.open()
+			checkError(t, err)
+			got, cp := drainTest(t, r, maxReadBytes, MaxLine/(1<<20))
+			if len(got) != 3 || !got[1].Oversize || got[1].ID != "big" ||
+				got[1].ParentID != "root" || got[2].ParentID != "big" || cp.Line != 4 {
+				t.Fatalf("missing oversize node or parent link: entries=%d, checkpoint=%+v", len(got), cp)
+			}
+		})
+	}
+}
+
 func TestMirrorResumesPastMalformedRecordAndWaitsForPartialLine(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "broken.jsonl")
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0o600)

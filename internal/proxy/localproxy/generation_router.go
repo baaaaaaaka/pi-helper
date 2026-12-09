@@ -290,6 +290,8 @@ func (c *leasedConn) Close() error {
 	return err
 }
 
+func (c *leasedConn) CloseWrite() error { return closeWrite(c.Conn) }
+
 func dialWithContext(ctx context.Context, d Dialer, network, addr string) (net.Conn, error) {
 	if cd, ok := d.(ContextDialer); ok {
 		return cd.DialContext(ctx, network, addr)

@@ -397,13 +397,16 @@ func (n *NodeMath) install(ctx context.Context, base string) (string, error) {
 }
 
 type limitedBuffer struct {
-	bytes.Buffer
-	max int
+	data bytes.Buffer
+	max  int
 }
 
 func (b *limitedBuffer) Write(p []byte) (int, error) {
-	if room := b.max - b.Len(); room > 0 {
-		b.Buffer.Write(p[:min(len(p), room)])
+	if room := b.max - b.data.Len(); room > 0 {
+		b.data.Write(p[:min(len(p), room)])
 	}
 	return len(p), nil
 }
+
+func (b *limitedBuffer) Bytes() []byte  { return b.data.Bytes() }
+func (b *limitedBuffer) String() string { return b.data.String() }

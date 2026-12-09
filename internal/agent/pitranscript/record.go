@@ -3,6 +3,7 @@ package pitranscript
 
 import (
 	"encoding/json"
+	"errors"
 	"strconv"
 	"strings"
 	"time"
@@ -147,6 +148,12 @@ func decodePayload(e session.Entry) (entryPayload, error) {
 func Decode(e session.Entry) ([]Output, error) {
 	p, err := decodePayload(e)
 	if err != nil {
+		// Mirror readers advance past damaged JSON. Long records are checked
+		// here because the reader only decodes their tree fields.
+		var invalid *json.SyntaxError
+		if e.AllowsInvalidPayload() && errors.As(err, &invalid) {
+			return nil, nil
+		}
 		return nil, err
 	}
 	out := Output{RecordID: e.ID, ParentID: e.ParentID, End: e.End, Time: p.Timestamp}

@@ -243,10 +243,12 @@ func (m *Managed) logCleanup(err error) {
 }
 
 func (m *Managed) startServerLocked(ctx context.Context, p *paths) error {
-	if m.srv != nil && m.srv.alive() {
+	if m.srv != nil && m.srv.phase == serverActive && m.srv.alive() {
 		return nil
 	}
-	m.logCleanup(m.stopServerLocked())
+	if err := m.stopServerLocked(); err != nil {
+		return newError(KindBackend, "stop llama-server", err, "")
+	}
 	srv, err := startLlamaServer(ctx, p, m.device(), m.cfg)
 	m.srv = srv
 	return err
@@ -257,7 +259,9 @@ func (m *Managed) stopServerLocked() error {
 		return nil
 	}
 	err := m.srv.stop()
-	m.srv = nil
+	if !m.srv.alive() && !errors.Is(err, errServerStopping) {
+		m.srv = nil
+	}
 	return err
 }
 

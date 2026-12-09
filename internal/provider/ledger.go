@@ -35,6 +35,9 @@ CREATE TABLE IF NOT EXISTS pih_provider_model (
 ) STRICT;
 CREATE TABLE IF NOT EXISTS pih_provider_publish (
  id INTEGER PRIMARY KEY CHECK(id=1), provider TEXT NOT NULL, before TEXT NOT NULL, after TEXT NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS pih_provider_publish_path (
+ id INTEGER PRIMARY KEY REFERENCES pih_provider_publish(id) ON DELETE CASCADE, path TEXT NOT NULL
 ) STRICT;`
 
 const outsideNotice = "package update requests an unapproved origin"
@@ -185,6 +188,14 @@ func saveLedger(ctx context.Context, tx *sql.Tx, plan Plan, origins []string, ba
 }
 
 type journalDecision string
+
+func savePublication(ctx context.Context, tx *sql.Tx, path, provider, before, after string) error {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO pih_provider_publish VALUES(1,?,?,?)`, provider, before, after); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO pih_provider_publish_path VALUES(1,?)`, path)
+	return err
+}
 
 const (
 	publishJournal journalDecision = "publish"

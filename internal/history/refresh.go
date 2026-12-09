@@ -233,6 +233,12 @@ func (c *Catalog) summarizeCandidates(ctx context.Context, files []candidate, kn
 			continue
 		}
 		s, err := readSummary(ctx, f.path, f.stat)
+		if errors.Is(err, io.EOF) {
+			// Directory time does not change when the writer completes the header.
+			pending := Session{FilePath: f.path, ModifiedAt: f.stat.ModTime()}
+			result = append(result, catalogRow{pending, f.stat.Size()})
+			continue
+		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()

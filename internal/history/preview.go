@@ -19,6 +19,14 @@ type previewTree struct {
 	order []string
 	bytes int
 	head  int
+	keys  int
+}
+
+type savedPreview struct {
+	id   session.SessionID
+	stat os.FileInfo
+	cp   session.Checkpoint
+	tree previewTree
 }
 
 func ReadSessionPreviewText(ctx context.Context, path string, maxMessages, maxLen int) (string, error) {
@@ -33,33 +41,52 @@ func readPreview(ctx context.Context, id session.SessionID, maxMessages, maxLen 
 	if err != nil {
 		return "", err
 	}
-	r, err := session.Open(id.Path)
+	state, err := scanPreview(ctx, id, st, savedPreview{})
 	if err != nil {
 		return "", err
 	}
-	tree := previewTree{nodes: make(map[string]previewEntry)}
-	for i := 0; i < previewBatches && len(tree.order) < previewEntries; i++ {
+	return FormatPreviewMessages(state.tree.branch(maxMessages), maxLen), nil
+}
+
+func scanPreview(ctx context.Context, id session.SessionID, st os.FileInfo, previous savedPreview) (savedPreview, error) {
+	state := previous
+	if state.tree.nodes == nil {
+		state = savedPreview{id: id, tree: previewTree{nodes: make(map[string]previewEntry)}}
+	}
+	r, err := session.Resume(id.Path, state.cp)
+	if err != nil {
+		return savedPreview{}, err
+	}
+	for i := 0; i < previewBatches; i++ {
 		entries, cp, err := r.Next(ctx, previewChunk)
 		if err != nil {
-			return "", err
+			return savedPreview{}, err
+		}
+		if r.Revision() != 0 {
+			if previous.cp.Offset != 0 {
+				return scanPreview(ctx, id, st, savedPreview{})
+			}
+			return savedPreview{}, errors.New("session changed during preview")
 		}
 		if id.HeaderID != "" && r.SessionID() != id {
-			return "", fmt.Errorf("session identity changed: %s", id.Path)
+			return savedPreview{}, fmt.Errorf("session identity changed: %s", id.Path)
 		}
-		if err := tree.add(entries); err != nil {
-			return "", err
+		if err := state.tree.add(entries); err != nil {
+			return savedPreview{}, err
 		}
-		if cp.Offset >= st.Size() || (len(entries) == 0 && st.Size()-cp.Offset <= previewChunk) {
-			break
+		state.cp = cp
+		if r.Scanned() >= st.Size() {
+			state.stat = st
+			return state, nil
 		}
 	}
-	return FormatPreviewMessages(tree.branch(maxMessages), maxLen), nil
+	return savedPreview{}, errors.New("session exceeds preview scan limit")
 }
 
 func (t *previewTree) add(entries []session.Entry) error {
 	for _, e := range entries {
 		if len(t.order) == previewEntries {
-			return nil
+			return errors.New("session exceeds preview entry limit")
 		}
 		if _, exists := t.nodes[e.ID]; exists {
 			return errors.New("repeated Pi entry ID")
@@ -69,6 +96,11 @@ func (t *previewTree) add(entries []session.Entry) error {
 			return err
 		}
 		message.Content = clipText(message.Content, PreviewMaxBytes/2)
+		const nodeOverhead = 128
+		t.keys += len(e.ID) + len(e.ParentID) + nodeOverhead
+		if t.keys > PreviewMaxBytes {
+			return errors.New("session exceeds preview tree size limit")
+		}
 		t.nodes[e.ID] = previewEntry{e.ParentID, message}
 		t.order = append(t.order, e.ID)
 		t.bytes += len(message.Content)
@@ -83,6 +115,8 @@ func (t *previewTree) add(entries []session.Entry) error {
 	}
 	return nil
 }
+
+func (t *previewTree) cost() int { return t.bytes + t.keys }
 
 func (t *previewTree) branch(limit int) []Message {
 	if len(t.order) == 0 {

@@ -3,6 +3,7 @@ package asr
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"strconv"
@@ -144,8 +145,9 @@ func run(ctx context.Context, cmd *exec.Cmd) (string, string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", "", err
 	}
-	stdout := &boundedBuffer{max: 4 << 20}
-	stderr := &boundedBuffer{max: 16 << 10, keepTail: true}
+	const stdoutLimit, stderrLimit = 4 << 20, 16 << 10
+	stdout := &boundedBuffer{max: stdoutLimit}
+	stderr := &boundedBuffer{max: stderrLimit, keepTail: true}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	p, err := startProc(cmd, terminateWithOwner)
 	if err != nil {
@@ -160,27 +162,34 @@ func run(ctx context.Context, cmd *exec.Cmd) (string, string, error) {
 		p.kill()
 		err = <-done
 	}
+	if err == nil && stdout.truncated {
+		err = errors.New("ASR subprocess output exceeds size limit")
+	}
 	return stdout.String(), stderr.String(), err
 }
 
 // boundedBuffer keeps at most max bytes: the head, or the tail if keepTail.
 type boundedBuffer struct {
-	mu       sync.Mutex
-	buf      []byte
-	max      int
-	keepTail bool
+	mu        sync.Mutex
+	buf       []byte
+	max       int
+	keepTail  bool
+	truncated bool
 }
 
 func (b *boundedBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.buf = append(b.buf, p...)
-	if len(b.buf) > b.max {
-		if b.keepTail {
-			b.buf = append(b.buf[:0], b.buf[len(b.buf)-b.max:]...)
-		} else {
-			b.buf = b.buf[:b.max]
-		}
+	if room := b.max - len(b.buf); len(p) <= room {
+		b.buf = append(b.buf, p...)
+	} else if b.keepTail {
+		p = p[max(0, len(p)-b.max):]
+		keep := b.max - len(p)
+		b.buf = append(b.buf[:0], b.buf[len(b.buf)-keep:]...)
+		b.buf = append(b.buf, p...)
+	} else {
+		b.buf = append(b.buf, p[:b.max-len(b.buf)]...)
+		b.truncated = true
 	}
 	return len(p), nil
 }

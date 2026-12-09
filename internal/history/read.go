@@ -2,10 +2,12 @@ package history
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,6 +21,7 @@ import (
 const (
 	headerMaxBytes  = 64 << 10
 	summaryBytes    = 256 << 10
+	summaryTail     = 256 << 10
 	summaryBatches  = 16
 	titleBytes      = 1536
 	previewBatches  = 4096
@@ -82,8 +85,48 @@ func readSummary(ctx context.Context, path string, st os.FileInfo) (Session, err
 	s.FilePath = id.Path
 	if offset < st.Size() {
 		s.MessageCount = -1
+		name, found, err := latestTailName(path, offset, st.Size())
+		if err != nil {
+			return Session{}, err
+		}
+		if found {
+			s.ThreadName = name
+		}
 	}
 	return s, nil
+}
+
+// Read the last complete entries separately from the first-prompt scan.
+func latestTailName(path string, from, end int64) (name string, found bool, err error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", false, err
+	}
+	defer func() { err = errors.Join(err, f.Close()) }()
+	start := max(from, end-summaryTail)
+	data := make([]byte, end-start)
+	if _, err := f.ReadAt(data, start); err != nil {
+		if errors.Is(err, io.EOF) {
+			return "", false, errors.New("session changed while reading name")
+		}
+		return "", false, err
+	}
+	if start > from {
+		data = data[bytes.IndexByte(data, '\n')+1:]
+	}
+	for i := bytes.LastIndexByte(data, '\n'); i > 0; {
+		prev := bytes.LastIndexByte(data[:i], '\n')
+		line := data[prev+1 : i]
+		i = prev
+		if !bytes.Contains(line, []byte(`"session_info"`)) {
+			continue
+		}
+		var info struct{ Type, Name string }
+		if err := json.Unmarshal(line, &info); err == nil && info.Type == "session_info" {
+			return clipText(info.Name, titleBytes), true, nil
+		}
+	}
+	return "", false, nil
 }
 
 func summarize(s *Session, entries []session.Entry) error {
