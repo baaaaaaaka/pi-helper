@@ -99,3 +99,4 @@
 - 07:34 F9 合并：CI 失败发生在 engine 包 10 分钟期限将尽时（本机 race 下 engine 包 504 s）；两个测试改用虚拟时钟，E2E fork 场景恢复 cxp 的读取起点做法；负载下各 20/20
 - 07:51 F10 合并：Ubuntu 的偶发失败同样是 engine 包接近 10 分钟期限（无 sender 漏唤醒；队首按单聊天发送间隔排期）；相关测试改为测试节拍与事件等待；macOS socket 测试改为等待协议响应。CI Linux 包超时也改为 20 分钟。推送
 - 08:22 CI run 48190730907 全绿（macOS/Windows/Ubuntu 原生、交叉编译、Linux 离线集成）。剩余需用户批准：pih 首个预发布（release.yml）与 live canary
+- 09:59 用户批准：发布 v0.0.1-rc.1（已打 tag 并推送，release run 48209364502）；Teams 实测；README 改为英文默认 + 中文版（M29 已派发；仓库与 cxp 均无 LICENSE 文件，待用户决定）
