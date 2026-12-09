@@ -146,3 +146,4 @@
 - 15:59 等待 S1A–S1D（bug 扫描第 1 轮修复）。之后：合并、全量 CI、第 2 轮扫描（同样 4 个分区，同样方法），再修复，最后发 rc.4（含 MIT LICENSE、R6、扫描修复）
 - 16:10 S1A–S1D 已处理（第 1 轮 87 条均确认为真实缺陷，多数已修复；未闭环的见各自报告：S1A #1 #6 #18 #20、S1B 跨分区 3 项、S1C 5 项）
 - 16:10 S1A、S1C 已合并；S1B、S1D 冲突，已派执行者在分支上合并 master。下一步：合并后收集各分区未闭环项，派 S1E 处理跨分区遗留，然后第 2 轮扫描
+- 16:18 S1A–S1D 全部合并进 master。遗留未闭环项需从 /tmp/pih-research/work/S1{A,B,C,D}.out.md 收集（S1A：#1 #6 #18 #20 仍可复现，#2 #5 只完成 Go 侧；S1B：B1 B3 只完成 Node 侧，B18 只有复现；S1C：5 项待处理）→ 派发 S1E 统一处理跨分区遗留。然后：bug 扫描第 2 轮（同 4 分区，脚手架 /tmp/pih-research/sweep1/common.md，{ROUND}=2，输出到 /tmp/pih-research/sweep2/），修复，最后发 v0.0.1-rc.4（含 MIT LICENSE、R6、扫描修复），本机重装并在 Teams 上快速回归（实测脚本 /tmp/pih-research/live/graph.py，chat id 在同目录 *.id；daemon 用 `pih daemon run` 后台运行，杀进程时用 pgrep -x pih + 检查 cmdline，避免误杀自己的 shell）。
