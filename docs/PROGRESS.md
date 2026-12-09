@@ -136,3 +136,4 @@
 - 15:08 **v0.0.1-rc.3 已发布**（release run 48245400368 全绿）。下一步：用 release 的 install.sh 重装 rc.3、重启实测 daemon、快速复测，然后请用户在 work chat 发一段真实语音
 - 15:10 用 release 的 install.sh 装好 v0.0.1-rc.3，实测 daemon 重启（日志 /tmp/pih-research/live-daemon3.log），work chat s001 回答 rc3-ok。等待用户在 s001 发真实 Teams 语音验证 ASR
 - 15:21 用户选择 MIT 许可证：新增 LICENSE（Copyright (c) 2026 baaaaaaaka），README 中英文的许可证一节已更新
+- 15:26 用户发了真实 Teams 语音（attachments: application/vnd.microsoft.card.audio）：原消息已追加 ACK「⏳ Pi is working. Request accepted.」，80 s 后仍无转写和回答；daemon 日志无 asr 记录。排查中
