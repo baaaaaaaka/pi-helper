@@ -111,3 +111,4 @@
 - 12:58 Teams 读写两次设备码登录均完成（Jason Wei；token 在 ~/.local/state/pih/teams/profiles/default/teams-tokens.sqlite）。下一步：pih teams doctor --live，然后 pih teams run 启动服务做实测
 - 12:59 pih daemon run 已在后台启动（日志 /tmp/pih-research/live-daemon.log），Teams lease: owner；用 pih teams control 查 control chat
 - 13:00 实测工具：/tmp/pih-research/live/graph.py（用 pih 的 full token 以 owner 身份 send/list；control chat id 在 /tmp/pih-research/live/control.id）。control chat 就绪消息正确
+- 13:01 实测：help 回复正确；new /tmp/pih-live/proj1 创建 work chat s001（id 在 /tmp/pih-research/live/work1.id）
