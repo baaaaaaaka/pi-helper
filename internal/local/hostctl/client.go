@@ -66,8 +66,7 @@ type controlClient struct {
 func withControl(ctx context.Context, endpoint attach.Endpoint, fn func(*controlClient, target) error) error {
 	ctx, cancel := context.WithTimeout(ctx, controlTimeout)
 	defer cancel()
-	var dialer net.Dialer
-	conn, err := dialer.DialContext(ctx, "unix", endpoint.Path)
+	conn, err := hostframe.Dial(ctx, endpoint.Path, endpoint.Token)
 	if err != nil {
 		return err
 	}

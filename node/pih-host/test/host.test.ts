@@ -360,3 +360,80 @@ test("a full Teams queue still recognizes an admitted input", timeout, async (t)
         await x.f.command({ op: "release", pause: "full-queue" });
     }
 });
+
+test("a terminal can answer a session_start prompt before startup completes", timeout, async (t) => {
+    const f = await fixture(t);
+    let interactive: Awaited<ReturnType<typeof createHost>> | undefined;
+    const stop = new AbortController();
+    t.after(() => stop.abort());
+    const question = Promise.withResolvers<void>();
+    const answer = Promise.withResolvers<string>();
+    const started = createHost({
+        ...processIdentity("pih-test", process.pid), now: () => 1, nonce: randomUUID,
+        piEntry, agentDir: f.agentDir, cwd: f.cwd, sessionRoot: dirname(f.path), sessionFile: f.path,
+        onInteractive(host) { interactive = host; },
+        report(event) {
+            if (event.type === "session_event" && event.event.type === "ui_prompt_start") question.resolve();
+        },
+        extensionFactories: [(api) => {
+            api.on("session_start", async (_event, ctx) => {
+                answer.resolve((await ctx.ui.select("Startup question", ["selected"], { signal: stop.signal })) ?? "cancelled");
+            });
+        }],
+    });
+    void started.catch(question.reject);
+    await question.promise;
+    const host = interactive;
+    assert.ok(host, "terminal endpoint was unavailable during startup");
+    f.cleanup(() => host.close());
+    const client = () => true;
+    await host.command({ id: "attach", type: "attach", columns: 80, rows: 24 }, client);
+    await host.command({ id: "answer", type: "terminal_input", data: "\r" }, client);
+    assert.equal(await answer.promise, "selected");
+    await started;
+});
+
+test("extension next-turn input prevents idle reclaim", timeout, async (t) => {
+    const x = await hosted(t, async (f) => {
+        await writeFile(join(f.cwd, ".pi", "extensions", "queued.ts"), `
+            export default pi => pi.on("session_start", () => {
+                pi.sendMessage({ customType: "probe", content: "next turn", display: true }, { deliverAs: "nextTurn" });
+            });
+        `);
+    });
+    const state = await x.command({ type: "idle_check" });
+    assert.equal(state.pendingInput, true);
+    assert.equal(state.idle, false);
+});
+
+test("a locked selector rename is contained inside the hosted selector", timeout, async (t) => {
+    await hosted(t);
+    const busy = Object.assign(new Error("Session write lease is held: other"), { code: "EBUSY" });
+    const messages: string[] = [];
+    const selector = {
+        renameTargetPath: "/fixture/other.jsonl",
+        renameSession: async () => { throw busy; },
+        exitRenameMode() {},
+        header: { setStatusMessage(message) { messages.push(message.message); } },
+        requestRender() {},
+    };
+    await Reflect.get(pi.SessionSelectorComponent.prototype, "confirmRename").call(selector, "new name");
+    assert.match(messages.join(" "), /Session write lease is held/);
+});
+
+test("an attached terminal negotiates image cell size at the next idle boundary", timeout, async (t) => {
+    const x = await hosted(t);
+    await x.f.command({ op: "reply", pause: "capability", text: "reply" });
+    await x.deliver("active-terminal", "keep the current task active");
+    await x.f.command({ op: "wait", pause: "capability" });
+    const isCellQuery = (e: TerminalEvent) => e.type === "terminal_query" && e.data === "\x1b[16t";
+    try {
+        await x.command({ type: "attach", columns: 91, rows: 27,
+            environment: { TERM: "xterm-kitty", TERM_PROGRAM: "kitty" } });
+        assert.equal(x.tty.events.some(isCellQuery), false);
+    } finally {
+        await x.f.command({ op: "release", pause: "capability" });
+    }
+    await x.ended("active-terminal");
+    await x.tty.find(isCellQuery);
+});

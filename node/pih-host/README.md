@@ -11,7 +11,8 @@ node node/pih-host/src/main.ts SOCKET CWD SESSION_ROOT [SESSION_FILE] [--restore
 
 `PIH_PI_ENTRY` 指向 Pi 包公开根入口。另设 `PI_CODING_AGENT_DIR` 和
 `PIH_HOST_TOKEN`。所有路径使用绝对路径。可设 `PIH_HOST_ID` 指定稳定主机名。
-socket 的父目录由调用方创建，权限为 0700。
+调用方创建 0700 的 socket 父目录。Windows 使用带 HMAC 的端口文件，
+宿主只监听回环地址。设置 `PIH_PROVIDER_POLICIES` 时加载使用 `PIH_CONNECT_PROXY` 的出站检查。
 `PIH_STATE_DIR` 指定状态目录，默认使用 `$XDG_STATE_HOME/pih` 或
 `~/.local/state/pih`。`--restore` 需要会话文件路径。
 
@@ -27,16 +28,17 @@ socket 的父目录由调用方创建，权限为 0700。
 
 客户端逐键发帧。收到 `frame_ready` 后显示首帧，收到 `terminal_closed`
 后恢复本地模式。`terminal_reply` 带上原 `terminal_query` 的 ID。
+`attach` 支持终端能力提示。宿主在安全空闲点刷新 Pi 渲染器并重发查询。
 
 ## 不变量
 
-只有当前终端能提交按键。断开后只保留终端模式，输出丢弃。
-检查点按规范会话路径和 Pi 会话 ID 保存。首次对话前以路径定位检查点，
-并保存 Pi 尚未落盘的会话头和条目。恢复时先选定叶节点，再填入草稿，
-然后开放 socket。成功启动后移除检查点。
+只有当前终端能提交按键。接入时核对握手目标。断开后丢弃输出。
+`/quit` 执行 Pi 的原生退出。启动对话框可以在 socket 就绪后作答。
+草稿检查点按规范路径和 Pi ID 定位。关停前为有草稿的新会话发布 JSONL，
+使历史目录能发现它。恢复时选定叶节点并填入草稿，启动成功后移除检查点。
 Teams 输入在交出前核对路径与 ID。正在运行时按回合边界注入。
 续跑能力缺失时上报 `continuation unavailable`，原生队列留到下一次输入。
-新会话完成首批写入才发布 JSONL。路径锁与 ID 锁交接见 pih-control。
+扩展排给下一回合的消息保留在当前宿主。路径锁与 ID 锁交接见 pih-control。
 Pi 1.8 的整屏重绘、固定 fullscreen 和退出分流依赖导出类的内部方法。
 原始公开接口探针单独运行，保留 P1-2 与 P1-16 的反例。
 
@@ -55,5 +57,4 @@ Pi 1.8 的整屏重绘、固定 fullscreen 和退出分流依赖导出类的内�
 一键脚本运行原生探针和基准。Pi 1.8 的两项已知探针失败标为 TODO。
 
 夜间检查运行 `PIH_PI_ENTRY=/path/to/dist/index.js node --test node/pih-host/test/compat.test.ts`。
-
 取消测试的 cxp 基准为 `91d1f011:internal/e2e/scenarios/turns/turn_commands_test.go`。

@@ -24,7 +24,8 @@ interface RequestTransforms {
 }
 
 type Stream = (model: Model, context: unknown, options?: RequestTransforms) => unknown;
-type Runtime = { stream: Stream; streamSimple: Stream };
+const REQUEST_METHODS = ["stream", "streamSimple", "streamDeferred", "cancelDeferred", "generateImages", "classify"] as const;
+type Runtime = Partial<Record<(typeof REQUEST_METHODS)[number], Stream>>;
 type Scope = { origins: ReadonlySet<string> | undefined };
 type NativeRequest = typeof http.request;
 
@@ -190,12 +191,15 @@ export function installEgress(piEntry: string, proxy: string, policies: Provider
             };
         },
         attach(runtime: Runtime) {
-            const { stream, streamSimple } = runtime;
-            runtime.stream = this.wrap(stream);
-            runtime.streamSimple = this.wrap(streamSimple);
+            const originals = new Map<(typeof REQUEST_METHODS)[number], Stream>();
+            for (const method of REQUEST_METHODS) {
+                const original = runtime[method];
+                if (typeof original !== "function") continue;
+                originals.set(method, original);
+                runtime[method] = this.wrap(original);
+            }
             return () => {
-                runtime.stream = stream;
-                runtime.streamSimple = streamSimple;
+                for (const [method, original] of originals) runtime[method] = original;
             };
         },
         replacePolicies(next: ProviderPolicy[]) {

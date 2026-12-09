@@ -10,3 +10,20 @@ export function identify(source: "launcher" | "direct"): ExtensionFactory {
         });
     };
 }
+
+export function updateCommand(api: Parameters<ExtensionFactory>[0], command: string) {
+    api.registerCommand("update", {
+        description: "Upgrade managed Pi",
+        async handler(args, ctx) {
+            const version = args.trim();
+            try {
+                const result = await api.exec(command, version ? ["--upgrade-pi", version] : ["--upgrade-pi"]);
+                const message = result.code === 0 ? result.stdout : result.stderr;
+                ctx.ui.notify(message.trim() || "pih --upgrade-pi exited with status " + result.code,
+                    result.code === 0 ? "info" : "error");
+            } catch (error) {
+                ctx.ui.notify(String(error), "error");
+            }
+        },
+    });
+}

@@ -11,6 +11,7 @@ const maxManifest = 64 * 1024;
 const maxBytes = 64 * 1024 * 1024;
 const maxFiles = 8192;
 const maxBuckets = 64;
+const maxRootEntries = 8192;
 const keepBuckets = 16;
 const bucketName = /^[a-f0-9]{24}$/;
 const nodeDirectory = /^v[\w.-]+-[a-f0-9]+(?:-\d+)?$/;
@@ -42,10 +43,10 @@ function scan(path, limit, take) {
     try {
         for (let i = 0; i < limit; i++) {
             const item = dir.readSync();
-            if (!item) return;
+            if (!item) return true;
             take(item);
         }
-        if (dir.readSync()) throw new Error("Node compile cache exceeded directory entry limit");
+        return dir.readSync() === null;
     } finally {
         dir.closeSync();
     }
@@ -69,7 +70,7 @@ function removeEmpty(path) {
 
 function trimDirectory(path, budget) {
     let kept = false;
-    scan(path, maxFiles * 2, (item) => {
+    const complete = scan(path, maxFiles * 2, (item) => {
         if (!item.isFile() || !cacheFile.test(item.name)) return;
         const file = join(path, item.name);
         ifPresent(() => {
@@ -82,11 +83,12 @@ function trimDirectory(path, budget) {
             }
         });
     });
-    return kept;
+    if (!complete) reportLimit();
+    return kept || !complete;
 }
 
 function trimBucket(bucket, budget, active) {
-    scan(bucket, maxBuckets, (item) => {
+    const complete = scan(bucket, maxBuckets, (item) => {
         if (item.isDirectory() && nodeDirectory.test(item.name)) {
             const dir = join(bucket, item.name);
             ifPresent(() => {
@@ -94,14 +96,15 @@ function trimBucket(bucket, budget, active) {
             });
         }
     });
-    if (!active) removeEmpty(bucket);
+    if (!complete) reportLimit();
+    else if (!active) removeEmpty(bucket);
 }
 
 function trim(root, active) {
     const budget = { bytes: maxBytes, files: maxFiles };
     const activeBucket = dirname(active);
     const others = [];
-    scan(root, maxBuckets, (item) => {
+    const complete = scan(root, maxRootEntries, (item) => {
         if (item.isDirectory() && bucketName.test(item.name) && join(root, item.name) !== activeBucket) {
             others.push(item.name);
         }
@@ -113,6 +116,11 @@ function trim(root, active) {
         const remaining = index < keepBuckets - 1 ? budget : { bytes: 0, files: 0 };
         ifPresent(() => trimBucket(join(root, name), remaining));
     }
+    if (!complete) reportLimit();
+}
+
+function reportLimit() {
+    report("Node compile cache exceeded directory entry limit");
 }
 
 function report(error) {

@@ -98,26 +98,3 @@ function checkImport(native: NativePi, current: string, source: string, override
         throw new Error("Open this session with --session to use the target project's trust settings");
     }
 }
-
-type RenameSelector = {
-    confirmRename(value: string): Promise<void>;
-    header: { setStatusMessage(message: { type: "error"; message: string }, duration: number): void };
-    requestRender(): void;
-};
-
-const SELECTOR_ERROR_MS = 3_000;
-
-export function protectRename(native: NativePi) {
-    const selector = native.pi.SessionSelectorComponent.prototype as unknown as RenameSelector;
-    const rename = selector.confirmRename;
-    // Pi 1.8 invokes the async rename callback without observing its rejection.
-    selector.confirmRename = async function (value) {
-        try {
-            await rename.call(this, value);
-        } catch (error) {
-            this.header.setStatusMessage({ type: "error", message: String(error) }, SELECTOR_ERROR_MS);
-            this.requestRender();
-        }
-    };
-    return () => { selector.confirmRename = rename; };
-}

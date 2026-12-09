@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { closeSync, openSync, readSync } from "node:fs";
 import { constants } from "node:os";
 import { resolve } from "node:path";
-import { processIdentity } from "../../pih-control/src/identity.ts";
+import { darwinProcessCommand, processIdentity } from "../../pih-control/src/identity.ts";
 import type { Owner } from "../../pih-control/src/session-lease.ts";
 
 const MAX_COMMAND_LINE = 64 * 1024;
@@ -10,6 +10,7 @@ const MAX_COMMAND_LINE = 64 * 1024;
 export function isHostOwner(owner: Owner, local: Owner, hostEntry: string) {
     if (owner.host.toLowerCase() !== local.host.toLowerCase() || !local.boot || !owner.start ||
         owner.boot !== local.boot || owner.pidNamespace !== local.pidNamespace) return false;
+    if (process.platform === "darwin") return isDarwinHost(owner, hostEntry);
     try {
         const fd = openSync("/proc/" + owner.pid + "/cmdline", "r");
         const data = Buffer.alloc(MAX_COMMAND_LINE);
@@ -22,6 +23,13 @@ export function isHostOwner(owner: Owner, local: Owner, hostEntry: string) {
         if (["ENOENT", "ESRCH", "EACCES", "EPERM"].includes((error as NodeJS.ErrnoException).code ?? "")) return false;
         throw error;
     }
+}
+
+function isDarwinHost(owner: Owner, hostEntry: string) {
+    const command = darwinProcessCommand(owner.pid);
+    if (!command || processIdentity(owner.host, owner.pid).owner.start !== owner.start) return false;
+    const match = /^(?:.*?[/\\])?node (?:--memory-reducer-gc-count=1 )?/.exec(command);
+    return match !== null && command.slice(match[0].length).startsWith(hostEntry + " ");
 }
 
 function readCommandLine(fd: number, data: Buffer) {

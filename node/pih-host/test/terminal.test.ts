@@ -34,3 +34,13 @@ test("P1-2 query ownership stays fixed across attach, split replies and replacem
     assert.equal(responses.length, 2);
     assert.ok(first.some((e) => e.type === "terminal_closed"));
 });
+
+test("xterm modifyOtherKeys Ctrl+Z suspends only the client", () => {
+    const terminal = new VirtualTerminal();
+    const events: Array<{ type: string; reason?: string }> = [];
+    const client = (event) => (events.push(event), true);
+    terminal.start(() => assert.fail("suspend reached Pi"), () => {});
+    terminal.attach(client, 90, 25);
+    terminal.receive(client, "\x1b[27;5;122~");
+    assert.deepEqual(events.at(-1), { type: "terminal_closed", reason: "suspend" });
+});

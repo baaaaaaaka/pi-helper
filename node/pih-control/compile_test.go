@@ -203,3 +203,20 @@ func BenchmarkPiImport(b *testing.B) {
 		})
 	}
 }
+
+func TestCompileCacheTrimsExcessBuckets(t *testing.T) {
+	node, entry := fixture(t)
+	root := t.TempDir()
+	probe(t, node, entry, root)
+	for i := range 65 {
+		name := strings.Repeat("0", 22) + strconv.FormatInt(int64(i/16), 16) + strconv.FormatInt(int64(i%16), 16)
+		if err := os.Mkdir(filepath.Join(Root(root), name), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	probe(t, node, entry, root)
+	entries, err := os.ReadDir(Root(root))
+	if err != nil || len(entries) > 16 {
+		t.Fatalf("retained %d cache buckets: %v", len(entries), err)
+	}
+}

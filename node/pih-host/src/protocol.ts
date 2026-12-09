@@ -18,6 +18,30 @@ export interface Delivery {
     expectedRun?: string;
 }
 
+const TERMINAL_VARIABLES = [
+    "TERM", "COLORTERM", "TERM_PROGRAM", "TERMINAL_EMULATOR", "ORCA_IMAGE_PROTOCOL",
+    "TMUX", "KITTY_WINDOW_ID", "GHOSTTY_RESOURCES_DIR", "WEZTERM_PANE", "WARP_SESSION_ID",
+    "WARP_TERMINAL_SESSION_UUID", "ITERM_SESSION_ID", "WT_SESSION", "ALACRITTY_WINDOW_ID",
+] as const;
+const MAX_TERMINAL_VALUE = 128;
+export type TerminalEnvironment = Partial<Record<(typeof TERMINAL_VARIABLES)[number], string>>;
+
+export function withTerminalEnvironment<T>(environment: TerminalEnvironment, run: () => T) {
+    const saved = TERMINAL_VARIABLES.map((name) => process.env[name]);
+    try {
+        for (const name of TERMINAL_VARIABLES) {
+            if (environment[name]) process.env[name] = environment[name];
+            else delete process.env[name];
+        }
+        return run();
+    } finally {
+        for (const [index, name] of TERMINAL_VARIABLES.entries()) {
+            if (saved[index] === undefined) delete process.env[name];
+            else process.env[name] = saved[index];
+        }
+    }
+}
+
 type Thinking = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 const MAX_TITLE_BYTES = 8192;
 
@@ -31,7 +55,7 @@ export type Request = { id: string } & (
     | { type: "generate_title" | "name_if_empty"; target: SessionTarget; text: string }
     | { type: "idle_check" }
     | { type: "save_and_stop"; token: string }
-    | { type: "attach"; columns: number; rows: number }
+    | { type: "attach"; columns: number; rows: number; target?: SessionTarget; environment?: TerminalEnvironment }
     | { type: "detach" }
     | { type: "terminal_input"; data: string }
     | { type: "terminal_reply"; queryId: number; data: string }
@@ -128,6 +152,13 @@ function image(value: unknown) {
         typeof value.mimeType === "string" && value.mimeType.startsWith("image/");
 }
 
+function terminalEnvironment(value: unknown) {
+    return object(value) && TERMINAL_VARIABLES.every((name) => {
+        const item = value[name];
+        return item === undefined || typeof item === "string" && item.length <= MAX_TERMINAL_VALUE && /^[ -~]*$/.test(item);
+    });
+}
+
 function dimension(value: unknown) {
     return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= MAX_ATTACH_DIMENSION;
 }
@@ -154,6 +185,8 @@ function valid(q: Record<string, unknown>) {
         case "set_thinking": return target(q.target) && typeof q.level === "string" &&
             ["off", "minimal", "low", "medium", "high", "xhigh", "max"].includes(q.level);
         case "attach":
+            return dimension(q.columns) && dimension(q.rows) && (q.target === undefined || target(q.target)) &&
+                (q.environment === undefined || terminalEnvironment(q.environment));
         case "resize": return dimension(q.columns) && dimension(q.rows);
         case "detach": return true;
         case "terminal_input": return typeof q.data === "string";

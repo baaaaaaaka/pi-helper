@@ -24,3 +24,15 @@ test("missing fullscreen members allow regular mode and report the downgrade", (
         { type: "fault", message: "fullscreen-pin unavailable" },
     ]);
 });
+
+test("interactive quit invokes native shutdown", async () => {
+    const calls: string[] = [];
+    const mode = {
+        ui: { requestRender() {} },
+        switchTuiMode() { return true; },
+        async shutdown() { calls.push("shutdown"); },
+    };
+    controlInteractiveMode(mode, () => calls.push("detach"), () => {});
+    await mode.shutdown();
+    assert.ok(calls.includes("shutdown"), calls.join(","));
+});

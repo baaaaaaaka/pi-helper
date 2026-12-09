@@ -7,7 +7,9 @@ import type { Delivery, HostEvent, SessionTarget } from "../../pih-host/src/prot
 
 type Message = Parameters<SessionManager["appendMessage"]>[0];
 type Disposition = "started" | "queued" | "handled";
-type Submit = { inputId: string; source: "teams" | "tui" | "unknown"; text: string };
+type Submit = { inputId: string; source: "teams" | "tui" | "unknown"; text: string; cancelled?: true;
+    restoreNextTurn?: () => void };
+type NextTurn = { _pendingNextTurnMessages?: unknown[] };
 type ActiveRun = { runId: string; source: Submit["source"]; text?: string; target: SessionTarget; retryCancelled?: true;
     last?: { entryId: string; stop: string; text: string } };
 type Report = (event: HostEvent) => void;
@@ -34,6 +36,7 @@ export class Submissions {
     private admission = Promise.resolve();
     private backlog = 0;
     private admitting?: Submit;
+    private starting?: { delivery: Delivery; submission: Submit };
     private current?: { session: AgentSession; target: SessionTarget; prompt: AgentSession["prompt"]; refresh: () => Promise<void> };
     private run?: ActiveRun;
     private state: "open" | "replacing" | "closed" = "open";
@@ -124,7 +127,7 @@ export class Submissions {
     }
 
     private takeBoundary(target: SessionTarget) {
-        const index = this.pending.findIndex((input) => input.mode !== "follow_up" && sameTarget(input.target, target));
+        const index = this.pending.findIndex((input) => input !== this.starting?.delivery && input.mode !== "follow_up" && sameTarget(input.target, target));
         if (index < 0) return [];
         const [input] = this.pending.splice(index, 1);
         const message = { role: "user", content: [{ type: "text", text: input.text }, ...(input.images ?? [])],
@@ -145,6 +148,10 @@ export class Submissions {
         const prompt = agent.prompt.bind(agent);
         agent.prompt = (input, images?) => {
             const submission = this.work.getStore();
+            if (submission?.cancelled) {
+                submission.restoreNextTurn?.();
+                return Promise.resolve();
+            }
             for (const message of Array.isArray(input) ? input : [input]) this.mark(submission, message);
             return prompt(input, images);
         };
@@ -173,13 +180,14 @@ export class Submissions {
         const start = async () => {
             this.checkCurrent(session);
             await this.withAdmission(input, async () => {
+                if (input.source === "tui" && config.streamingBehavior === undefined) config.streamingBehavior = "steer";
                 const turn = native(text, config);
                 void turn.then(done.resolve, (error) => {
                     admit.reject(error);
                     done.reject(error);
                 });
                 const status = await admit.promise;
-                if (status === "handled") this.reportInput(input, "handled");
+                if (status === "handled" && !input.cancelled) this.reportInput(input, "handled");
             });
         };
         const active = lane === "admitted" ? start() : this.serialize(start);
@@ -236,6 +244,9 @@ export class Submissions {
                 break;
             case "agent_settled":
                 this.settled(session.sessionManager, target, event.aborted);
+                break;
+            case "compaction_end":
+                this.schedulePump();
                 break;
             case "queue_update":
                 this.report({ type: "session_event", target,
@@ -306,7 +317,7 @@ export class Submissions {
         if (this.state !== "open" || !current || !current.session.isIdle || this.run || !this.pending.length) return;
         void this.serialize(async () => {
             if (this.state !== "open" || this.current !== current || !current.session.isIdle || this.run) return;
-            const input = this.pending.shift();
+            const input = this.pending[0];
             if (!input) return;
             await this.startTeams(input, current);
         }).catch((error) => this.report({ type: "fault", message: String(error) }));
@@ -317,19 +328,47 @@ export class Submissions {
         try {
             await current.refresh();
         } catch (error) {
-            this.reportInput(submission, "failed");
-            this.report({ type: "fault", message: String(error) });
+            if (this.removePending(input)) this.failStart(submission, error);
             this.schedulePump();
             return;
         }
-        const result = this.submitPrompt(current.session, current.prompt, input.text,
-            { images: input.images, source: "rpc", expandPromptTemplates: false }, submission, "admitted");
+        if (!this.pending.includes(input) || this.state !== "open" || this.current !== current ||
+            !current.session.isIdle || this.run) return;
+        const queues = current.session as unknown as NextTurn;
+        const nextTurn = queues._pendingNextTurnMessages;
+        // Pi moves its next-turn messages to the starting prompt before it calls Agent.prompt.
+        submission.restoreNextTurn = () => {
+            if (nextTurn && queues._pendingNextTurnMessages?.length === 0) queues._pendingNextTurnMessages = nextTurn;
+        };
+        this.starting = { delivery: input, submission };
+        const result = this.submitPrompt(current.session, current.prompt, input.text, {
+            images: input.images, source: "rpc", expandPromptTemplates: false,
+            preflightResult: () => { this.removePending(input); },
+        }, submission, "admitted");
         void result.done.then(() => this.schedulePump(), (error) => {
-            this.reportInput(submission, "failed");
-            this.report({ type: "fault", message: String(error) });
+            if (!submission.cancelled) this.failStart(submission, error);
             this.schedulePump();
         });
-        return result.admitted;
+        try {
+            await result.admitted;
+        } catch {
+            // The native completion handler reports the admission error.
+        } finally {
+            this.starting = undefined;
+            this.removePending(input);
+        }
+    }
+
+    private removePending(input: Delivery) {
+        const index = this.pending.indexOf(input);
+        if (index < 0) return false;
+        this.pending.splice(index, 1);
+        return true;
+    }
+
+    private failStart(submission: Submit, error: unknown) {
+        this.reportInput(submission, "failed");
+        this.report({ type: "fault", message: String(error) });
     }
 
     get target() { return this.current?.target; }
@@ -352,6 +391,7 @@ export class Submissions {
             this.cancelled.add(id.toLowerCase());
         }
         const ids = new Set(result.queued);
+        if (this.starting && ids.has(this.starting.delivery.inputId)) this.starting.submission.cancelled = true;
         this.pending.splice(0, this.pending.length, ...this.pending.filter((input) => !ids.has(input.inputId)));
         if (result.running) {
             await current.session.abort();
@@ -378,6 +418,7 @@ export class Submissions {
 
     close() {
         this.state = "closed";
+        if (this.starting) this.starting.submission.cancelled = true;
         for (const input of this.pending.splice(0)) this.reportInput({ ...input, source: "teams" }, "failed");
     }
 }

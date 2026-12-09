@@ -10,7 +10,8 @@ M09 的进程内控制。Submissions 包装当前 AgentSession 和 SessionManage
 主机与进程身份、时钟和随机源。应用必须在打开会话前 pin，关闭时释放。
 
 ID 锁键是规范绝对路径、NUL 和 Pi ID 拼接后的 SHA-256 十六进制串，
-作为 Go sessionlease 的 ID 键。锁文件和代际布局与 M02 兼容。
+作为 Go sessionlease 的 ID 键。Pi 默认项目目录沿用 Go 会话根。
+外部 JSONL 以实际父目录定位写锁。锁记录仍使用 M02 的代际布局。
 同步写可以在 Pi 的同一次调用里完成取锁和发布，故 Node 直接执行
 硬链接协议，减少每次取锁的 Go 子进程开销。
 
@@ -18,12 +19,12 @@ ID 锁键是规范绝对路径、NUL 和 Pi ID 拼接后的 SHA-256 十六进制
 
 有归属的原生 user message 对应一个 pih.input entry。
 宿主从真实 assistant entry 取得 pih.run 的 final。取消 Teams 排队项
-只移除该项，运行项用 AgentSession 的 abort。
+只移除该项。刷新和原生 prompt 准备期间同样可取消。运行项用 AgentSession 的 abort。
 Pi 缺少续跑成员时，原生队列留到下一次输入，宿主报告 `continuation unavailable`。
 新文件先在同目录暂存，取得 ID 锁后原子发布，最后释放路径锁。
 追加失败回滚到原文件长度。Linux boot ID 和 PID namespace 一致时，
 即使主机标签不同，也能检查原进程是否已经退出。僵尸进程不能继续写入。
-远端 Teams owner 停止心跳不能证明它的会话写入进程已经退出。
+同一开机周期内，macOS 用 boot session UUID 和 `ps` 确认持有者。
 当前版本的写屏障拒绝会话目录内的异步写方式 open 和写入流。
 
 ## 测试
@@ -45,7 +46,7 @@ Pi 进程使用同一 V8 内存回收参数，供 Node 复用同一个字节码�
 缓存位于 pih 缓存目录的 `node-compile` 子目录。Node 和 Pi 版本决定缓存分区。
 非 Pi 工具用独立分区。没有包版本的外部入口用入口路径隔离。
 缓存发布后清理到 64 MiB 和 8192 个字节码文件以内。并发写入期间可以暂时超过上限。
-缓存不可用时继续启动。Node 自带的 `NODE_DISABLE_COMPILE_CACHE` 和
+缓存根目录超出保留数量时，优先保留活跃分区并清理其他分区。缓存不可用时继续启动。Node 自带的 `NODE_DISABLE_COMPILE_CACHE` 和
 `NODE_COMPILE_CACHE` 设置优先。用户指定的外部缓存由用户管理。
 
 在有 Node 22 的离线容器中运行 `go test -race -count=1 ./node/pih-control/...`。

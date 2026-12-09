@@ -2,13 +2,14 @@ import fs from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { AgentSession, AgentSessionRuntime, CreateAgentSessionRuntimeFactory, ExtensionFactory, ScopedModel, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { Submissions } from "../../pih-control/src/submission.ts";
+import { protectRename } from "../../pih-control/src/session-selector.ts";
 import { installWriteBarrier } from "../../pih-control/src/write-barrier.ts";
 import type { LeaseOptions } from "../../pih-control/src/session-lease.ts";
-import type { HostEvent, IdleStatus, Request, SessionTarget } from "./protocol.ts";
+import type { HostEvent, IdleStatus, Request, SessionTarget, TerminalEnvironment } from "./protocol.ts";
 import { HostActivity, sessionActivity } from "./activity.ts";
 import { restoreCheckpoint, saveCheckpoint } from "./checkpoint.ts";
 import { latestForkPoint } from "./fork-point.ts";
-import { controlInteractiveMode, initialTuiMode, interactiveInput } from "./pi-tui.ts";
+import { controlInteractiveMode, initialTuiMode, interactiveInput, terminalRefresh } from "./pi-tui.ts";
 import { generateTitle } from "./title.ts";
 import { VirtualTerminal } from "./virtual-terminal.ts";
 import type { TerminalClient } from "./virtual-terminal.ts";
@@ -26,6 +27,8 @@ export interface HostOptions extends LeaseOptions {
     stateDir?: string;
     restore?: boolean;
     extensionFactories?: ExtensionFactory[];
+    onQuit?(): void;
+    onInteractive?(host: HostedSession): Promise<void> | void;
     report(event: HostEvent): void;
 }
 
@@ -207,16 +210,34 @@ async function startInteractive(pi: Pi, runtime: AgentSessionRuntime, barrier: B
     pi.initTheme(runtime.services.settingsManager.getTheme(), false);
     const mode = new pi.InteractiveMode(runtime, { terminal, tuiMode: initialTuiMode(pi.InteractiveMode.prototype),
         startupDiagnostics: runtime.takeUnreportedDiagnostics() });
+    const restoreRename = pi.SessionSelectorComponent ? protectRename(pi.SessionSelectorComponent.prototype) : () => {};
     try {
-        const redraw = controlInteractiveMode(mode, () => terminal.detach("detach"), options.report);
-        await mode.init();
-        const input = interactiveInput(mode, activity.track);
-        if (checkpoint) input.restore(checkpoint.draft);
+        const redraw = controlInteractiveMode(mode, () => {
+            options.onQuit?.();
+            terminal.detach("detach");
+        }, options.report);
+        const refreshTerminal = await terminalRefresh(mode, terminal, options.piEntry);
+        const parts: HostParts = {
+            runtime, mode, barrier, submissions, terminal, activity, options, redraw, checkpoint, restoreRename, refreshTerminal,
+        };
+        const host = new HostedSession(parts);
+        await activity.track(async () => {
+            await submissions.replaceRuntime(async () => {
+                await options.onInteractive?.(host);
+                await mode.init();
+                parts.input = interactiveInput(mode, activity.track);
+                if (checkpoint) parts.input.restore(checkpoint.draft);
+            });
+        });
         void mode.run().catch((error) => options.report({ type: "fault", message: String(error) }));
-        return new HostedSession({ runtime, mode, barrier, submissions, terminal, activity, options, input, redraw, checkpoint });
+        return host;
     } catch (error) {
-        mode.stop("clear");
-        await runtime.dispose();
+        try {
+            mode.stop("clear");
+            await runtime.dispose();
+        } finally {
+            restoreRename();
+        }
         throw error;
     }
 }
@@ -231,17 +252,61 @@ type HostParts = {
     terminal: VirtualTerminal;
     activity: HostActivity;
     options: HostOptions;
-    input: ReturnType<typeof interactiveInput>;
+    input?: ReturnType<typeof interactiveInput>;
     redraw?: () => void;
+    refreshTerminal?: (environment: TerminalEnvironment) => void;
+    restoreRename: () => void;
     checkpoint: ReturnType<typeof restoreCheckpoint>;
 };
 
 class HostedSession {
     private closePromise?: Promise<void>;
+    private pendingTerminal?: TerminalEnvironment;
+    private terminalRefreshScheduled = false;
     private observation?: { token: string; revision: number; leaf: string | null; draft: string };
     private readonly parts: HostParts;
 
-    constructor(parts: HostParts) { this.parts = parts; }
+    constructor(parts: HostParts) {
+        this.parts = parts;
+        parts.activity.onChange = () => this.scheduleTerminalRefresh();
+    }
+
+    private scheduleTerminalRefresh() {
+        if (!this.pendingTerminal || this.terminalRefreshScheduled || this.closePromise) return;
+        this.terminalRefreshScheduled = true;
+        setImmediate(() => {
+            this.terminalRefreshScheduled = false;
+            try {
+                this.refreshTerminal();
+            } catch (error) {
+                this.parts.options.report({ type: "fault", message: String(error) });
+            }
+        });
+    }
+
+    private refreshTerminal() {
+        const { activity, runtime, input, refreshTerminal } = this.parts;
+        if (!this.pendingTerminal || !refreshTerminal || this.closePromise || !this.terminal.attached || !input || activity.pending ||
+            this.busy || input.pending() || input.question()) return false;
+        const state = sessionActivity(runtime.session);
+        if (state.running || state.pendingInput || state.question || state.shell) return false;
+        const environment = this.pendingTerminal;
+        this.pendingTerminal = undefined;
+        refreshTerminal(environment);
+        return true;
+    }
+
+    private attach(request: Extract<Command, { type: "attach" }>, client: TerminalClient) {
+        if (request.target) this.checkTarget(request.target);
+        this.terminal.attach(client, request.columns, request.rows);
+        if (!this.terminal.isAttached(client)) return {};
+        this.pendingTerminal = this.parts.refreshTerminal ? request.environment : undefined;
+        if (!this.refreshTerminal()) {
+            if (this.parts.redraw) this.parts.redraw();
+            else this.terminal.resize(client, request.columns, request.rows);
+        }
+        return {};
+    }
 
     get terminal() { return this.parts.terminal; }
     get target() { return this.parts.submissions.target!; }
@@ -255,9 +320,9 @@ class HostedSession {
     private idleCheck(): IdleStatus {
         const { runtime, input, activity, options } = this.parts;
         const state = sessionActivity(runtime.session);
-        state.pendingInput ||= input.pending() || (this.busy && !state.running && !state.shell);
+        state.pendingInput ||= Boolean(input?.pending()) || (this.busy && !state.running && !state.shell);
         state.running ||= activity.pending;
-        state.question ||= input.question();
+        state.question ||= Boolean(input?.question());
         const attached = this.terminal.attached;
         const idle = !(attached || state.running || state.pendingInput || state.question || state.shell);
         if (!idle) {
@@ -265,7 +330,7 @@ class HostedSession {
             return { ...state, attached, idle, lastUsed: activity.lastUsed };
         }
         const leaf = runtime.session.sessionManager.getLeafId();
-        const draft = input.draft();
+        const draft = input?.draft() ?? "";
         const prior = this.observation;
         if (prior && (prior.leaf !== leaf || prior.draft !== draft)) activity.touch();
         if (prior?.revision !== activity.revision) {
@@ -286,7 +351,7 @@ class HostedSession {
 
     async command(request: Command, client: TerminalClient, signal?: AbortSignal): Promise<unknown> {
         if (this.closePromise) throw new Error("Host is closing");
-        const { runtime, submissions, activity, redraw } = this.parts;
+        const { runtime, submissions, activity } = this.parts;
         if (request.type === "idle_check") {
             return { ...this.idleCheck(), target: this.target, runSource: this.parts.submissions.runSource };
         }
@@ -307,11 +372,7 @@ class HostedSession {
                 this.checkTarget(request.target);
                 if (!runtime.session.sessionName) runtime.session.setSessionName(request.text);
                 return { name: runtime.session.sessionName };
-            case "attach":
-                this.terminal.attach(client, request.columns, request.rows);
-                if (redraw) redraw();
-                else if (this.terminal.isAttached(client)) this.terminal.resize(client, request.columns, request.rows);
-                return {};
+            case "attach": return this.attach(request, client);
             case "detach":
                 if (this.terminal.isAttached(client)) this.terminal.detach("detach");
                 return {};
@@ -350,7 +411,7 @@ class HostedSession {
     }
 
     private async dispose() {
-        const { runtime, mode, barrier, submissions } = this.parts;
+        const { runtime, mode, barrier, submissions, restoreRename } = this.parts;
         submissions.close();
         this.terminal.detach("detach");
         try {
@@ -359,6 +420,7 @@ class HostedSession {
             try {
                 await runtime.dispose();
             } finally {
+                restoreRename();
                 barrier.close();
             }
         }

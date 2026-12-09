@@ -72,7 +72,7 @@ type replyError struct{ message string }
 func (e *replyError) Error() string { return e.message }
 
 func dial(ctx context.Context, ep Endpoint) (*wire, target, error) {
-	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", ep.Socket)
+	conn, err := hostframe.Dial(ctx, ep.Socket, ep.Token)
 	if err != nil {
 		return nil, target{}, err
 	}
