@@ -107,3 +107,4 @@
 - 10:33 实测问题 #3：provider 包地址不接受本地路径（只接受 http/https），且输入错误时整个 pih setup 直接退出（exit 255），没有让用户重新输入。待修：接受本地文件路径或 file:，错误时重新提示
 - 实测问题 #4：`pi -p "..."` 回答正确后，启动器仍以 `Error: exit status 255` 结束；`pih setup` 在保存默认模型和思考级别后也以同样的 255 结束（设置已正确写入）。
 - 实测问题 #5：每次运行 pi 都打印 undici 的 `EnvHttpProxyAgent is experimental` 警告。
+- 10:36 Teams 实测进行中：本机安装 rc.1（pih 二进制被本地构建覆盖，备份 /tmp/pih-research/pih-rc1.bak）；pih setup 完成（复用 cxp 的 ssh-proxy-pdx 代理；本地内部推理 provider 包经 http://127.0.0.1:18765/package.json 提供，key 在 /tmp/pih-research/ihub-secret/key；默认模型 ihub-local/nvidia/zai-org/eccn-glm-5.3-flash，low）；`pi -p` 能正确回答。pih teams auth config 已用 cxp 的 tenant/client id 配好；正在等用户完成设备码登录（先 read，再 full：`pih teams auth`）。R1（实测缺陷修复）与 M29（英文 README + 中文版）在执行中。实测问题 #6：teams setup 清单提到不存在的 `pih teams auth full` 子命令。
