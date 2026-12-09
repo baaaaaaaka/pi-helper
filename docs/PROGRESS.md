@@ -173,3 +173,4 @@
 - 23:22 S2F 在运行。恢复要点：S2F 完成→accept.sh mod/S2F→推送→确认 CI 全绿→git -c 身份 tag -a v0.0.1-rc.4 并推送→release 全绿后本机 install.sh --version v0.0.1-rc.4 重装→重启 daemon→Teams 回归（graph.py）→向用户汇报：两轮扫描（第1轮87条、第2轮约90条，均核实真实并修复）、cxp 同样存在租约心跳缺陷（需用户决定是否在 cxp 修）、rc.4 结果
 - 23:42 S2F 完成并尝试合并（见 accept 输出）。下一步：推送、CI 全绿后打 v0.0.1-rc.4
 - 23:42 S2F 已合并（终端矩阵回归来自 S1B 与 S2B，已修；math 测试已修）。下一步：等 CI 全绿后打 v0.0.1-rc.4
+- 00:03 CI run 48339755863 进行中（Ubuntu 原生已过，Windows/macOS/Linux 离线集成在跑）。全绿后打 v0.0.1-rc.4
