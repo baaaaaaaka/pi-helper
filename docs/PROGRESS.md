@@ -151,3 +151,4 @@
 - 17:08 S1E 仍在执行（已约 50 分钟）
 - 17:38 S1E 仍在执行（约 80 分钟，尚无提交）。恢复要点：S1E 结束后 `./scripts/accept.sh mod/S1E`（冲突则 `./scripts/merge-on-branch.sh S1E`），推送；然后第 2 轮扫描：`mkdir /tmp/pih-research/sweep2`，用 /tmp/pih-research/sweep1/common.md（{ROUND}=2）+ A/B/C/D.md 生成任务，astra 只读并行运行（命令同第 1 轮：cxp run -- codex exec -m gpt-6.2-astra -c model_reasoning_effort=high -s read-only ...），再派 S2A–S2D 修复，之后发 v0.0.1-rc.4 并在 Teams 上回归。
 - 18:27 S1E 仍在执行（约 2 小时 10 分钟）；继续等待
+- 19:06 S1E 仍在执行（约 2 小时 40 分钟）；继续等待，完成后按上面的恢复要点继续
