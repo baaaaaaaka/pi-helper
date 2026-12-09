@@ -110,8 +110,16 @@ func legacyConfigCandidate(path string) (_ bool, err error) {
 		return false, err
 	}
 	defer func() { err = errors.Join(err, f.Close()) }()
-	// Config databases use rollback journals. Skip unrelated files and WAL databases.
 	var header [20]byte
+	info, err := f.Stat()
+	if err != nil {
+		return false, err
+	}
+	// Publication locks are empty. On Windows even an EOF read can hit a byte-range lock.
+	if info.Size() < int64(len(header)) {
+		return false, nil
+	}
+	// Config databases use rollback journals. Skip unrelated files and WAL databases.
 	if _, err := io.ReadFull(f, header[:]); err != nil {
 		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 			return false, nil

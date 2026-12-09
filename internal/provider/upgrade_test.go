@@ -42,6 +42,18 @@ func TestUpgradeRC3Provider(t *testing.T) {
 	}
 }
 
+func TestUpgradeRC3SkipsOtherPublicationLocks(t *testing.T) {
+	dir := t.TempDir()
+	p := seedUpgradeProvider(t, dir, "config.sqlite")
+	seedUpgradeSQL(t, filepath.Join(dir, "secrets.sqlite"), "secrets.sql")
+	for _, name := range [...]string{"other.pih-provider-lock", "other.models.json.pih-lock"} {
+		lock, err := lockPublication(filepath.Join(dir, name))
+		mustUpgrade(t, err)
+		t.Cleanup(func() { mustUpgrade(t, lock.Close()) })
+	}
+	checkUpgradeKey(t, p)
+}
+
 func TestUpgradeRC3InterruptedSecretPublication(t *testing.T) {
 	dir := t.TempDir()
 	p := seedUpgradeProvider(t, dir, "config.sqlite")
@@ -61,7 +73,8 @@ func TestUpgradeRC3InterruptedSecretPublication(t *testing.T) {
 func TestUpgradeRC3AmbiguousLegacySecret(t *testing.T) {
 	dir := t.TempDir()
 	p := seedUpgradeProvider(t, dir, "config.sqlite")
-	other := seedUpgradeProvider(t, dir, "other-config")
+	// A legacy configuration can use a filename that resembles a lock.
+	other := seedUpgradeProvider(t, dir, "other-config.pih-lock")
 	seedUpgradeSQL(t, filepath.Join(dir, "secrets.sqlite"), "secrets.sql")
 	for _, manager := range []*Manager{p, other} {
 		var out bytes.Buffer
