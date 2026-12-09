@@ -17,6 +17,7 @@ var errUpdateBusy = errors.New("Pi update or collection in progress")
 const (
 	maxVersionLen = 128
 	maxVersions   = 1024
+	piStagePrefix = ".install-"
 )
 
 func validVersion(version string) bool {
@@ -32,6 +33,14 @@ func (m *Manager) versionDir(version string) string {
 
 func entryPath(dir string) string {
 	return filepath.Join(dir, "node_modules", filepath.FromSlash(packageName), "dist", "bundle", "cli.js")
+}
+
+func checkPiEntries(dir string) error {
+	cli := entryPath(dir)
+	if err := regular(cli); err != nil {
+		return err
+	}
+	return regular(filepath.Join(filepath.Dir(filepath.Dir(cli)), "index.js"))
 }
 
 func regular(path string) error {
@@ -103,7 +112,7 @@ func (m *Manager) retainCurrent() (_ string, _ *flock.Flock, err error) {
 	if !ok {
 		return "", nil, errors.New("Pi version is being collected")
 	}
-	if err := regular(entryPath(m.versionDir(version))); err != nil {
+	if err := checkPiEntries(m.versionDir(version)); err != nil {
 		return "", nil, errors.Join(err, l.Close())
 	}
 	// Close the pointer lock before transferring ownership of the version lock.
@@ -198,7 +207,17 @@ func (m *Manager) collectUnused(current, candidate string) error {
 	}
 	for _, entry := range entries {
 		v := entry.Name()
-		if current == v || candidate == v || !entry.IsDir() || !validVersion(v) {
+		if !entry.IsDir() || current == v || candidate == v {
+			continue
+		}
+		if strings.HasPrefix(v, piStagePrefix) {
+			// The update lock excludes a publisher. An orphan can write only here.
+			if err := os.RemoveAll(filepath.Join(versions.Name(), v)); err != nil {
+				return err
+			}
+			continue
+		}
+		if !validVersion(v) {
 			continue
 		}
 		if err := m.collectVersion(v); err != nil {

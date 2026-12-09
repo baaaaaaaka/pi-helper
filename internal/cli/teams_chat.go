@@ -110,7 +110,7 @@ func newTeamsSendFileCmd() *cobra.Command {
 			if root == "" {
 				root = teamsOutboundRoot(cfg.Anchor)
 			}
-			src, err := resolveTeamsSendFilePath(args[0], root, allowLocalPath)
+			src, err := openTeamsSendFile(args[0], root, allowLocalPath)
 			if err != nil {
 				if !allowLocalPath {
 					return fmt.Errorf("%w (use --allow-local-path for an explicit local upload)", err)
@@ -122,8 +122,7 @@ func newTeamsSendFileCmd() *cobra.Command {
 					return strings.HasPrefix(l, "Teams message id: ")
 				}})
 			}
-			target.File = src
-			return submitTeamsCLIRequest(cmd, target)
+			return submitTeamsCLIRequestWithFile(cmd, target, src)
 		},
 	}
 	cmd.Flags().StringVar(&sessionID, "session", "", "Send to a known Teams session id")
@@ -187,13 +186,20 @@ func resolveTeamsSendFilePath(path, root string, allowAny bool) (string, error) 
 	if err != nil {
 		return "", fmt.Errorf("open Teams upload file: %s: no such file", filepath.Base(resolved))
 	}
-	if info.Mode()&os.ModeSymlink != 0 {
-		return "", fmt.Errorf("refusing to upload symlink: %s", filepath.Base(resolved))
-	}
-	if !info.Mode().IsRegular() {
-		return "", fmt.Errorf("refusing to upload non-regular file: %s", filepath.Base(resolved))
+	if err := checkTeamsFileType(info, filepath.Base(resolved)); err != nil {
+		return "", err
 	}
 	return resolved, nil
+}
+
+func checkTeamsFileType(info os.FileInfo, name string) error {
+	if info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("refusing to upload symlink: %s", name)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("refusing to upload non-regular file: %s", name)
+	}
+	return nil
 }
 
 func teamsRelativeUploadPath(root, path string) (string, error) {
@@ -222,17 +228,10 @@ func teamsRelativeUploadPath(root, path string) (string, error) {
 	return resolved, nil
 }
 
-// copyTeamsSendFile copies the file into the request's directory, so the
-// helper (possibly on another host of a shared home) reads what the
-// command checked.
-const teamsUploadLimit = 250 << 20 // The owner accepts at most one artifact of this size.
+// The owner accepts at most one artifact of this size.
+const teamsUploadLimit = 250 << 20
 
-func copyTeamsSendFile(src, dst string) (err error) {
-	in, err := os.Open(src)
-	if err != nil {
-		return fmt.Errorf("read Teams upload file: %w", err)
-	}
-	defer func() { err = errors.Join(err, in.Close()) }()
+func copyTeamsSendFile(in *os.File, dst string) (err error) {
 	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
 	if err != nil {
 		return err

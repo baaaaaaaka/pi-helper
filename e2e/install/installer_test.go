@@ -274,7 +274,7 @@ func TestInstallShRepeatedSnippetPreservesPath(t *testing.T) {
 	cmd := exec.Command("sh", "-c", `PATH=/usr/bin; . "$HOME/.profile"; PATH="/other:$PATH"; . "$HOME/.profile"; printf '%s' "$PATH"`)
 	cmd.Env = []string{"HOME=" + r.home}
 	out, err := cmd.CombinedOutput()
-	want := "/other:" + r.physicalBin(t) + ":/usr/bin"
+	want := r.physicalBin(t) + ":/other:/usr/bin"
 	if err != nil || string(out) != want {
 		t.Fatalf("PATH = %q, %v; want %q", out, err, want)
 	}
@@ -290,4 +290,16 @@ func TestInstallShSelectsLinuxArm64(t *testing.T) {
 		write(t, checksums, read(t, checksums)+fmt.Sprintf("%x  %s\n", sha256.Sum256([]byte(fixtureBinary)), arm))
 	}
 	r.install(t, "/bin/bash")
+}
+
+func TestInstallShRepairsMissingRuntimeEntry(t *testing.T) {
+	r := newInstallRun(t)
+	r.install(t, "/bin/bash")
+	root := filepath.Join(r.bin, ".pih-runtime")
+	hash := strings.TrimSpace(read(t, filepath.Join(root, "current")))
+	entry := filepath.Join(root, hash, "node", "pih-host", "src", "main.ts")
+	must(t, os.Remove(entry))
+	r.install(t, "/bin/bash")
+	_, err := os.Stat(entry)
+	must(t, err)
 }

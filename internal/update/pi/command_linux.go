@@ -6,7 +6,6 @@ import (
 )
 
 func guardCommand(cmd *exec.Cmd) {
-	// npm writes the version prefix directly. Stop it if the installer dies
-	// and releases the update lock before the command has finished.
+	// Stop npm after the installer dies so the abandoned stage stops growing.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
 }

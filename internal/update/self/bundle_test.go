@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 )
@@ -97,4 +98,18 @@ func makeBundle(t *testing.T, names []string) []byte {
 		t.Fatal(err)
 	}
 	return data.Bytes()
+}
+
+func TestInstallGitArchiveFromReleaseTag(t *testing.T) {
+	root := t.TempDir()
+	archive := filepath.Join(root, "runtime.tar.gz")
+	cmd := exec.CommandContext(t.Context(), "git", "-C", "../../..", "archive", "--format=tar.gz", "-o", archive, "HEAD",
+		"node/pi-launcher/src", "node/pih-control/src", "node/pih-host/src", "node/pih-bridge/package.json", "node/pih-bridge/src")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build release archive: %v\n%s", err, out)
+	}
+	store := Store{Root: root, GOOS: "linux"}
+	if err := store.InstallBundle(t.Context(), "1.2.3", archive); err != nil {
+		t.Fatal(err)
+	}
 }

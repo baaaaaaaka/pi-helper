@@ -47,18 +47,43 @@ func (s Store) Current(ctx context.Context) (Runtime, error) {
 	return s.checkedRuntime(state.Good)
 }
 
-func (s Store) Install(ctx context.Context, source, version string, verify Verify) (target Runtime, err error) {
+type installMode uint8
+
+const (
+	explicitInstall installMode = iota
+	newerInstall
+	recoverInstall
+)
+
+func (s Store) Install(ctx context.Context, source, version string, verify Verify) (Runtime, error) {
+	return s.install(ctx, source, version, verify, explicitInstall)
+}
+
+// InstallNewer applies a background release without replacing a newer active version.
+func (s Store) InstallNewer(ctx context.Context, source, version string, verify Verify) (Runtime, error) {
+	return s.install(ctx, source, version, verify, newerInstall)
+}
+
+// RepairBoot replaces a corrupt boot record after verifying the installer binary.
+func (s Store) RepairBoot(ctx context.Context, source, version string, verify Verify) (Runtime, error) {
+	return s.install(ctx, source, version, verify, recoverInstall)
+}
+
+func (s Store) install(ctx context.Context, source, version string, verify Verify, mode installMode) (target Runtime, err error) {
 	if verify == nil {
 		return target, errors.New("pih runtime verifier is required")
 	}
 	err = s.withLock(func() error {
-		state, err := s.Snapshot(ctx)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
+		state, err := s.installBaseline(ctx, mode)
+		if err != nil {
 			return err
 		}
 		normalized, ok := NormalizeVersion(version)
 		if !ok {
 			return fmt.Errorf("invalid pih runtime version %q", version)
+		}
+		if mode == newerInstall && state.Good != "" && compareVersion(normalized, state.Good) < 0 {
+			return fmt.Errorf("%w: %s is active, skipping %s", ErrStale, state.Good, normalized)
 		}
 		unchanged := state.Good == normalized && state.Candidate == ""
 		check := func(target Runtime) error { return verify(ctx, target) }
@@ -72,6 +97,23 @@ func (s Store) Install(ctx context.Context, source, version string, verify Verif
 		return s.writeState(ctx, state.activate(target.Version))
 	})
 	return target, err
+}
+
+func (s Store) installBaseline(ctx context.Context, mode installMode) (State, error) {
+	state, err := s.Snapshot(ctx)
+	if errors.Is(err, os.ErrNotExist) {
+		return State{}, nil
+	}
+	if mode != recoverInstall {
+		return state, err
+	}
+	if errors.Is(err, ErrCorruptBoot) {
+		return State{}, nil
+	}
+	if err == nil {
+		err = ErrStale
+	}
+	return State{}, err
 }
 
 // Stage verifies the download baseline before publishing an automatic candidate.

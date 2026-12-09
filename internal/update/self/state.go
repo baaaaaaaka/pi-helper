@@ -11,7 +11,8 @@ import (
 	"os"
 	"path/filepath"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 const (
@@ -19,6 +20,8 @@ const (
 	maxBootRecordSize = 64 << 10
 	bootProtocol      = 1
 )
+
+var ErrCorruptBoot = errors.New("invalid SQLite boot record")
 
 type TrialPhase uint8
 
@@ -71,19 +74,36 @@ func (s Store) Snapshot(ctx context.Context) (state State, err error) {
 	}
 	db, err := readSnapshot(ctx, filepath.Join(s.Root, BootFile))
 	if err != nil {
-		return state, err
+		return state, classifyBootError(err)
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
 	var protocol int
 	err = db.QueryRowContext(ctx, "SELECT protocol,generation,good,previous,candidate,digest,trial FROM boot WHERE id=1").
 		Scan(&protocol, &state.Generation, &state.Good, &state.Previous, &state.Candidate, &state.Digest, &state.Trial)
 	if err != nil {
-		return state, err
+		return state, classifyBootError(err)
 	}
 	if protocol != bootProtocol {
 		return state, fmt.Errorf("unsupported pih boot protocol %d", protocol)
 	}
-	return state, state.validate()
+	if err := state.validate(); err != nil {
+		return state, errors.Join(ErrCorruptBoot, err)
+	}
+	return state, nil
+}
+
+func classifyBootError(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return errors.Join(ErrCorruptBoot, err)
+	}
+	var failure *sqlite.Error
+	if errors.As(err, &failure) {
+		switch failure.Code() & 0xff {
+		case sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB:
+			return errors.Join(ErrCorruptBoot, err)
+		}
+	}
+	return err
 }
 
 func readSnapshot(ctx context.Context, path string) (*sql.DB, error) {
@@ -103,7 +123,7 @@ func readSnapshot(ctx context.Context, path string) (*sql.DB, error) {
 		return nil, err
 	}
 	if len(data) < 16 || len(data) > maxBootRecordSize || string(data[:16]) != "SQLite format 3\x00" {
-		return nil, fmt.Errorf("invalid SQLite boot record %s", path)
+		return nil, fmt.Errorf("%w %s", ErrCorruptBoot, path)
 	}
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {

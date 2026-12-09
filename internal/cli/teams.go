@@ -48,7 +48,7 @@ func (o *rootOptions) teamsSetup(cmd *cobra.Command, _ []string) error {
 		"2. Run `pih teams auth read` and `pih teams auth` in a foreground terminal when the read and write client IDs differ. If they match, run `pih teams auth` once.",
 		"3. Run `pih teams doctor --live` to verify Graph access for your account.",
 		"4. Run `pih teams service doctor` to check the background service backend for this platform.",
-		"5. Start the helper with `pih teams run`; where supported it installs and starts the background service, which keeps the helper running after the terminal closes. The helper creates this machine's control chat when it first starts.",
+		"5. Install the background service with `pih teams service bootstrap` and start it with `pih teams service start`. The helper creates this machine's control chat when it first starts. To run in the foreground, use `pih teams run`.",
 		"Local checks: `pih teams status`, `pih teams control`, `pih teams doctor`, `pih teams service status`.",
 	} {
 		if err := writeLine(cmd, "%s", line); err != nil {

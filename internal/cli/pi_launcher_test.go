@@ -47,6 +47,7 @@ func preparePiLaunchFixture(t *testing.T, root, version string) string {
 	dist := filepath.Join(root, "pi", "versions", version, "node_modules", filepath.FromSlash(piModule), "dist")
 	writePiLaunchFixture(t, filepath.Join(root, "pi", "current"), version+"\n", 0o600)
 	writePiLaunchFixture(t, filepath.Join(dist, "bundle", "cli.js"), "", 0o600)
+	writePiLaunchFixture(t, filepath.Join(dist, "index.js"), "", 0o600)
 	node := "#!/bin/sh\nif [ \"$1\" = --version ]; then echo v22.21.1; exit 0; fi\n" +
 		"printf '%s\\n' \"$PIH_PI_ENTRY\" \"$PIH_CONFIG\" \"$PI_CODING_AGENT_DIR\" \"$@\"\n" +
 		"if [ \"$PIH_TEST_NODE_EXIT\" = SIGTERM ]; then kill -TERM \"$$\"; fi\nexit \"$PIH_TEST_NODE_EXIT\"\n"

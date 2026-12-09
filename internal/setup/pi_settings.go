@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/gofrs/flock"
 )
 
 const maxPiSettings = 4 << 20
@@ -75,10 +77,35 @@ func editPiSettings(agentDir string, now func() time.Time, update func(map[strin
 	}
 	path := filepath.Join(agentDir, "settings.json")
 	lock := path + ".lock"
+	guard := flock.New(lock + ".pih")
+	held, err := guard.TryLock()
+	if err != nil {
+		return err
+	}
+	if !held {
+		return &os.PathError{Op: "lock", Path: lock, Err: os.ErrExist}
+	}
+	defer func() { err = errors.Join(err, guard.Close()) }()
 	if err := takePiSettingsLock(lock, now); err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, os.Remove(lock)) }()
+	owner, err := os.OpenRoot(lock)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, owner.Close()) }()
+	check := func() error { return checkPiSettingsLock(lock, owner) }
+	defer func() {
+		if releaseErr := check(); releaseErr == nil {
+			err = errors.Join(err, os.Remove(lock))
+		} else if err == nil {
+			err = releaseErr
+		}
+	}()
+	return editLockedPiSettings(path, update, check)
+}
+
+func editLockedPiSettings(path string, update func(map[string]json.RawMessage), check func() error) error {
 	settings, err := readPiSettings(path)
 	if err != nil {
 		return err
@@ -99,15 +126,30 @@ func editPiSettings(agentDir string, now func() time.Time, update func(map[strin
 	case !errors.Is(err, os.ErrNotExist):
 		return err
 	}
-	return writePiSettings(path, settings)
+	return writePiSettings(path, settings, check)
 }
 
-func writePiSettings(path string, settings map[string]json.RawMessage) error {
+func checkPiSettingsLock(path string, owner *os.Root) error {
+	original, err := owner.Stat(".")
+	if err != nil {
+		return err
+	}
+	current, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(original, current) {
+		return &os.PathError{Op: "check settings lock", Path: path, Err: os.ErrExist}
+	}
+	return nil
+}
+
+func writePiSettings(path string, settings map[string]json.RawMessage, check func() error) error {
 	body, err := json.MarshalIndent(settings, "", "  ")
 	if err != nil {
 		return err
 	}
-	return publishPiSettings(path, append(body, '\n'))
+	return publishPiSettings(path, append(body, '\n'), check)
 }
 
 // Match the stale interval of Pi's proper-lockfile settings writer.
@@ -175,7 +217,7 @@ func readPiSettings(path string) (_ map[string]json.RawMessage, err error) {
 	return settings, nil
 }
 
-func publishPiSettings(path string, body []byte) (err error) {
+func publishPiSettings(path string, body []byte, check func() error) (err error) {
 	f, err := os.CreateTemp(filepath.Dir(path), ".pih-pi-settings-*")
 	if err != nil {
 		return err
@@ -188,6 +230,11 @@ func publishPiSettings(path string, body []byte) (err error) {
 	_, err = f.Write(body)
 	if err := errors.Join(err, f.Close()); err != nil {
 		return err
+	}
+	if check != nil {
+		if err := check(); err != nil {
+			return err
+		}
 	}
 	return os.Rename(f.Name(), path)
 }

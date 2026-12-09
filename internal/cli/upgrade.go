@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/baaaaaaaka/pi-helper/internal/app"
@@ -78,23 +79,52 @@ func validPiVersion(s string) bool {
 }
 
 func (r *cliRuntime) upgradeExternalPi(cmd *cobra.Command, target, version string) error {
-	if !filepath.IsAbs(target) {
-		return errors.New("--upgrade-pi-path must be an absolute executable path")
-	}
-	path, err := filepath.EvalSymlinks(target)
+	prefix, err := externalPiPrefix(target, runtime.GOOS)
 	if err != nil {
 		return err
-	}
-	suffix := filepath.FromSlash("/lib/node_modules/" + piModule + "/dist/bundle/cli.js")
-	prefix, ok := strings.CutSuffix(path, suffix)
-	if !ok || prefix == "" {
-		return errors.New("--upgrade-pi-path requires Pi in a global npm prefix")
 	}
 	spec := piModule
 	if version != "" {
 		spec += "@" + version
 	}
 	return r.run(cmd, []string{"npm", "install", "--global", "--prefix", prefix, "--ignore-scripts", "--no-audit", "--no-fund", spec})
+}
+
+func externalPiPrefix(target, goos string) (string, error) {
+	if !filepath.IsAbs(target) {
+		return "", errors.New("--upgrade-pi-path must be an absolute executable path")
+	}
+	path, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		return "", err
+	}
+	entry := filepath.FromSlash("/node_modules/" + piModule + "/dist/bundle/cli.js")
+	if goos == "windows" {
+		return windowsPiPrefix(path, entry)
+	}
+	prefix, ok := strings.CutSuffix(path, filepath.FromSlash("/lib")+entry)
+	if !ok || prefix == "" {
+		return "", errors.New("--upgrade-pi-path requires Pi in a global npm prefix")
+	}
+	return prefix, nil
+}
+
+func windowsPiPrefix(path, suffix string) (string, error) {
+	base := strings.ToLower(filepath.Base(path))
+	if base == "pi.cmd" || base == "pi.ps1" || base == "pi" {
+		dir := filepath.Dir(path)
+		path = filepath.Join(dir, suffix)
+		info, err := os.Stat(path)
+		if err != nil {
+			return "", err
+		}
+		if info.Mode().IsRegular() {
+			return dir, nil
+		}
+	} else if cut := len(path) - len(suffix); cut > 0 && strings.EqualFold(path[cut:], suffix) {
+		return filepath.Clean(path[:cut] + string(filepath.Separator)), nil
+	}
+	return "", errors.New("--upgrade-pi-path requires Pi in a global npm prefix")
 }
 
 func (r *cliRuntime) doctorManagedPi(cmd *cobra.Command) error {

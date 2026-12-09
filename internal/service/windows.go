@@ -240,19 +240,26 @@ func (m *Manager) runTask(ctx context.Context, action Action) ([]byte, error) {
 	case Disable:
 		return m.task(ctx, "/Change", "/DISABLE")
 	case Start:
-		return m.task(ctx, "/Run")
+		return m.startTask(ctx)
 	case Stop:
 		return nil, m.stopTask(ctx)
 	case Restart:
 		if err := m.stopTask(ctx); err != nil {
 			return nil, err
 		}
-		return m.task(ctx, "/Run")
+		return m.startTask(ctx)
 	case Status:
 		return m.task(ctx, "/Query", "/V", "/FO", "LIST")
 	default:
 		return nil, fmt.Errorf("unsupported Teams service action for Task Scheduler: %s", action)
 	}
+}
+
+func (m *Manager) startTask(ctx context.Context) ([]byte, error) {
+	if out, err := m.runTask(ctx, Enable); err != nil {
+		return out, err
+	}
+	return m.task(ctx, "/Run")
 }
 
 func (m *Manager) uninstallTask(ctx context.Context) error {

@@ -3,12 +3,15 @@ package cli
 import (
 	"errors"
 	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
 
 	"github.com/baaaaaaaka/pi-helper/internal/service"
 	"github.com/spf13/cobra"
 )
 
-func (o *rootOptions) daemonServiceSpec() (service.Spec, error) {
+func (o *rootOptions) daemonServiceSpec(goos string) (service.Spec, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return service.Spec{}, err
@@ -32,6 +35,17 @@ func (o *rootOptions) daemonServiceSpec() (service.Spec, error) {
 			env[key] = value
 		}
 	}
+	if goos == "darwin" {
+		var inherited []string
+		for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+			if filepath.IsAbs(dir) {
+				inherited = append(inherited, dir)
+			}
+		}
+		if len(inherited) > 0 {
+			env["PATH"] = strings.Join(inherited, string(os.PathListSeparator))
+		}
+	}
 	return service.Spec{Executable: exe, WorkingDir: home, Environment: env}, nil
 }
 
@@ -40,7 +54,7 @@ func (o *rootOptions) installDaemon(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	spec, err := o.daemonServiceSpec()
+	spec, err := o.daemonServiceSpec(runtime.GOOS)
 	if err != nil {
 		return err
 	}

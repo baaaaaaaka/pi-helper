@@ -103,7 +103,7 @@ func (m *Manager) install(ctx context.Context, r Runtime, version, current strin
 	dir := m.versionDir(version)
 	ready := filepath.Join(dir, ".ready")
 	if err := regular(ready); err == nil || version == current {
-		if err := regular(entryPath(dir)); !errors.Is(err, os.ErrNotExist) {
+		if err := checkPiEntries(dir); !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -122,34 +122,38 @@ func (m *Manager) install(ctx context.Context, r Runtime, version, current strin
 }
 
 func (m *Manager) rebuild(ctx context.Context, r Runtime, version, dir, ready string) (err error) {
-	// The updater owns this version until it writes .ready. A killed
-	// installer leaves current unchanged and the next attempt rebuilds it.
-	if err := os.RemoveAll(dir); err != nil {
+	// npm may survive the installer on some platforms. Each attempt writes
+	// its own directory so a surviving npm cannot modify the next version.
+	parent := filepath.Dir(dir)
+	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	stage, err := os.MkdirTemp(parent, piStagePrefix)
+	if err != nil {
 		return err
 	}
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, os.RemoveAll(dir))
-		}
-	}()
+	defer func() { err = errors.Join(err, os.RemoveAll(stage)) }()
 	if m.Progress != nil {
 		if _, err := fmt.Fprintf(m.Progress, "Installing Pi %s with npm...\n", version); err != nil {
 			return err
 		}
 	}
-	if err := m.NPM.Install(ctx, r, dir, version); err != nil {
+	if err := m.NPM.Install(ctx, r, stage, version); err != nil {
 		return fmt.Errorf("install Pi %s: %w", version, err)
 	}
-	if err := regular(entryPath(dir)); err != nil {
+	if err := checkPiEntries(stage); err != nil {
 		return fmt.Errorf("Pi %s entrypoint: %w", version, err)
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := atomicFile(ready, nil); err != nil {
+	if err := atomicFile(filepath.Join(stage, filepath.Base(ready)), nil); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		return err
+	}
+	if err := os.Rename(stage, dir); err != nil {
 		return err
 	}
 	if m.Progress != nil {

@@ -35,5 +35,5 @@ func ImportPiCredential(agentDir, stagedAuth, provider string) (err error) {
 		return err
 	}
 	settings[provider] = value
-	return writePiSettings(path, settings)
+	return writePiSettings(path, settings, nil)
 }

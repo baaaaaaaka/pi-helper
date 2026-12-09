@@ -29,6 +29,9 @@ func (n *fakeNPM) Install(_ context.Context, _ Runtime, prefix, version string) 
 	if err := os.MkdirAll(filepath.Dir(entry), 0700); err != nil {
 		return err
 	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(filepath.Dir(entry)), "index.js"), []byte(version), 0600); err != nil {
+		return err
+	}
 	return os.WriteFile(entry, []byte(version), 0600)
 }
 
@@ -59,11 +62,6 @@ func TestTwoUpgradesAndCollectAfterRelease(t *testing.T) {
 	want := []string{"drain", "resume", "drain", "resume", "drain", "resume"}
 	if !reflect.DeepEqual(gate.events, want) {
 		t.Fatalf("gate events: %v", gate.events)
-	}
-	for i, v := range npm.calls {
-		if npm.prefixes[i] != filepath.Join(root, "versions", v) {
-			t.Fatalf("install prefix: %s", npm.prefixes[i])
-		}
 	}
 	collector := testManager(root, &fakeNPM{}, &fakeGate{})
 	collect(t, collector)
@@ -173,4 +171,48 @@ func TestUpgradeCollectsUnusedVersionsAndCloseCollectsLastReference(t *testing.T
 	}
 	expectVersion(t, root, "1.8.0", false)
 	expectVersion(t, root, "1.8.3", true)
+}
+
+func TestSameVersionRepairsMissingSDK(t *testing.T) {
+	npm := &fakeNPM{}
+	m := testManager(t.TempDir(), npm, &fakeGate{})
+	const version = "1.8.2"
+	publish(t, m, version)
+	sdk := filepath.Join(filepath.Dir(filepath.Dir(entryPath(m.versionDir(version)))), "index.js")
+	if err := os.Remove(sdk); err != nil {
+		t.Fatal(err)
+	}
+	publish(t, m, version)
+	if _, err := os.Stat(sdk); err != nil || len(npm.calls) != 2 {
+		t.Fatalf("SDK after repair = %v, installs %v", err, npm.calls)
+	}
+}
+
+func TestNPMRetriesUseIsolatedPrefixes(t *testing.T) {
+	npm := &fakeNPM{failure: errors.New("installer interrupted")}
+	m := testManager(t.TempDir(), npm, &fakeGate{})
+	const version = "1.8.2"
+	if _, err := m.Upgrade(t.Context(), version); !errors.Is(err, npm.failure) {
+		t.Fatalf("first attempt: %v", err)
+	}
+	npm.failure = nil
+	publish(t, m, version)
+	if len(npm.prefixes) != 2 {
+		t.Fatalf("npm prefixes: %q", npm.prefixes)
+	}
+	oldEntry := entryPath(npm.prefixes[0])
+	if err := os.MkdirAll(filepath.Dir(oldEntry), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(oldEntry, []byte("late npm write"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	entry := entryPath(m.versionDir(version))
+	if body, err := os.ReadFile(entry); err != nil || string(body) != version {
+		t.Fatalf("installed CLI after late write = %q, %v", body, err)
+	}
+	collect(t, m)
+	if _, err := os.Stat(npm.prefixes[0]); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("abandoned npm stage: %v", err)
+	}
 }
