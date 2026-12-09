@@ -13,6 +13,7 @@ import (
 type attempt struct {
 	mu         sync.Mutex
 	target     target
+	thread     string
 	key        string
 	endpoint   Endpoint
 	admission  chan struct{}
@@ -29,6 +30,10 @@ type attempt struct {
 func newAttempt(t target, key string, endpoint Endpoint) *attempt {
 	wait, stop := context.WithCancel(context.Background())
 	return &attempt{target: t, key: key, endpoint: endpoint, admission: make(chan struct{}), cancelWait: wait, stopWait: stop}
+}
+
+func (r *attempt) matchesThread(thread string) bool {
+	return thread == r.thread || thread == ThreadID(r.target.session())
 }
 
 func (r *attempt) begin() bool {

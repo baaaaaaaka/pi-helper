@@ -144,7 +144,7 @@ func (o *rootOptions) daemonConfig(cmd *cobra.Command) (app.Config, error) {
 		closePi, err := r.openPi(ctx)
 		return app.PiRuntime{Node: r.node, Entry: r.entry, Close: closePi}, err
 	}
-	cfg.StartNetwork = func(ctx context.Context) (app.Network, error) { return o.daemonNetwork(ctx, r) }
+	cfg.StartNetwork = func(ctx context.Context) (app.Network, error) { return o.daemonNetwork(ctx, r, cfg.HostEntry) }
 	return cfg, nil
 }
 
@@ -181,6 +181,9 @@ func daemonPaths(agent string) (cfg app.Config, err error) {
 }
 
 func daemonHostEntry() (string, error) {
+	if root := bundledNodeRoot(); root != "" {
+		return filepath.Join(root, "pih-host", "src", "main.ts"), nil
+	}
 	if path := os.Getenv("PIH_HOST_ENTRY"); path != "" {
 		return filepath.Abs(path)
 	}
@@ -208,7 +211,7 @@ func daemonHostEntry() (string, error) {
 	return filepath.Join(filepath.Dir(exe), "..", "share", "pih", entry), nil
 }
 
-func (o *rootOptions) daemonNetwork(ctx context.Context, r *cliRuntime) (app.Network, error) {
+func (o *rootOptions) daemonNetwork(ctx context.Context, r *cliRuntime, hostEntry string) (app.Network, error) {
 	cfg, err := o.readConfig()
 	if err != nil {
 		return app.Network{}, err
@@ -225,12 +228,16 @@ func (o *rootOptions) daemonNetwork(ctx context.Context, r *cliRuntime) (app.Net
 		r.transport.CloseIdleConnections()
 		return errors.Join(closeConnect(), stop())
 	}
+	env, err := r.daemonHostEnv(ctx, hostEntry, addr)
+	if err != nil {
+		return app.Network{}, errors.Join(err, closeNetwork())
+	}
 	if err := r.setProxy(addr); err != nil {
 		return app.Network{}, errors.Join(err, closeNetwork())
 	}
 	client := &http.Client{Transport: r.transport}
 	return app.Network{HTTP: client, Assets: assets.New(filepath.Join(filepath.Dir(r.configPath), "assets"), client),
-		Env: proxyEnv(addr), Close: closeNetwork}, nil
+		Env: env, Close: closeNetwork}, nil
 }
 
 func teamsStatusPaths() (string, *app.TeamsConfig, error) {

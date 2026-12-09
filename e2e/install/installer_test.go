@@ -258,3 +258,36 @@ func TestInstallShDoesNotSourceUserShellConfigsDuringInstall(t *testing.T) {
 		}
 	}
 }
+
+func TestInstallShPublishesCompatibilityCommand(t *testing.T) {
+	r := newInstallRun(t)
+	r.install(t, "/bin/bash")
+	out, err := exec.Command(filepath.Join(r.physicalBin(t), "pi-helper"), "--version").CombinedOutput()
+	if err != nil || string(out) != "fixture pih --version\n" {
+		t.Fatalf("pi-helper --version: %v\n%s", err, out)
+	}
+}
+
+func TestInstallShRepeatedSnippetPreservesPath(t *testing.T) {
+	r := newInstallRun(t)
+	r.install(t, "/bin/bash")
+	cmd := exec.Command("sh", "-c", `PATH=/usr/bin; . "$HOME/.profile"; PATH="/other:$PATH"; . "$HOME/.profile"; printf '%s' "$PATH"`)
+	cmd.Env = []string{"HOME=" + r.home}
+	out, err := cmd.CombinedOutput()
+	want := "/other:" + r.physicalBin(t) + ":/usr/bin"
+	if err != nil || string(out) != want {
+		t.Fatalf("PATH = %q, %v; want %q", out, err, want)
+	}
+}
+
+func TestInstallShSelectsLinuxArm64(t *testing.T) {
+	r := newInstallRun(t)
+	write(t, filepath.Join(r.root, "tools", "uname"), "#!/bin/sh\ncase $1 in -s) echo Linux;; -m) echo aarch64;; esac\n")
+	const arm = "pih_1.2.3_linux_arm64"
+	write(t, filepath.Join(r.files, arm), fixtureBinary)
+	checksums := filepath.Join(r.files, "checksums.txt")
+	if r.asset != arm {
+		write(t, checksums, read(t, checksums)+fmt.Sprintf("%x  %s\n", sha256.Sum256([]byte(fixtureBinary)), arm))
+	}
+	r.install(t, "/bin/bash")
+}

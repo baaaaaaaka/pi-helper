@@ -133,7 +133,7 @@ func TestLaunchAgentInstallAndControls(t *testing.T) {
 	}
 	target := "gui/501/com.pih.teams"
 	want := []string{"launchctl enable " + target, "launchctl print " + target, "launchctl bootstrap gui/501 " + path,
-		"launchctl print " + target, "launchctl print " + target, "launchctl kickstart -k " + target, "launchctl bootout " + target}
+		"launchctl print " + target, "launchctl bootout " + target, "launchctl bootstrap gui/501 " + path, "launchctl bootout " + target}
 	if !reflect.DeepEqual(calls, want) {
 		t.Fatalf("commands %q, want %q", calls, want)
 	}

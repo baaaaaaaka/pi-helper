@@ -60,21 +60,18 @@ func (e *Engine) forkPreparePi(child Forked) (p forkPrep) {
 	}
 	meta, err := transcript.ReadMeta(child.Path)
 	if err != nil || meta.ID != child.ThreadID {
-		e.logf("Pi fork history %s: unexpected child identity (%v)", filepath.Base(child.Path), err)
-		return p
+		return forkPrep{err: fmt.Errorf("Pi fork history %s: unexpected child identity: %v", filepath.Base(child.Path), err)}
 	}
 	info, err := e.statFile(child.Path)
 	if err != nil {
-		e.logf("Pi fork history: %v", err)
-		return p
+		return forkPrep{err: err}
 	}
 	p.child = store.TranscriptSource{Path: meta.Path, ThreadID: child.ThreadID, State: store.SrcTracking,
 		Offset: info.Size, Size: info.Size, MTime: ms(info.MTime), Inode: info.Inode}
 	if dir := e.forkDir(); dir != "" {
 		dst := filepath.Join(dir, fmt.Sprintf("%x.jsonl", sha256.Sum256([]byte(child.ThreadID))))
 		if err := copyPrefix(meta.Path, dst, info.Size); err != nil {
-			e.logf("Pi fork history: %v", err)
-			return p
+			return forkPrep{err: fmt.Errorf("Pi fork history: %w", err)}
 		}
 		p.snapshot = dst
 	}

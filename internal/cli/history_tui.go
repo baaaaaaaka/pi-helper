@@ -11,7 +11,6 @@ import (
 	"github.com/baaaaaaaka/pi-helper/internal/agent/session"
 	"github.com/baaaaaaaka/pi-helper/internal/app"
 	"github.com/baaaaaaaka/pi-helper/internal/core/piagent"
-	"github.com/baaaaaaaka/pi-helper/internal/history"
 	"github.com/baaaaaaaka/pi-helper/internal/local/attach"
 	"github.com/baaaaaaaka/pi-helper/internal/proxy/config"
 	"github.com/baaaaaaaka/pi-helper/internal/tui"
@@ -91,9 +90,12 @@ func (o *rootOptions) runHistoryTUI(cmd *cobra.Command, profile string, refresh 
 		LoadStatus:      historyStatusLoader(app.NewHistoryStatusReader(dir, stateDir)),
 		OpenSkills:      func(ctx context.Context) error { return o.historySkills(ctx, cmd, home) },
 	}
-	return browseHistory(cmd.Context(), catalog, opts, tui.AttachOptions{
+	terminal := tui.AttachOptions{
 		Open: historyTerminal(dir), Fork: historyForkTerminal(dir), Output: cmd.ErrOrStderr(),
-	})
+	}
+	return browseHistory(cmd.Context(), opts, func(ctx context.Context, opts tui.Options) (*tui.Selection, attach.Reason, error) {
+		return tui.RunHistory(ctx, catalog, opts, terminal)
+	}, func(toggle tui.ProxyToggleRequested) error { return o.toggleHistoryProxy(cmd, toggle) })
 }
 
 func historyStatusLoader(reader *app.HistoryStatusReader) func(context.Context) (tui.StatusSnapshots, error) {
@@ -151,9 +153,38 @@ func historyAttachError(err error) error {
 	return err
 }
 
-func browseHistory(ctx context.Context, catalog *history.Catalog, opts tui.Options, terminal tui.AttachOptions) error {
-	for ctx.Err() == nil {
-		selection, reason, err := tui.RunHistory(ctx, catalog, opts, terminal)
+func (o *rootOptions) toggleHistoryProxy(cmd *cobra.Command, toggle tui.ProxyToggleRequested) error {
+	if toggle.RequireConfig {
+		if err := o.initProxy(cmd, nil); err != nil {
+			return err
+		}
+	}
+	path, err := o.path()
+	if err != nil {
+		return err
+	}
+	return (&cliRuntime{configPath: path}).persistProxyPreference(toggle.Enable)
+}
+
+func browseHistory(ctx context.Context, opts tui.Options,
+	run func(context.Context, tui.Options) (*tui.Selection, attach.Reason, error),
+	toggleProxy func(tui.ProxyToggleRequested) error,
+) error {
+	const maxHistoryTransitions = 100_000
+	for range maxHistoryTransitions {
+		if ctx.Err() != nil {
+			return nil
+		}
+		selection, reason, err := run(ctx, opts)
+		var toggle tui.ProxyToggleRequested
+		if errors.As(err, &toggle) {
+			if err := toggleProxy(toggle); err != nil {
+				return err
+			}
+			opts.ProxyEnabled = toggle.Enable
+			opts.ProxyConfigured = opts.ProxyConfigured || toggle.RequireConfig
+			continue
+		}
 		if errors.Is(err, context.Canceled) {
 			return nil
 		}
@@ -164,5 +195,5 @@ func browseHistory(ctx context.Context, catalog *history.Catalog, opts tui.Optio
 			return nil
 		}
 	}
-	return nil
+	return errors.New("history action limit reached")
 }

@@ -93,10 +93,10 @@ func makePrivateDir(dir string) error {
 	if err != nil {
 		return err
 	}
-	if !info.IsDir() || info.Mode().Perm()&077 != 0 {
+	if !info.IsDir() {
 		return errors.New("daemon runtime directory must be private")
 	}
-	return nil
+	return verifyPrivateDir(dir, info)
 }
 
 func removeSocket(path string) error {

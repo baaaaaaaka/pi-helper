@@ -8,8 +8,8 @@
   失败的步骤可重试。首次配置时可从只读配置源沿用现有 cxp SSH profile。
 - `pih`、`pih tui`、`pih history tui` 共用历史 TUI；`history list` 输出同源 JSON。
   根命令先做首次配置。已有代理选择和 Pi 默认模型时从缓存画首帧。
-  按完整身份接入 pihd。Ctrl+Alt+Q 返回列表。pihd 未运行时提示 `pih daemon run`。
-- `pih run --` 默认启动 Pi。代理配置保存在 config.sqlite。显式命令继承代理环境。
+  按完整身份接入 pihd。Ctrl+Alt+Q 返回列表，Ctrl+P 保存代理选择后返回列表。
+- `pih run --` 和 `pih run -- pi` 通过同一持锁启动器启动 Pi。其他命令继承代理环境。
 - 安装后的 `pi` 通过内部命令 `pih pi-launch` 保留版本引用和代理，交由 M10 处理会话和原生子命令。
 - `pih provider add <source>` 接受本地路径、file: URL、HTTP(S) 清单或 HTTPS Git 仓库的
   `manifest.json`。Git 地址用 `git+https://` 或 `.git` 后缀。
@@ -18,14 +18,14 @@
 - `pih doctor` 和隐藏的 `selftest` 只读。外部进程失败时保留退出码。
 - `pih teams setup` 显示 cxp 的配置步骤，并在终端中执行 R6 的默认模型选择。
   写入权限登录使用 `pih teams auth`。读写客户端不同时另外运行 `pih teams auth read`。
-- `pih upgrade` 通过 M18 校验并发布手动更新。稳定入口转发至有效版本。
+- `pih upgrade` 校验 pih 二进制和 Node 配套包。稳定入口按配置目录、系统和架构选择版本。
   `--upgrade-pi [version]` 使用 M13。显式外部路径当前支持 Unix npm 全局安装。
 
 托管 Pi 默认位于 config.sqlite 同目录的 `pi/`。已有 Pi SDK 可用
 `PIH_PI_ENTRY` 指定其 `dist/index.js`，并将对应 Node 加入 PATH。
 SSH 模式和 provider 出站验证使用 `PIH_EGRESS_DIR` 中的 M16 脚本。
 仓库内默认使用 `node/pih-control/src`。子进程继承 `PIH_CONFIG`，
-使 Pi 调用 `pih secret get` 时使用相同的状态域。
+使 Pi 调用 `pih secret get` 时使用相同的状态域。托管宿主在加载 SDK 前执行出站策略。
 
 ## Teams CLI
 

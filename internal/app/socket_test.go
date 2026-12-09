@@ -12,6 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/baaaaaaaka/pi-helper/internal/agent/session"
+	"github.com/baaaaaaaka/pi-helper/internal/core/piagent"
+	"github.com/baaaaaaaka/pi-helper/internal/hostframe"
 	"github.com/baaaaaaaka/pi-helper/internal/local/attach"
 )
 
@@ -90,4 +93,52 @@ func testOK(t testing.TB, err error) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestTerminalRejectsHostThatSwitchedSessions(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "s")
+	want := session.SessionID{Path: filepath.Join(dir, "a.jsonl"), HeaderID: "a"}
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	host := &managedHost{id: want, endpoint: piagent.Endpoint{Socket: path, Token: "secret"}}
+	issuedAttach := make(chan bool, 1)
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			issuedAttach <- false
+			return
+		}
+		defer conn.Close()
+		issuedAttach <- serveSwitchedHost(conn, filepath.Join(dir, "b.jsonl"))
+	}()
+	ref := &hostLease{host: host}
+	link, err := attach.Open(t.Context(), ref.Endpoint(), attach.Size{Columns: 80, Rows: 24})
+	if link != nil {
+		link.Close()
+	}
+	if got := <-issuedAttach; err == nil || got {
+		t.Fatalf("attach sent to host for session b = %t, attach error = %v", got, err)
+	}
+}
+
+func serveSwitchedHost(conn net.Conn, changedPath string) bool {
+	first, err := hostframe.Read[map[string]string](conn)
+	if err != nil {
+		return false
+	}
+	reply := map[string]any{"type": "response", "id": first["id"],
+		"result": map[string]any{"target": map[string]string{"path": changedPath, "id": "b"}}}
+	if err := hostframe.Write(conn, reply); err != nil {
+		return false
+	}
+	next, err := hostframe.Read[struct{ ID, Type string }](conn)
+	if err != nil {
+		return false
+	}
+	_ = hostframe.Write(conn, map[string]string{"type": "response", "id": next.ID})
+	return next.Type == "attach"
 }

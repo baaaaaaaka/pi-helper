@@ -475,6 +475,32 @@ func voiceFailure(body string, files []store.InboundFile) string {
 	return catalogText("runner.voice-failure.the-voice-message-was-not-sent", strings.Join(reasons, "\n\n"))
 }
 
+// Serialize with the cancellation transaction, which may have checked
+// cs.running before this runner registered itself.
+func (e *Engine) confirmTurnStart(tr store.Turn) bool {
+	ready := false
+	err := e.update(func(tx *store.Tx) error {
+		current, found, err := tx.Turn(tr.ID)
+		if err != nil || !found || current.State != store.TurnStarting || current.Attempt != tr.Attempt {
+			return err
+		}
+		recovery, _, err := tx.Recovery(tr.ID)
+		if err != nil {
+			return err
+		}
+		if recovery.CancelRequested {
+			return tx.FinishTurn(tr.ID, store.TurnCancelled, "cancelled by the user", nil)
+		}
+		ready = true
+		return nil
+	})
+	if err != nil {
+		e.fail(err)
+		return false
+	}
+	return ready
+}
+
 // execTurn runs one turn and records its outcome.
 func (e *Engine) execTurn(ctx context.Context, cs *convState, tr store.Turn, req TurnRequest, rs *runState) {
 	defer close(rs.done)
@@ -485,15 +511,7 @@ func (e *Engine) execTurn(ctx context.Context, cs *convState, tr store.Turn, req
 	// Cancellation can commit after admission but before cs.running is
 	// registered. With rs now visible, verify that earlier cancellation
 	// before calling the backend; later cancellation uses its normal hook.
-	ready := false
-	if err := e.st.Read(func(tx *store.Tx) error {
-		current, found, err := tx.Turn(tr.ID)
-		ready = found && current.State == store.TurnStarting && current.Attempt == tr.Attempt
-		return err
-	}); err != nil {
-		e.fail(err)
-	}
-	if !ready {
+	if !e.confirmTurnStart(tr) {
 		e.clearRun(id, rs)
 		return
 	}
@@ -790,6 +808,10 @@ func (e *Engine) finish(ctx context.Context, cs *convState, tr store.Turn, out T
 	if !cancelled && e.resumeInterrupted(ctx, cs, tr, out) {
 		return
 	}
+	if out.HostCapacity && !cancelled {
+		e.waitForHost(ctx, cs, tr, out)
+		return
+	}
 	if cs.id == e.inboxID {
 		if retryableFailure(out) && !cancelled && e.failureRetry(cs, tr, out) {
 			return
@@ -827,7 +849,7 @@ func (e *Engine) finish(ctx context.Context, cs *convState, tr store.Turn, out T
 		upgrade = e.cfg.CodexUpgrader != nil
 		msgs, err = e.piTooOldNotice(base, errText)
 	case out.ActiveWriter:
-		e.waitForWriter(ctx, cs, tr, out)
+		e.waitForHost(ctx, cs, tr, out)
 		return
 	case out.NotStarted:
 		state, errText = store.TurnNotStarted, out.Error

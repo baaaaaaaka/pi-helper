@@ -18,6 +18,8 @@ const (
 	maxTreeBatches = maxTreeEntries + maxTreeBytes/snapshotBudget + 1
 )
 
+var ErrTreeByteLimit = errors.New("Pi session exceeds snapshot byte limit")
+
 type Tree struct {
 	Session session.SessionID
 	entries []session.Entry
@@ -44,10 +46,9 @@ func ReadTree(ctx context.Context, path string) (*Tree, error) {
 		return nil, err
 	}
 	if st.Size() > maxTreeBytes {
-		return nil, errors.New("Pi session exceeds snapshot byte limit")
+		return nil, ErrTreeByteLimit
 	}
-	tree := &Tree{index: make(map[string]int), inputs: make(map[string]int),
-		mapped: make(map[int]Input), runs: make(map[int]Boundary)}
+	tree := newTree()
 	if err := tree.read(ctx, reader, st.Size()); err != nil {
 		return nil, err
 	}
@@ -59,6 +60,11 @@ func ReadTree(ctx context.Context, path string) (*Tree, error) {
 		return nil, errors.New("Pi session has no complete header")
 	}
 	return tree, nil
+}
+
+func newTree() *Tree {
+	return &Tree{index: make(map[string]int), inputs: make(map[string]int),
+		mapped: make(map[int]Input), runs: make(map[int]Boundary)}
 }
 
 func verifySnapshot(path string, before os.FileInfo) error {

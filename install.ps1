@@ -103,6 +103,22 @@ set "PIH_EGRESS_DIR=%~dp0.pih-runtime\%PIH_RELEASE%\node\pih-control\src"
   return $source
 }
 
+function Select-InstalledRelease([string]$Candidate, [string]$Archive) {
+  foreach ($helper in @($Candidate, $target)) {
+    if (-not (Test-Path -LiteralPath $helper -PathType Leaf)) { continue }
+    try {
+      $helpText = & $helper install-bootstrap --help 2>$null
+    } catch {
+      continue
+    }
+    if ($LASTEXITCODE -eq 0 -and ($helpText -contains 'Select the verified installer release')) {
+      & $helper install-bootstrap $Candidate $Version $Archive
+      if ($LASTEXITCODE -ne 0) { throw "Could not select pih version $Version." }
+      return
+    }
+  }
+}
+
 function Prepend-PathEntry([string]$PathText, [string]$Entry) {
   $rest = @($PathText -split ';' | Where-Object { $_ -and $_.TrimEnd('\') -ine $Entry.TrimEnd('\') })
   return (@($Entry) + $rest) -join ';'
@@ -112,8 +128,10 @@ if ($Help) {
   Write-Host 'pi-helper installer. Usage: install.ps1 [-Repo owner/name] [-Version vX.Y.Z|latest] [-InstallDir path]'
   exit 0
 }
-if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') {
-  throw 'The Windows release asset requires x64.'
+$arch = switch ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture) {
+  X64 { 'amd64' }
+  Arm64 { 'arm64' }
+  default { throw 'Unsupported architecture.' }
 }
 $releaseBase = 'https://github.com'
 if ($env:PIH_RELEASE_BASE) { $releaseBase = $env:PIH_RELEASE_BASE.TrimEnd('/') }
@@ -130,15 +148,28 @@ $null = New-Item -ItemType Directory -Path $tmp
 $target = Join-Path $dir 'pih.exe'
 try {
   $launcher = Join-Path $dir 'pi.cmd'
+  $compat = Join-Path $dir 'pi-helper.cmd'
+  $compatSource = Join-Path $tmp 'pi-helper.cmd'
+  if ((Test-Path -LiteralPath $compat) -and
+      -not (Select-String -LiteralPath $compat -SimpleMatch '@rem pi-helper compatibility command' -Quiet)) {
+    throw "Cannot replace $compat"
+  }
+  @'
+@echo off
+@rem pi-helper compatibility command
+"%~dp0pih.exe" %*
+'@ | Set-Content -Encoding Ascii -LiteralPath $compatSource
   $script = New-PiLauncher $launcher
   $url = "$releaseBase/$Repo/releases/download/v$Version"
   $checksums = Join-Path $tmp 'checksums.txt'
   Invoke-WebRequest -UseBasicParsing -Uri "$url/checksums.txt" -OutFile $checksums -TimeoutSec 30
-  $binary = Get-VerifiedArtifact "pih_${Version}_windows_amd64.exe"
+  $binary = Get-VerifiedArtifact "pih_${Version}_windows_${arch}.exe"
   $runtime = Get-VerifiedArtifact "pih_runtime_${Version}.tar.gz"
+  Select-InstalledRelease $binary $runtime
   Publish-Runtime $runtime
   Publish-File $binary $target
   Publish-File $script $launcher
+  Publish-File $compatSource $compat
 } finally {
   Remove-Item -LiteralPath $tmp -Recurse -Force
 }

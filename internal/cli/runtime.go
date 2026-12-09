@@ -96,12 +96,7 @@ func (r *cliRuntime) openManagedPi(ctx context.Context) (func() error, error) {
 	manager := r.piManager()
 	launch, err := manager.AcquireCurrent(ctx)
 	if errors.Is(err, os.ErrNotExist) {
-		// Configure before activating the first version so a failed settings
-		// write cannot be skipped when setup retries opening managed Pi.
-		if err := configureManagedPiUpdate(r.agentDir); err != nil {
-			return nil, fmt.Errorf("configure Pi self-update: %w", err)
-		}
-		if _, err := manager.Upgrade(ctx, piPin); err != nil {
+		if err := r.repairManagedPi(ctx, manager); err != nil {
 			return nil, err
 		}
 		launch, err = manager.AcquireCurrent(ctx)
@@ -112,6 +107,21 @@ func (r *cliRuntime) openManagedPi(ctx context.Context) (func() error, error) {
 	r.node, r.cli = launch.Node, launch.Entry
 	r.entry = filepath.Join(filepath.Dir(filepath.Dir(launch.Entry)), "index.js")
 	return launch.Close, nil
+}
+
+func (r *cliRuntime) repairManagedPi(ctx context.Context, manager *pi.Manager) error {
+	if err := configureManagedPiUpdate(r.agentDir); err != nil {
+		return fmt.Errorf("configure Pi self-update: %w", err)
+	}
+	version, err := manager.CurrentVersion()
+	if err != nil {
+		return err
+	}
+	if version == "" {
+		version = piPin
+	}
+	_, err = manager.Upgrade(ctx, version)
+	return err
 }
 
 func (r *cliRuntime) setProxy(address string) error {
