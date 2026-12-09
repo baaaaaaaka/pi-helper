@@ -148,3 +148,4 @@
 - 16:10 S1A、S1C 已合并；S1B、S1D 冲突，已派执行者在分支上合并 master。下一步：合并后收集各分区未闭环项，派 S1E 处理跨分区遗留，然后第 2 轮扫描
 - 16:18 S1A–S1D 全部合并进 master。遗留未闭环项需从 /tmp/pih-research/work/S1{A,B,C,D}.out.md 收集（S1A：#1 #6 #18 #20 仍可复现，#2 #5 只完成 Go 侧；S1B：B1 B3 只完成 Node 侧，B18 只有复现；S1C：5 项待处理）→ 派发 S1E 统一处理跨分区遗留。然后：bug 扫描第 2 轮（同 4 分区，脚手架 /tmp/pih-research/sweep1/common.md，{ROUND}=2，输出到 /tmp/pih-research/sweep2/），修复，最后发 v0.0.1-rc.4（含 MIT LICENSE、R6、扫描修复），本机重装并在 Teams 上快速回归（实测脚本 /tmp/pih-research/live/graph.py，chat id 在同目录 *.id；daemon 用 `pih daemon run` 后台运行，杀进程时用 pgrep -x pih + 检查 cmdline，避免误杀自己的 shell）。
 - 16:18 派发 S1E（第 1 轮跨分区遗留：跨挂载锁键、Node 判据与 attach 目标、跨主机收件箱接线、锁文件增长、出站策略注入、updater/升级 Gate/版本切换、读取基准）
+- 17:08 S1E 仍在执行（已约 50 分钟）
