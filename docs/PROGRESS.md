@@ -183,3 +183,4 @@
 - 01:58 rc.4 release 的 CI 被一个偶发 Node 测试挡住（宿主 socket 未就绪就连接，ECONNREFUSED）→ W3；修好后打 rc.5（不移动 rc.4 tag）
 - 02:08 W3 合并，推送等 CI，全绿后打 rc.5
 - 02:38 CI 48370256234 全绿。打 v0.0.1-rc.5（rc.4 的 release 因偶发测试失败未发布，tag 不移动）
+- 03:08 **v0.0.1-rc.5 已发布**。下一步：重装并 Teams 回归
