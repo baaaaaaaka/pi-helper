@@ -40,9 +40,46 @@ jobs:
           path: ${{ runner.temp }}/release/*
           if-no-files-found: error
 
+  upgrade-matrix:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tags: ${{ steps.tags.outputs.tags }}
+    steps:
+      - name: List published releases to upgrade from
+        id: tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq "[.[] | select(.draft | not) | .tag_name | select(test(\"^v[0-9]+\\\\.[0-9]+\\\\.[0-9]+(-rc\\\\.[0-9]+)?$\")) | select(. != \"$GITHUB_REF_NAME\")] | .[:12]")
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+
+  upgrade:
+    needs: upgrade-matrix
+    if: needs.upgrade-matrix.outputs.tags != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        from: ${{ fromJSON(needs.upgrade-matrix.outputs.tags) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.3'
+      - name: Upgrade from ${{ matrix.from }}
+        run: |
+          go build -o "$RUNNER_TEMP/pih" ./cmd/pih
+          bash .github/workflows/upgrade-from-release.sh "${{ matrix.from }}" "$RUNNER_TEMP/pih"
+
   publish:
-    if: github.repository == 'baaaaaaaka/pi-helper'
-    needs: build
+    # A release without earlier releases has no upgrade to test.
+    if: always() && github.repository == 'baaaaaaaka/pi-helper' && needs.build.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.upgrade.result)
+    needs: [build, upgrade]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
