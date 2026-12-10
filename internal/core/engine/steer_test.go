@@ -315,9 +315,15 @@ BEGIN SELECT RAISE(ABORT, 'injected settlement failure'); END`); err != nil {
 				if err != nil || len(turns) != 2 || turns[0].State != store.TurnStarting || turns[0].CodexTurnID != "native-active" {
 					t.Fatalf("failed settlement did not retain target and queue: %v, %v", turns, err)
 				}
-				if _, err := db.ExecContext(t.Context(), "DROP TRIGGER fail_steer_settlement"); err != nil {
-					t.Fatal(err)
-				}
+				// The engine keeps retrying the failing settlement, so the drop can lose the
+				// write lock to it more than once on a slow machine; retry until it lands.
+				r.wait("injected failure removed", func() bool {
+					_, err := db.ExecContext(t.Context(), "DROP TRIGGER fail_steer_settlement")
+					if err != nil && !strings.Contains(err.Error(), "SQLITE_BUSY") {
+						t.Fatal(err)
+					}
+					return err == nil
+				})
 			} else {
 				a.smu.Lock()
 				a.delivered = true
