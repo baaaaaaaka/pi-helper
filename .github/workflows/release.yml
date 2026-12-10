@@ -12,18 +12,21 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  ci:
-    uses: ./.github/workflows/ci.yml
-
   build:
-    needs: ci
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: read
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Verify CI passed for the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/workflows/check-release-ci.sh
       - uses: actions/setup-go@v5
         with:
           go-version: '1.26.3'
