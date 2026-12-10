@@ -210,3 +210,4 @@
 - 14:29 本机另起 E2E 压力轮：4 核限制、-count=3（输出 /tmp/pih-research/e2e-stress1.jsonl），提前发现剩余随机失败
 - 14:40 F13 执行者因网关错误（codex_failure: HTML response omitted）退出，无改动，已重派
 - 14:41 cxp 模型网关对所有模型返回 codex_failure: HTML response omitted（外部故障），执行者无法启动。owner 先自己排查 F13，并定时重试网关
+- 14:51 网关仍故障（codex_failure: HTML response omitted）；本机 E2E 压力轮已 270 次通过、0 失败
