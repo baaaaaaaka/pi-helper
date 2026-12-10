@@ -223,3 +223,4 @@
 - 17:27 用户纠正：cxp 代理 profile 并未被清空，cxp 在用户那里正常（该环境不用代理无法使用 cxp）。owner 的判断有误，不再追查、不改动 cxp 任何配置。owner 这边 `cxp run` 仍失败（codex_failure: HTML response omitted），原因未明；在可用之前 owner 自己完成 pih 的工作，不依赖执行者。
 - **记录：cxp 同样存在租约 critical 缺陷（暂不处理）**：cxp origin/main 91d1f011 中，第 N 代心跳记录校验和损坏时，lease.go 跳过该记录，acquire.go 超时后允许接管，plan.go 在 Gap=true 时仍选第 N-1 代库，激活后 holder.go 的清理删除第 N 代库及其 WAL，已提交的任务、回执、投递记录永久丢失。复现：/tmp/pih-research/work/S2E-verification/cxp-lease.log；pih 已修（S2A：心跳校验失败时拒绝接管并保留最新库，测试 TestS2ADamagedHeartbeatCannotReplaceNewestStore）。
 - 17:30 第二批 CI（a78f51a）6 次：5 成功 1 失败——Windows TestS2EWindowsNodeLeaseUsesNativeProcessIdentity（Node 的 PowerShell 进程身份探测 2 s 超时，PowerShell 冷启动慢；生产中会导致会话锁取不到）。修复：新增隐藏命令 pih process-identity，Node 宿主与启动器优先用它（启动器现在也得到 PIH_CLI_PATH），PowerShell 只作后备并放宽到 15 s；Windows 原生两种路径各 5/5 通过。随机失败验证需在新提交上重新计数。
+- 17:30 E2E 分片按 e2e/scenarios/durations.txt 的耗时均衡（参考机三片合计 1088/1088/1079 s，183 个场景各出现一次）。推送后在同一提交上跑 6 次 CI 验证 0 随机失败，然后发 rc.7
