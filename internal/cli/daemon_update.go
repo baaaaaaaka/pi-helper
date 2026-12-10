@@ -91,13 +91,21 @@ func (u daemonUpdater) Install(ctx context.Context, offer engine.UpdateOffer) er
 	}
 	ctx, cancel := context.WithTimeout(ctx, updateLimit)
 	defer cancel()
-	releases, err := u.releases(ctx)
+	// The static index first: the GitHub API allows few unauthenticated requests per
+	// address, and a shared office address exhausts them (403 rate limit).
+	releases, err := u.checkReleases(ctx)
 	if err != nil {
 		return err
 	}
 	candidate, err := (upgradeOptions{version: offer.Tag}).selectRelease(releases, u.installed, u.now())
 	if err != nil {
-		return fmt.Errorf("resolve requested helper release: %w", err)
+		// The index lists only recent releases; an older requested tag needs the API.
+		if releases, err = u.releases(ctx); err != nil {
+			return err
+		}
+		if candidate, err = (upgradeOptions{version: offer.Tag}).selectRelease(releases, u.installed, u.now()); err != nil {
+			return fmt.Errorf("resolve requested helper release: %w", err)
+		}
 	}
 	return u.install(ctx, *candidate)
 }

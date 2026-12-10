@@ -148,3 +148,34 @@ func daemonFixtureUpdater(t *testing.T, o rootOptions, payload string, bundle []
 	})}}
 	return o.releaseUpdater(source, "1.2.3", func() time.Time { return at.Add(time.Hour) })
 }
+
+// A shared office address exhausts GitHub's unauthenticated API limit; helper
+// update prerelease must still install from the static release index.
+func TestDaemonUpdaterInstallsFromIndexWhenTheAPIIsRateLimited(t *testing.T) {
+	published := time.Unix(100, 0).UTC()
+	var installed string
+	u := daemonUpdater{
+		source: self.ReleaseSource{Repo: "owner/project", Client: &http.Client{Transport: updateTestTransport(
+			func(req *http.Request) (*http.Response, error) {
+				if !strings.HasSuffix(req.URL.Path, "update-index.json") {
+					body := `{"message":"API rate limit exceeded"}`
+					return &http.Response{StatusCode: http.StatusForbidden, Status: "403 Forbidden", Body: io.NopCloser(strings.NewReader(body))}, nil
+				}
+				body := `{"version":1,"repo":"owner/project","releases":[` + updateTestRelease("1.2.5-rc.2", published, true) + "]}"
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+			})}},
+		installed: "1.2.3",
+		now:       func() time.Time { return published.Add(time.Hour) },
+		install: func(_ context.Context, candidate self.AutoUpdateCandidate) error {
+			installed = candidate.TagName
+			return nil
+		},
+	}
+	offer, err := u.Check(t.Context(), true, true)
+	if err != nil || offer.Tag != "v1.2.5-rc.2" {
+		t.Fatalf("offer %+v, error %v", offer, err)
+	}
+	if err := u.Install(t.Context(), offer); err != nil || installed != "v1.2.5-rc.2" {
+		t.Fatalf("installed %q, error %v", installed, err)
+	}
+}

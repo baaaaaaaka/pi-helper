@@ -209,11 +209,7 @@ func (o *rootOptions) upgrade(cmd *cobra.Command, opts upgradeOptions) error {
 	return o.withRoutedHTTP(ctx, func(client *http.Client) error {
 		client.Timeout = updateLimit
 		source := self.ReleaseSource{Client: client, Repo: opts.repo}
-		releases, err := source.List(ctx)
-		if err != nil {
-			return err
-		}
-		candidate, err := opts.selectRelease(releases, buildVersion(), time.Now())
+		candidate, err := opts.resolveRelease(ctx, source, buildVersion(), time.Now())
 		if err != nil {
 			return err
 		}
@@ -222,6 +218,22 @@ func (o *rootOptions) upgrade(cmd *cobra.Command, opts upgradeOptions) error {
 		}
 		return o.installRelease(ctx, cmd, source, *candidate)
 	})
+}
+
+// resolveRelease reads the static release index first and the GitHub API only
+// when the index is unreachable or lacks the requested release: unauthenticated
+// API requests are limited per address, and a shared office address exhausts them.
+func (o upgradeOptions) resolveRelease(ctx context.Context, source self.ReleaseSource, installed string, now time.Time) (*self.AutoUpdateCandidate, error) {
+	if releases, err := source.Index(ctx, ""); err == nil {
+		if candidate, err := o.selectRelease(releases, installed, now); err == nil {
+			return candidate, nil
+		}
+	}
+	releases, err := source.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return o.selectRelease(releases, installed, now)
 }
 
 func (o upgradeOptions) selectRelease(releases []self.GitHubRelease, installed string, now time.Time) (*self.AutoUpdateCandidate, error) {
