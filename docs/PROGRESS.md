@@ -242,3 +242,5 @@
 - 00:16 helper 现已运行 rc.9（daemon 日志 /tmp/pih-research/live-daemon9.log）。发现缺陷 B3：这个 helper 是 owner 早先用 nohup 启动的 `pih daemon run`，不在服务管理器下；`helper restart now` 让它退出后没有自行重新启动，Teams 中断约 1.5 分钟，owner 手动重新启动。待修：不受服务管理时 restart 应自行 re-exec（对照 cxp 行为）。
 - 00:16 回归用 work chat：/tmp/pih-live/subagent（id 在 /tmp/pih-research/live/subagent.id）
 - 00:18 **B1 Teams 回归通过（rc.9）**：s012 中 Pi 启动异步子代理后，Teams 显示「🤖 ⏳ Pi status: Started one async subagent…」（进度，不是完成）；子代理结束、Pi 被唤醒后才发「✅ Pi answer」与完成行（子代理因无 Bash 权限没能执行命令，属于 Pi/子代理配置，不是 pih 问题）
+- 00:19 调查"3 unconfirmed"：均在 conv 12（用户真实会话 s011，fgx dim16），outbox id 146（kind=final，turn:21:final:1，约 12-10 08:09 UTC）、148、149（kind=mirror），state=unknown 已约 8 小时未被对账。之前读取 s011 时 08:08:31 用户消息与 08:19:08 之间没有看到答案，疑似这条 final 没送达或对账卡住——这是待查的投递缺陷 B4（查 engine 的 unknown 对账/ReadBack 为什么一直不收敛；对照 cxp）。
+- 待办汇总：B3（非服务方式运行时 helper restart now 不会自行重启）、B4（unknown 投递不收敛）、请用户在 pih 托管的 pi 里试 Ctrl+Shift+C 复制、之后经用户明确同意把通过的 rc 提升为 v0.0.1 正式版。
