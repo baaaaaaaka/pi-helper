@@ -195,3 +195,4 @@
 - 10:15 在提交 743814c 上触发 6 次 CI（1 push + 5 dispatch，id 在 /tmp/pih-research/flake-runs-743814c.txt）测随机失败率。派发 V1（engine/store 并行化、asr 注入时钟）与 V2（CI 分片、release 复用已通过的 CI）。之后：F11 本机负载下全量 -count=N 找漏网随机失败，再在新提交上重复跑 CI 5 次确认 0 随机失败
 - 10:36 随机失败测量（743814c）：run 48454907614 失败于 TestSuspendOnlyStopsClient（Linux 离线集成，终端矩阵）与 TestHistoryOpensSkillsAndReturnsToPicker（Windows）。汇总脚本 /tmp/pih-research/flake-report.py <run...>
 - 10:46 随机失败测量：已完成的 5 次中 3 次失败（TestSuspendOnlyStopsClient 2 次、Windows 两个各 1 次）→ 派发 F11（逐个负载复现找根因 + 全仓墙钟等待排查 + 非 V1 包 -count=20）
+- 10:56 743814c 上 6 次 CI 结果：成功 2、失败 4。随机失败：TestSuspendOnlyStopsClient（2 次）、TestSetupHTTPProxyBackendFailureStormCountsRawRequestsAndOneSignal（Windows）、TestHistoryOpensSkillsAndReturnsToPicker（Windows）、macOS 上 asr 与 engine 包撞 20 分钟包超时（一次；asr 本次 1200 s，之前 557 s，方差很大，需 V1 查是否有挂起）。V2 合并（原生 race 按 engine/store/asr/rest 分 4 个 job；E2E 分 3 片；安装/终端/Node 合同独立 job；release 改为核对该提交已有成功的 CI）。
