@@ -31,6 +31,8 @@ func TestCodexInputMatchesV0120(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner := strings.NewReplacer(
+		"- The current Teams request is the `User message` section above. Treat earlier Teams requests in resumed Pi history as completed context, not as work to continue or answer, unless the current user explicitly asks about them.",
+		"- The current Teams request is the `User message` section above. If an earlier task in this conversation is still unfinished, handle the current message first (answer it or apply it as steering), then keep working on that task unless the user cancels it or clearly switches to something else.",
 		"the cxp skill and its `cxp delegate`", "the pih skill and its `pih delegate`",
 		"- Tell the user to send `helper reload now` only for source-checkout development reloads when a local `codex-helper` source tree is available.\n", "",
 		"- For cross-machine agent delegation,", "- Subagent requests use native Pi subagents. For cross-machine agent delegation,",
