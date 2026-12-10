@@ -211,3 +211,4 @@
 - 14:40 F13 执行者因网关错误（codex_failure: HTML response omitted）退出，无改动，已重派
 - 14:41 cxp 模型网关对所有模型返回 codex_failure: HTML response omitted（外部故障），执行者无法启动。owner 先自己排查 F13，并定时重试网关
 - 14:51 网关仍故障（codex_failure: HTML response omitted）；本机 E2E 压力轮已 270 次通过、0 失败
+- 15:11 本机 E2E 压力轮完成：537 次 0 失败。网关仍故障；owner 本机复现 F13：GOAL-ARTIFACTS 场景 4 核负载 -count=30（/tmp/pih-research/e2e-goal.jsonl）
