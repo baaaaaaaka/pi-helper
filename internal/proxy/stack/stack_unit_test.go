@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -67,10 +68,15 @@ func TestStackHelpers(t *testing.T) {
 }
 
 func TestStackCloseIsConcurrentSafe(t *testing.T) {
+	synctest.Test(t, testConcurrentStackClose)
+}
+
+func testConcurrentStackClose(t *testing.T) {
 	var closeHooks atomic.Int32
+	release := make(chan struct{})
 	s := NewStackForTestWithCloseHook(1234, 2345, func() {
 		closeHooks.Add(1)
-		time.Sleep(10 * time.Millisecond)
+		<-release
 	})
 	var wg sync.WaitGroup
 	for i := 0; i < 4; i++ {
@@ -82,6 +88,8 @@ func TestStackCloseIsConcurrentSafe(t *testing.T) {
 			}
 		}()
 	}
+	synctest.Wait()
+	close(release)
 	wg.Wait()
 	if got := closeHooks.Load(); got != 1 {
 		t.Fatalf("close hook calls = %d, want 1", got)
@@ -349,80 +357,35 @@ func TestSetupHTTPProxyHealthFollowsActiveSocksAddress(t *testing.T) {
 }
 
 func TestSetupHTTPProxyBackendFailureSignalsAreCoalesced(t *testing.T) {
-	ps, err := setupHTTPProxy("127.0.0.1:1", "127.0.0.1:0", "inst-failure-coalesce")
-	if err != nil {
-		t.Fatalf("setupHTTPProxy: %v", err)
-	}
-	defer closeProxySetup(ps)
-
-	for i := 0; i < 20; i++ {
-		conn, err := net.DialTimeout("tcp", ps.httpAddr, time.Second)
-		if err != nil {
-			t.Fatalf("dial proxy %d: %v", i, err)
+	const requests = 20
+	ps := setupRejectingProxy(t)
+	for i := range requests {
+		if err := sendRejectedConnect(t, ps.httpAddr); err != nil {
+			t.Fatalf("failure request %d did not reach handler: %v", i, err)
 		}
-		_, _ = fmt.Fprintf(conn, "CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\n\r\n")
-		_ = conn.SetReadDeadline(time.Now().Add(time.Second))
-		_, _ = bufio.NewReader(conn).ReadString('\n')
-		_ = conn.Close()
 	}
-
-	signals := 0
-	for {
-		select {
-		case <-ps.failureCh:
-			signals++
-		default:
-			if signals != 1 {
-				t.Fatalf("coalesced backend failure signals = %d, want 1", signals)
-			}
-			select {
-			case <-ps.probeCh:
-				t.Fatal("backend failure also queued a generic resume probe")
-			default:
-			}
-			return
-		}
+	assertOneBackendFailureSignal(t, ps)
+	select {
+	case <-ps.probeCh:
+		t.Fatal("backend failure also queued a generic resume probe")
+	default:
 	}
 }
 
 func TestSetupHTTPProxyBackendFailureStormCountsRawRequestsAndOneSignal(t *testing.T) {
-	ps, err := setupHTTPProxy("127.0.0.1:1", "127.0.0.1:0", "inst-failure-storm")
-	if err != nil {
-		t.Fatalf("setupHTTPProxy: %v", err)
-	}
-	defer closeProxySetup(ps)
-
+	const requests, maxConcurrent = 256, 32
+	ps := setupRejectingProxy(t)
 	start := make(chan struct{})
-	connections := make(chan struct{}, 32)
-	results := make(chan error, 256)
+	connections := make(chan struct{}, maxConcurrent)
+	results := make(chan error, requests)
 	var wg sync.WaitGroup
-	for i := 0; i < 256; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range requests {
+		wg.Go(func() {
 			<-start
 			connections <- struct{}{}
 			defer func() { <-connections }()
-
-			conn, err := net.DialTimeout("tcp", ps.httpAddr, 2*time.Second)
-			if err != nil {
-				results <- fmt.Errorf("dial proxy: %w", err)
-				return
-			}
-			if _, err := fmt.Fprintf(conn, "CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\n\r\n"); err != nil {
-				_ = conn.Close()
-				results <- fmt.Errorf("write proxy request: %w", err)
-				return
-			}
-			_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
-			if _, err := bufio.NewReader(conn).ReadString('\n'); err != nil {
-				_ = conn.Close()
-				results <- fmt.Errorf("read proxy response: %w", err)
-				return
-			}
-			_ = conn.Close()
-			results <- nil
-		}()
+			results <- sendRejectedConnect(t, ps.httpAddr)
+		})
 	}
 	close(start)
 	wg.Wait()
@@ -433,22 +396,15 @@ func TestSetupHTTPProxyBackendFailureStormCountsRawRequestsAndOneSignal(t *testi
 		}
 	}
 
-	signals := 0
-	for {
-		select {
-		case <-ps.failureCh:
-			signals++
-		default:
-			if signals != 1 {
-				t.Fatalf("coalesced backend failure signals = %d, want 1", signals)
-			}
-			goto drained
-		}
+	assertOneBackendFailureSignal(t, ps)
+	client := &http.Client{Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}}
+	ctx, cancel := proxyTestContext(t)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+ps.httpAddr+"/_pih_proxy/health", nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-
-drained:
-	client := &http.Client{Transport: &http.Transport{Proxy: nil}, Timeout: time.Second}
-	resp, err := client.Get(fmt.Sprintf("http://%s/_pih_proxy/health", ps.httpAddr))
+	resp, err := client.Do(req)
 	if err != nil {
 		t.Fatalf("health after failure storm: %v", err)
 	}
@@ -459,9 +415,85 @@ drained:
 	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		t.Fatalf("decode health after failure storm: %v", err)
 	}
-	if body.BackendFailures != 256 {
-		t.Fatalf("raw backend failures = %d, want 256", body.BackendFailures)
+	if body.BackendFailures != requests {
+		t.Fatalf("raw backend failures = %d, want %d", body.BackendFailures, requests)
 	}
+}
+
+func proxyTestContext(t *testing.T) (context.Context, context.CancelFunc) {
+	t.Helper()
+	if deadline, ok := t.Deadline(); ok {
+		return context.WithDeadline(t.Context(), deadline)
+	}
+	return context.WithCancel(t.Context())
+}
+
+func proxyTestDone(t *testing.T) <-chan struct{} {
+	t.Helper()
+	ctx, cancel := proxyTestContext(t)
+	t.Cleanup(cancel)
+	return ctx.Done()
+}
+
+func assertOneBackendFailureSignal(t *testing.T, ps *proxySetup) {
+	t.Helper()
+	if signals := len(ps.failureCh); signals != 1 {
+		t.Fatalf("coalesced backend failure signals = %d, want 1", signals)
+	}
+}
+
+func setupRejectingProxy(t *testing.T) *proxySetup {
+	t.Helper()
+	ps, err := setupHTTPProxy("127.0.0.1:1", "127.0.0.1:0", "inst-failure")
+	if err != nil {
+		t.Fatalf("setupHTTPProxy: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := closeProxySetup(ps); err != nil {
+			t.Error(err)
+		}
+	})
+	// Fail the active backend deterministically. A closed TCP port can take
+	// seconds to reject a dial on Windows.
+	if _, err := ps.router.Swap(rejectedBackend{}); err != nil {
+		t.Fatal(err)
+	}
+	return ps
+}
+
+type rejectedBackend struct{}
+
+func (rejectedBackend) Dial(string, string) (net.Conn, error) {
+	return nil, errors.New("test SOCKS backend unavailable")
+}
+
+func (d rejectedBackend) DialContext(_ context.Context, network, addr string) (net.Conn, error) {
+	return d.Dial(network, addr)
+}
+
+func sendRejectedConnect(t *testing.T, addr string) error {
+	t.Helper()
+	ctx, cancel := proxyTestContext(t)
+	defer cancel()
+	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return fmt.Errorf("dial proxy: %w", err)
+	}
+	defer conn.Close()
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
+	if _, err := io.WriteString(conn, "CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\n\r\n"); err != nil {
+		return fmt.Errorf("write proxy request: %w", err)
+	}
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		return fmt.Errorf("read proxy response: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusBadGateway {
+		return fmt.Errorf("CONNECT status = %s, want 502", resp.Status)
+	}
+	return nil
 }
 
 func TestSetupHTTPProxyFailsOnOccupiedPort(t *testing.T) {
@@ -636,7 +668,7 @@ func TestMonitorReportsFatalOnImmediateExit(t *testing.T) {
 		if err == nil {
 			t.Fatalf("expected fatal error")
 		}
-	case <-time.After(2 * time.Second):
+	case <-proxyTestDone(t):
 		t.Fatalf("timeout waiting for fatal error")
 	}
 }

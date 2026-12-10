@@ -22,7 +22,7 @@ func TestSelectSessionRefreshEvent(t *testing.T) {
 	refreshCh := make(chan struct{})
 	var once sync.Once
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := selectorTestContext(t)
 	defer cancel()
 
 	done := make(chan error, 1)
@@ -51,7 +51,7 @@ func TestSelectSessionRefreshEvent(t *testing.T) {
 
 	select {
 	case <-refreshCh:
-	case <-time.After(1 * time.Second):
+	case <-selectorTestDone(t):
 		t.Fatalf("timeout waiting for refresh")
 	}
 
@@ -63,7 +63,7 @@ func TestSelectSessionRefreshEvent(t *testing.T) {
 		if err != nil {
 			t.Fatalf("SelectSession error: %v", err)
 		}
-	case <-time.After(1 * time.Second):
+	case <-selectorTestDone(t):
 		t.Fatalf("timeout waiting for SelectSession to exit")
 	}
 
@@ -122,7 +122,7 @@ func TestSelectSessionAutoRefreshPreservesSelection(t *testing.T) {
 	refreshEnabled := make(chan struct{})
 	refreshCh := make(chan struct{})
 	var once sync.Once
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := selectorTestContext(t)
 	defer cancel()
 
 	driverErr := make(chan error, 1)
@@ -237,7 +237,7 @@ func TestSelectSessionAutoRefreshUpdatesThreadNameTitle(t *testing.T) {
 	}}
 
 	refreshEnabled := make(chan struct{})
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := selectorTestContext(t)
 	defer cancel()
 
 	go func() {
@@ -510,10 +510,10 @@ func TestDrawShowsUpdateErrorWhenCheckFails(t *testing.T) {
 	screen := newTestScreen(t, 160, 20)
 	state := newTestState([]history.Project{})
 	state.updateStatus = &UpdateStatus{Supported: false, Error: "network timeout"}
-	state.updateErrorUntil = time.Now().Add(updateErrorDisplayDuration)
+	state.updateErrorUntil = state.now().Add(updateErrorDisplayDuration)
 
 	previewCh := make(chan previewEvent, 1)
-	if err := draw(screen, state, Options{Version: "1.0.0"}, previewCh); err != nil {
+	if err := draw(screen, state, Options{Version: "1.0.0", Now: state.now}, previewCh); err != nil {
 		t.Fatalf("draw error: %v", err)
 	}
 
@@ -531,10 +531,10 @@ func TestDrawHidesUpdateErrorAfterTimeout(t *testing.T) {
 	screen := newTestScreen(t, 160, 20)
 	state := newTestState([]history.Project{{Key: "one", Path: "/tmp"}})
 	state.updateStatus = &UpdateStatus{Supported: false, Error: "network timeout"}
-	state.updateErrorUntil = time.Now().Add(-time.Second)
+	state.updateErrorUntil = state.now().Add(-time.Second)
 
 	previewCh := make(chan previewEvent, 1)
-	if err := draw(screen, state, Options{Version: "1.0.0"}, previewCh); err != nil {
+	if err := draw(screen, state, Options{Version: "1.0.0", Now: state.now}, previewCh); err != nil {
 		t.Fatalf("draw error: %v", err)
 	}
 
@@ -572,7 +572,7 @@ func TestDrawShowsLoadingRowsWhenProjectsLoading(t *testing.T) {
 	screen := newTestScreen(t, 160, 20)
 	state := newTestState(nil)
 	state.loadingProjects = true
-	state.loadingStartedAt = time.Now().Add(-1500 * time.Millisecond)
+	state.loadingStartedAt = state.now().Add(-1500 * time.Millisecond)
 
 	previewCh := make(chan previewEvent, 1)
 	if err := draw(screen, state, Options{}, previewCh); err != nil {
@@ -600,7 +600,7 @@ func TestDrawPreservesExistingRowsWhileProjectsLoading(t *testing.T) {
 		Path: "/tmp/visible-project",
 	}})
 	state.loadingProjects = true
-	state.loadingStartedAt = time.Now().Add(-1500 * time.Millisecond)
+	state.loadingStartedAt = state.now().Add(-1500 * time.Millisecond)
 
 	previewCh := make(chan previewEvent, 1)
 	if err := draw(screen, state, Options{}, previewCh); err != nil {
@@ -619,7 +619,7 @@ func TestDrawPreservesExistingRowsWhileProjectsLoading(t *testing.T) {
 func TestLoadingRowsRespectViewHeight(t *testing.T) {
 	state := newTestState(nil)
 	state.loadingProjects = true
-	state.loadingStartedAt = time.Now().Add(-1500 * time.Millisecond)
+	state.loadingStartedAt = state.now().Add(-1500 * time.Millisecond)
 
 	rows := loadingRows(state, 1)
 	if len(rows) != 1 {

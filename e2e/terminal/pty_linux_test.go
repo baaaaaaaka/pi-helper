@@ -142,7 +142,7 @@ original=$(stty -g) || exit 1
 [[ $(stty -g) == "$original" ]] || exit 2
 printf '\nR8-STOPPED-CLEAN\n'
 read -r
-fg
+fg || exit $?
 [[ $(stty -g) == "$original" ]] || exit 3
 printf '\nR8-EXIT-CLEAN\n'
 `
@@ -152,7 +152,14 @@ func TestSuspendOnlyStopsClient(t *testing.T) {
 	size := attach.Size{Columns: 80, Rows: 24}
 	master, slave := openPTY(t, size)
 	m, finish := streamScreen(t, master, master, size)
-	cmd := clientShell(f, timeout(t), suspendScript)
+	t.Cleanup(func() {
+		if t.Failed() {
+			finish()
+			const diagnosticBytes = 4096
+			t.Logf("PTY output tail: %q", m.output[max(0, len(m.output)-diagnosticBytes):])
+		}
+	})
+	cmd := clientShell(f, t.Context(), suspendScript)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
 	cold := time.Now()

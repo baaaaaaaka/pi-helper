@@ -79,15 +79,10 @@ func TestStartContextCancellationCleansStartup(t *testing.T) {
 				tunnel = &startupTestTunnel{port: port, socks: socks, entered: entered, done: make(chan struct{})}
 				return tunnel, nil
 			}
-			// An explicit HTTP address lets us verify listener release on failure.
-			addr, ln, err := reservePort()
-			if err != nil {
-				t.Fatal(err)
-			}
-			ln.Close()
+			httpAddr, socksPort := startupCancellationPorts(t)
 			result := make(chan error, 1)
 			go func() {
-				st, err := StartContext(ctx, config.Profile{Host: "example.com", Port: 22, User: "alice"}, "cancel-start", Options{newTunnel: factory, HTTPListenAddr: fmt.Sprintf("127.0.0.1:%d", addr)})
+				st, err := StartContext(ctx, config.Profile{Host: "example.com", Port: 22, User: "alice"}, "cancel-start", Options{newTunnel: factory, HTTPListenAddr: httpAddr, SocksPort: socksPort})
 				if st != nil {
 					st.Close(context.Background())
 				}
@@ -95,7 +90,9 @@ func TestStartContextCancellationCleansStartup(t *testing.T) {
 			}()
 			select {
 			case <-entered:
-			case <-time.After(3 * time.Second):
+			case err := <-result:
+				t.Fatalf("startup ended before the readiness probe: %v", err)
+			case <-proxyTestDone(t):
 				t.Fatal("startup did not enter readiness probe")
 			}
 			cancel()
@@ -104,7 +101,7 @@ func TestStartContextCancellationCleansStartup(t *testing.T) {
 				if !errors.Is(err, context.Canceled) {
 					t.Fatalf("got %v", err)
 				}
-			case <-time.After(3 * time.Second):
+			case <-proxyTestDone(t):
 				t.Fatal("startup ignored cancellation")
 			}
 			if starts.Load() != 1 {
@@ -115,13 +112,30 @@ func TestStartContextCancellationCleansStartup(t *testing.T) {
 			default:
 				t.Fatal("tunnel not stopped")
 			}
-			retry, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", addr))
+			retry, err := net.Listen("tcp", httpAddr)
 			if err != nil {
 				t.Fatalf("HTTP listener leaked: %v", err)
 			}
 			retry.Close()
 		})
 	}
+}
+
+func startupCancellationPorts(t *testing.T) (string, int) {
+	t.Helper()
+	// Hold both reservations at once so the SOCKS setup cannot take the HTTP
+	// port that the test must rebind after cancellation.
+	_, http, err := reservePort()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer http.Close()
+	socksPort, socks, err := reservePort()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer socks.Close()
+	return http.Addr().String(), socksPort
 }
 
 func TestStartContextAlreadyCancelledDoesNotCreateTunnel(t *testing.T) {

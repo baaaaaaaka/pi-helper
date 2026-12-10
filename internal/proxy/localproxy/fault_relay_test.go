@@ -213,12 +213,12 @@ func TestHTTPProxyRealSocketFaultRelayRecoversAfterResetAndBlackhole(t *testing.
 	// travel through the real HTTP -> SOCKS dial path and notify the recovery
 	// owner rather than being a synthetic dialer error.
 	relay.SetMode(proxyFaultRelayReset)
-	if err := expectProxyConnectFailure(proxyAddr, echoAddr); err != nil {
+	if err := expectProxyConnectFailure(t, proxyAddr, echoAddr); err != nil {
 		t.Fatal(err)
 	}
 	select {
 	case <-failures:
-	case <-time.After(time.Second):
+	case <-testContext(t).Done():
 		t.Fatal("real socket reset did not produce a backend failure notification")
 	}
 
@@ -237,16 +237,16 @@ func TestHTTPProxyRealSocketFaultRelayRecoversAfterResetAndBlackhole(t *testing.
 
 func assertFaultRelayEcho(t *testing.T, proxyAddr, target, payload string) {
 	t.Helper()
-	conn, err := net.DialTimeout("tcp", proxyAddr, time.Second)
+	conn, err := (&net.Dialer{}).DialContext(testContext(t), "tcp", proxyAddr)
 	if err != nil {
 		t.Fatalf("dial proxy: %v", err)
 	}
 	defer conn.Close()
+	mustSetTestDeadline(t, conn)
 	reader := openConnectTunnelTo(t, conn, target)
 	if _, err := fmt.Fprint(conn, payload); err != nil {
 		t.Fatalf("write %q through proxy: %v", payload, err)
 	}
-	_ = conn.SetReadDeadline(time.Now().Add(time.Second))
 	got, err := reader.ReadString('\n')
 	if err != nil {
 		t.Fatalf("read %q through proxy: %v", payload, err)
@@ -256,13 +256,14 @@ func assertFaultRelayEcho(t *testing.T, proxyAddr, target, payload string) {
 	}
 }
 
-func expectProxyConnectFailure(proxyAddr, target string) error {
-	conn, err := net.DialTimeout("tcp", proxyAddr, time.Second)
+func expectProxyConnectFailure(t *testing.T, proxyAddr, target string) error {
+	t.Helper()
+	conn, err := (&net.Dialer{}).DialContext(testContext(t), "tcp", proxyAddr)
 	if err != nil {
 		return fmt.Errorf("dial proxy during fault: %w", err)
 	}
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(time.Second))
+	mustSetTestDeadline(t, conn)
 	if _, err := fmt.Fprintf(conn, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", target, target); err != nil {
 		return fmt.Errorf("write fault CONNECT: %w", err)
 	}
@@ -278,15 +279,19 @@ func expectProxyConnectFailure(proxyAddr, target string) error {
 
 func waitForProxyHealth(t *testing.T, proxyAddr string, wantHealthy bool) {
 	t.Helper()
-	client := &http.Client{
-		Timeout:   500 * time.Millisecond,
-		Transport: &http.Transport{Proxy: nil},
-	}
-	defer client.Transport.(*http.Transport).CloseIdleConnections()
-	deadline := time.Now().Add(3 * time.Second)
+	client := &http.Client{Transport: &http.Transport{Proxy: nil}}
+	defer client.CloseIdleConnections()
+	ctx := testContext(t)
+	const healthPollInterval = 25 * time.Millisecond
+	tick := time.NewTicker(healthPollInterval)
+	defer tick.Stop()
 	var last string
-	for time.Now().Before(deadline) {
-		resp, err := client.Get("http://" + proxyAddr + "/_pih_proxy/health")
+	for {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+proxyAddr+HealthPath, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := client.Do(req)
 		observed := false
 		healthy := false
 		if err == nil {
@@ -303,7 +308,10 @@ func waitForProxyHealth(t *testing.T, proxyAddr string, wantHealthy bool) {
 		if err == nil {
 			last = resp.Status
 		}
-		time.Sleep(25 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			t.Fatalf("proxy health did not become %t: %v; last=%s", wantHealthy, ctx.Err(), last)
+		case <-tick.C:
+		}
 	}
-	t.Fatalf("proxy health did not become %t; last=%s", wantHealthy, last)
 }

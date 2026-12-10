@@ -222,24 +222,17 @@ func openConnectTunnel(t *testing.T, conn net.Conn) *bufio.Reader {
 
 func assertConnClosesSoon(t *testing.T, conn net.Conn, label string) {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	buf := make([]byte, 1)
-	for time.Now().Before(deadline) {
-		_ = conn.SetReadDeadline(time.Now().Add(50 * time.Millisecond))
-		n, err := conn.Read(buf)
-		if n > 0 {
-			t.Fatalf("%s unexpectedly produced data while waiting for idle close", label)
-		}
-		if err == nil {
-			continue
-		}
-		var netErr net.Error
-		if errors.As(err, &netErr) && netErr.Timeout() {
-			continue
-		}
-		return
+	if err := conn.SetReadDeadline(testDeadline(t)); err != nil && !errors.Is(err, io.ErrClosedPipe) && !errors.Is(err, net.ErrClosed) {
+		t.Fatal(err)
 	}
-	t.Fatalf("%s did not close after tunnel idle timeout", label)
+	n, err := conn.Read(make([]byte, 1))
+	if n > 0 {
+		t.Fatalf("%s unexpectedly produced data while waiting for idle close", label)
+	}
+	var netErr net.Error
+	if err == nil || (errors.As(err, &netErr) && netErr.Timeout()) {
+		t.Fatalf("%s did not close after tunnel idle timeout: %v", label, err)
+	}
 }
 
 type recordingDialer struct {

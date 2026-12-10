@@ -17,9 +17,9 @@ import (
 func TestPreviewLinesCacheKeyRefreshesLoadingPreview(t *testing.T) {
 	state := newTestState(nil)
 	state.loadingProjects = true
-	state.loadingStartedAt = time.Now()
+	state.loadingStartedAt = state.now()
 	key1 := previewLinesCacheKey(state, history.Project{}, nil, nil, false, Options{}, 40)
-	state.loadingStartedAt = time.Now().Add(-500 * time.Millisecond)
+	state.loadingStartedAt = state.now().Add(-500 * time.Millisecond)
 	key2 := previewLinesCacheKey(state, history.Project{}, nil, nil, false, Options{}, 40)
 	if key1 == key2 {
 		t.Fatalf("loading preview cache key did not include loading tick")
@@ -29,7 +29,7 @@ func TestPreviewLinesCacheKeyRefreshesLoadingPreview(t *testing.T) {
 func TestBuildPreviewLinesShowsLoadingWhileProjectsLoading(t *testing.T) {
 	state := newTestState(nil)
 	state.loadingProjects = true
-	state.loadingStartedAt = time.Now().Add(-1500 * time.Millisecond)
+	state.loadingStartedAt = state.now().Add(-1500 * time.Millisecond)
 
 	lines := buildPreviewLines(history.Project{}, nil, nil, false, state, "", Options{})
 	if len(lines) != 3 {
@@ -57,7 +57,7 @@ func TestBuildPreviewLinesPreservesSessionContentWhileProjectsLoadingWithExistin
 	}
 	state := newTestState([]history.Project{project})
 	state.loadingProjects = true
-	state.loadingStartedAt = time.Now().Add(-1500 * time.Millisecond)
+	state.loadingStartedAt = state.now().Add(-1500 * time.Millisecond)
 
 	lines := buildPreviewLines(project, &session, nil, false, state, "preview text", Options{})
 	if len(lines) == 0 {
@@ -202,7 +202,7 @@ func TestEnsurePreview(t *testing.T) {
 		if !strings.Contains(ev.text, "tail-marker") {
 			t.Fatalf("preview truncated long final answer: %q", ev.text)
 		}
-	case <-time.After(2 * time.Second):
+	case <-selectorTestDone(t):
 		t.Fatalf("timeout waiting for preview event")
 	}
 
@@ -244,7 +244,7 @@ func TestEnsurePreviewDefaultShowsCompleteVisibleHistory(t *testing.T) {
 		if ev.meta.maxMessages != 0 {
 			t.Fatalf("default max messages = %d, want complete history marker 0", ev.meta.maxMessages)
 		}
-	case <-time.After(2 * time.Second):
+	case <-selectorTestDone(t):
 		t.Fatalf("timeout waiting for preview event")
 	}
 }
@@ -277,7 +277,7 @@ func TestEnsurePreviewHonorsExplicitMessageLimit(t *testing.T) {
 		if !strings.Contains(ev.text, "last answer") {
 			t.Fatalf("preview missing last answer: %q", ev.text)
 		}
-	case <-time.After(2 * time.Second):
+	case <-selectorTestDone(t):
 		t.Fatalf("timeout waiting for preview event")
 	}
 }
@@ -412,7 +412,7 @@ func TestEnsurePreviewSupersedesInFlightLoadWhenFileChanges(t *testing.T) {
 		if got := previewTextForItem(state, session, nil); !strings.Contains(got, "answer") {
 			t.Fatalf("expected refreshed preview text, got %q", got)
 		}
-	case <-time.After(2 * time.Second):
+	case <-selectorTestDone(t):
 		t.Fatalf("timeout waiting for superseding preview event")
 	}
 }
@@ -464,7 +464,7 @@ func TestSelectSessionReturnsSelectionOnEnter(t *testing.T) {
 		}},
 	}}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := selectorTestContext(t)
 	defer cancel()
 	go func() {
 		<-initDone
@@ -494,7 +494,7 @@ func TestSelectSessionInitialLoadDoesNotBlockScreenInit(t *testing.T) {
 	releaseLoad := make(chan struct{})
 	done := make(chan error, 1)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := selectorTestContext(t)
 	defer cancel()
 
 	go func() {
@@ -512,7 +512,7 @@ func TestSelectSessionInitialLoadDoesNotBlockScreenInit(t *testing.T) {
 
 	select {
 	case <-loadStarted:
-	case <-time.After(1 * time.Second):
+	case <-selectorTestDone(t):
 		t.Fatal("timeout waiting for initial load to start")
 	}
 
@@ -527,7 +527,7 @@ func TestSelectSessionInitialLoadDoesNotBlockScreenInit(t *testing.T) {
 		if err != nil {
 			t.Fatalf("SelectSession error: %v", err)
 		}
-	case <-time.After(1 * time.Second):
+	case <-selectorTestDone(t):
 		t.Fatal("timeout waiting for SelectSession to exit")
 	}
 }
@@ -546,7 +546,7 @@ func TestSelectSessionInitialLoadPreservesProjectsOnPartialError(t *testing.T) {
 		}},
 	}}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := selectorTestContext(t)
 	defer cancel()
 
 	go func() {
@@ -576,7 +576,7 @@ func TestSelectSessionCancelsInitialLoadOnQuit(t *testing.T) {
 	loadStarted := make(chan struct{})
 	loadCanceled := make(chan struct{})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := selectorTestContext(t)
 	defer cancel()
 
 	go func() {
@@ -602,7 +602,7 @@ func TestSelectSessionCancelsInitialLoadOnQuit(t *testing.T) {
 
 	select {
 	case <-loadCanceled:
-	case <-time.After(1 * time.Second):
+	case <-selectorTestDone(t):
 		t.Fatal("timeout waiting for initial load to be canceled")
 	}
 }
@@ -625,7 +625,7 @@ func TestSelectSessionInitialLoadRecoversFromEventQueueFull(t *testing.T) {
 		}},
 	}}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := selectorTestContext(t)
 	defer cancel()
 
 	go func() {
@@ -666,7 +666,7 @@ func TestPostUIEventWithRetryReturnsOnContextCancelAfterEventQueueFull(t *testin
 
 	select {
 	case <-returned:
-	case <-time.After(500 * time.Millisecond):
+	case <-selectorTestDone(t):
 		t.Fatal("timeout waiting for postUIEvent to return after context cancellation")
 	}
 }
@@ -676,7 +676,7 @@ func TestSelectSessionCancelsInitialLoad(t *testing.T) {
 
 	loadReturned := make(chan error, 1)
 	loadStarted := make(chan struct{})
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := selectorTestContext(t)
 	defer cancel()
 
 	go func() {
@@ -705,7 +705,7 @@ func TestSelectSessionCancelsInitialLoad(t *testing.T) {
 		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("LoadProjects error = %v, want context cancellation", err)
 		}
-	case <-time.After(2 * time.Second):
+	case <-selectorTestDone(t):
 		t.Fatal("timeout waiting for canceled initial load to return")
 	}
 }
@@ -713,7 +713,7 @@ func TestSelectSessionCancelsInitialLoad(t *testing.T) {
 func TestSelectSessionQuit(t *testing.T) {
 	screen, initDone := newSelectSessionTestScreen(t)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := selectorTestContext(t)
 	defer cancel()
 	postEventsAfterInit(initDone, screen, tcell.NewEventKey(tcell.KeyRune, 'q', 0))
 

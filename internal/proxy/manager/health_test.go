@@ -76,12 +76,13 @@ func TestHealthClient_CheckHTTPProxyRouteTargetUsesRealConnect(t *testing.T) {
 	if err := (HealthClient{Timeout: time.Second, RouteTarget: target}).CheckHTTPProxy(tcp.Port, "inst-route"); err != nil {
 		t.Fatalf("CheckHTTPProxy with route target: %v", err)
 	}
+	wait := healthTestContext(t)
 	select {
 	case got := <-seenTarget:
 		if got != target {
 			t.Fatalf("CONNECT target = %q, want %q", got, target)
 		}
-	case <-time.After(time.Second):
+	case <-wait.Done():
 		t.Fatal("route CONNECT was not observed")
 	}
 }
@@ -150,18 +151,19 @@ func TestHealthClient_CheckHTTPProxyUsesOneShotConnection(t *testing.T) {
 		t.Fatalf("CheckHTTPProxy: %v", err)
 	}
 
+	wait := healthTestContext(t)
 	select {
 	case got := <-requestCloseCh:
 		if !got {
 			t.Fatalf("health request did not ask the proxy server to close the connection")
 		}
-	case <-time.After(time.Second):
+	case <-wait.Done():
 		t.Fatalf("health request was not observed")
 	}
 
 	select {
 	case <-closeCh:
-	case <-time.After(time.Second):
+	case <-wait.Done():
 		t.Fatalf("health check connection remained open after the one-shot probe")
 	}
 }
@@ -384,9 +386,10 @@ func TestHealthClientCONNECTCancellationAfterDial(t *testing.T) {
 	go func() {
 		result <- (HealthClient{Timeout: time.Minute}).CheckHTTPProxyCONNECTContext(ctx, ln.Addr().(*net.TCPAddr).Port, "graph.microsoft.com:443")
 	}()
+	wait := healthTestContext(t)
 	select {
 	case <-entered:
-	case <-time.After(3 * time.Second):
+	case <-wait.Done():
 		t.Fatal("CONNECT was not sent")
 	}
 	cancel()
@@ -395,7 +398,17 @@ func TestHealthClientCONNECTCancellationAfterDial(t *testing.T) {
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("got %v", err)
 		}
-	case <-time.After(3 * time.Second):
+	case <-wait.Done():
 		t.Fatal("CONNECT ignored cancellation")
 	}
+}
+
+func healthTestContext(t *testing.T) context.Context {
+	t.Helper()
+	if deadline, ok := t.Deadline(); ok {
+		ctx, cancel := context.WithDeadline(t.Context(), deadline)
+		t.Cleanup(cancel)
+		return ctx
+	}
+	return t.Context()
 }

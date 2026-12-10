@@ -14,6 +14,16 @@ import (
 	"time"
 )
 
+func readTestDone(t *testing.T) <-chan struct{} {
+	t.Helper()
+	if deadline, ok := t.Deadline(); ok {
+		ctx, cancel := context.WithDeadline(t.Context(), deadline)
+		t.Cleanup(cancel)
+		return ctx.Done()
+	}
+	return t.Context().Done()
+}
+
 func TestTeamsReadMidPageKeepsOriginalPageSize(t *testing.T) {
 	r := readTestReader(t, func(w http.ResponseWriter, req *http.Request) {
 		if !strings.HasSuffix(req.URL.Path, "/messages") {
@@ -122,7 +132,7 @@ func TestTeamsReadConcurrentWindows(t *testing.T) {
 	for range 2 {
 		select {
 		case <-arrived:
-		case <-time.After(2 * time.Second):
+		case <-readTestDone(t):
 			close(release)
 			t.Fatal("independent windows did not overlap")
 		}

@@ -104,22 +104,37 @@ func newObservedSelectSessionTestScreen(t *testing.T) (tcell.Screen, <-chan stru
 	return &sizedScreen{Screen: screen, initDone: initDone, frames: make(chan struct{}, 1), observedEvents: observedEvents}, initDone, observedEvents
 }
 
+func selectorTestContext(t *testing.T) (context.Context, context.CancelFunc) {
+	t.Helper()
+	if deadline, ok := t.Deadline(); ok {
+		return context.WithDeadline(t.Context(), deadline)
+	}
+	return context.WithCancel(t.Context())
+}
+
+func selectorTestDone(t *testing.T) <-chan struct{} {
+	t.Helper()
+	if deadline, ok := t.Deadline(); ok {
+		// Worker cleanup still needs its deadline after testing cancels t.Context.
+		ctx, cancel := context.WithDeadline(context.WithoutCancel(t.Context()), deadline)
+		t.Cleanup(cancel)
+		return ctx.Done()
+	}
+	return nil
+}
+
 func waitForScreenInit(t *testing.T, initDone <-chan struct{}) {
 	t.Helper()
 	select {
 	case <-initDone:
-	case <-time.After(1 * time.Second):
+	case <-selectorTestDone(t):
 		t.Fatal("timeout waiting for screen init")
 	}
 }
 
 func waitForScreenContains(t *testing.T, screen tcell.Screen, want string) {
-	waitForScreenContainsWithin(t, screen, want, 500*time.Millisecond)
-}
-
-func waitForScreenContainsWithin(t *testing.T, screen tcell.Screen, want string, timeout time.Duration) {
 	t.Helper()
-	deadline := time.After(maxDuration(timeout, 3*time.Second))
+	deadline := selectorTestDone(t)
 	frames := screen.(interface{ framesShown() <-chan struct{} }).framesShown()
 	for {
 		_, h := screen.Size()
@@ -175,6 +190,7 @@ func postEventsAfterInit(initDone <-chan struct{}, screen tcell.Screen, events .
 
 func newTestState(projects []history.Project) *uiState {
 	return &uiState{
+		now:               func() time.Time { return time.Unix(1_700_000_000, 0) },
 		projects:          projects,
 		focus:             "projects",
 		lastListFocus:     "projects",

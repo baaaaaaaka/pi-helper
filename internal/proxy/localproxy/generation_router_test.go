@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"net"
+	"os"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -33,6 +35,10 @@ func (d *pipeDialer) ClosePeers() {
 }
 
 func TestGenerationRouterSwapKeepsListenerAndFencesOldGeneration(t *testing.T) {
+	synctest.Test(t, testGenerationRouterSwapKeepsListenerAndFencesOldGeneration)
+}
+
+func testGenerationRouterSwapKeepsListenerAndFencesOldGeneration(t *testing.T) {
 	first := &pipeDialer{}
 	second := &pipeDialer{}
 	router, err := NewGenerationRouter(first)
@@ -102,6 +108,10 @@ func (blockingContextDialer) DialContext(ctx context.Context, network, addr stri
 }
 
 func TestGenerationRouterDialContextCancelsBackend(t *testing.T) {
+	synctest.Test(t, testGenerationRouterDialContextCancelsBackend)
+}
+
+func testGenerationRouterDialContextCancelsBackend(t *testing.T) {
 	router, err := NewGenerationRouter(blockingContextDialer{})
 	if err != nil {
 		t.Fatalf("NewGenerationRouter: %v", err)
@@ -139,6 +149,11 @@ func (d *lateConnectionDialer) DialContext(context.Context, string, string) (net
 }
 
 func TestGenerationRouterDrainRejectsLateDialAfterForcedClose(t *testing.T) {
+	synctest.Test(t, testGenerationRouterDrainRejectsLateDialAfterForcedClose)
+}
+
+func testGenerationRouterDrainRejectsLateDialAfterForcedClose(t *testing.T) {
+	const eventTimeout = time.Second
 	dialer := &lateConnectionDialer{
 		started: make(chan struct{}),
 		release: make(chan struct{}),
@@ -157,7 +172,7 @@ func TestGenerationRouterDrainRejectsLateDialAfterForcedClose(t *testing.T) {
 	}()
 	select {
 	case <-dialer.started:
-	case <-time.After(time.Second):
+	case <-time.After(eventTimeout):
 		t.Fatal("in-flight dial did not start")
 	}
 	if _, err := router.Swap(dialerFunc(func(string, string) (net.Conn, error) {
@@ -181,14 +196,14 @@ func TestGenerationRouterDrainRejectsLateDialAfterForcedClose(t *testing.T) {
 		if !errors.Is(err, errGenerationForceClosed) {
 			t.Fatalf("late DialContext error = %v, want forced-close fence", err)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(eventTimeout):
 		t.Fatal("late dial did not finish after drain")
 	}
 	if dialer.peer == nil {
 		t.Fatal("late dialer did not create a peer")
 	}
-	_ = dialer.peer.SetReadDeadline(time.Now().Add(time.Second))
-	if _, err := dialer.peer.Read(make([]byte, 1)); err == nil {
+	_ = dialer.peer.SetReadDeadline(time.Now().Add(eventTimeout))
+	if _, err := dialer.peer.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Fatal("late connection peer remained open after forced-close rejection")
 	}
 	_ = dialer.peer.Close()

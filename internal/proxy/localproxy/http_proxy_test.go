@@ -11,10 +11,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -135,7 +137,7 @@ func TestHTTPProxyHealthProbeIsSingleFlightAndCached(t *testing.T) {
 	close(start)
 	select {
 	case <-entered:
-	case <-time.After(time.Second):
+	case <-testContext(t).Done():
 		t.Fatal("health probe did not start")
 	}
 	if got := probes.Load(); got != 1 {
@@ -193,7 +195,7 @@ func TestHTTPProxyNotifiesBackendFailureWithoutBlockingRequest(t *testing.T) {
 		if !strings.Contains(got.Error(), "SOCKS connection reset") {
 			t.Fatalf("failure = %v", got)
 		}
-	case <-time.After(time.Second):
+	case <-testContext(t).Done():
 		t.Fatal("backend failure notification was not delivered")
 	}
 }
@@ -237,7 +239,7 @@ func TestHTTPProxyNotifiesBackendFailureForPlainHTTP(t *testing.T) {
 		if !strings.Contains(got.Error(), "plain HTTP route reset") {
 			t.Fatalf("failure = %v", got)
 		}
-	case <-time.After(time.Second):
+	case <-testContext(t).Done():
 		t.Fatal("plain HTTP backend failure notification was not delivered")
 	}
 }
@@ -291,7 +293,7 @@ func TestHTTPProxyReportsTargetAlongsideSharedBackendFailure(t *testing.T) {
 		if got != "graph.microsoft.com:443" {
 			t.Fatalf("target = %q, want graph.microsoft.com:443", got)
 		}
-	case <-time.After(time.Second):
+	case <-testContext(t).Done():
 		t.Fatal("target failure was not reported")
 	}
 }
@@ -360,17 +362,15 @@ func TestHTTPProxyCloseClosesActiveHijackedTunnels(t *testing.T) {
 	_ = openConnectTunnel(t, conn)
 	upstream := <-upstreamCh
 
-	closeCtx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	if err := p.Close(closeCtx); err != nil {
+	if err := p.Close(testContext(t)); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
-	_ = conn.SetReadDeadline(time.Now().Add(time.Second))
-	if _, err := conn.Read(make([]byte, 1)); err == nil {
+	_ = conn.SetReadDeadline(testDeadline(t))
+	if _, err := conn.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Fatal("active client tunnel remained open after proxy close")
 	}
-	_ = upstream.SetReadDeadline(time.Now().Add(time.Second))
-	if _, err := upstream.Read(make([]byte, 1)); err == nil {
+	_ = upstream.SetReadDeadline(testDeadline(t))
+	if _, err := upstream.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Fatal("active upstream tunnel remained open after proxy close")
 	}
 	_ = conn.Close()
@@ -378,55 +378,73 @@ func TestHTTPProxyCloseClosesActiveHijackedTunnels(t *testing.T) {
 }
 
 func TestHTTPProxyConnectTunnelStaysOpenWithOneWayActivity(t *testing.T) {
-	upstreamCh := make(chan net.Conn, 1)
-	p := NewHTTPProxy(dialerFunc(func(network, addr string) (net.Conn, error) {
-		clientSide, upstreamSide := net.Pipe()
-		upstreamCh <- upstreamSide
-		return clientSide, nil
-	}), Options{TunnelIdleTimeout: 750 * time.Millisecond})
-	httpAddr, err := p.Start("127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-	defer func() { _ = p.Close(context.Background()) }()
+	synctest.Test(t, testOneWayTunnelActivity)
+}
 
-	conn, err := net.DialTimeout("tcp", httpAddr, time.Second)
-	if err != nil {
-		t.Fatalf("dial proxy: %v", err)
-	}
-	defer conn.Close()
-	br := openConnectTunnel(t, conn)
-	upstream := <-upstreamCh
-	defer upstream.Close()
+type pipeHijacker struct {
+	http.ResponseWriter
+	conn net.Conn
+}
 
-	payload := []byte("abcdef")
-	writeErr := make(chan error, 1)
+func (w pipeHijacker) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	return w.conn, bufio.NewReadWriter(bufio.NewReader(w.conn), bufio.NewWriter(w.conn)), nil
+}
+
+func testOneWayTunnelActivity(t *testing.T) {
+	const idle, betweenWrites = 750 * time.Millisecond, 150 * time.Millisecond
+	conn, proxy := net.Pipe()
+	backend, upstream := net.Pipe()
+	p := NewHTTPProxy(dialerFunc(func(string, string) (net.Conn, error) {
+		return backend, nil
+	}), Options{TunnelIdleTimeout: idle})
+	request := httptest.NewRequest(http.MethodConnect, "example.com:443", nil)
+	response := pipeHijacker{ResponseWriter: httptest.NewRecorder(), conn: proxy}
+	done := make(chan struct{})
 	go func() {
-		for _, b := range payload {
-			time.Sleep(150 * time.Millisecond)
-			if _, err := upstream.Write([]byte{b}); err != nil {
-				writeErr <- err
-				return
-			}
-		}
-		writeErr <- nil
+		defer close(done)
+		p.handleConnect(response, request)
+	}()
+	defer func() {
+		_ = conn.Close()
+		_ = upstream.Close()
+		<-done
 	}()
 
-	got := make([]byte, len(payload))
-	for i := range got {
-		_ = conn.SetReadDeadline(time.Now().Add(time.Second))
-		b, err := br.ReadByte()
-		if err != nil {
-			t.Fatalf("read one-way tunnel byte %d: %v; got %q", i, err, string(got[:i]))
-		}
-		got[i] = b
+	br := bufio.NewReader(conn)
+	_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+	resp, err := http.ReadResponse(br, request)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err := <-writeErr; err != nil {
-		t.Fatalf("write one-way tunnel payload: %v", err)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("CONNECT status = %s, want 200", resp.Status)
+	}
+
+	payload := []byte("abcdef")
+	got := make([]byte, len(payload))
+	for i := range payload {
+		time.Sleep(betweenWrites)
+		if err := roundTripTunnelByte(conn, upstream, br, payload[i:i+1], got[i:i+1]); err != nil {
+			t.Fatalf("one-way tunnel byte %d: %v; got %q", i, err, got[:i])
+		}
 	}
 	if string(got) != string(payload) {
-		t.Fatalf("one-way tunnel payload = %q, want %q", string(got), string(payload))
+		t.Fatalf("one-way tunnel payload = %q, want %q", got, payload)
 	}
+}
+
+func roundTripTunnelByte(conn, upstream net.Conn, br *bufio.Reader, sent, received []byte) error {
+	deadline := time.Now().Add(time.Second)
+	for _, peer := range [...]net.Conn{conn, upstream} {
+		if err := peer.SetDeadline(deadline); err != nil {
+			return err
+		}
+	}
+	if _, err := upstream.Write(sent); err != nil {
+		return err
+	}
+	_, err := io.ReadFull(br, received)
+	return err
 }
 
 func TestHTTPProxy_ForwardsPlainHTTP(t *testing.T) {
@@ -498,13 +516,13 @@ func TestHTTPProxyPlainHTTPUsesOneShotOriginConnection(t *testing.T) {
 		if !got {
 			t.Fatalf("proxy origin request did not ask the origin server to close the connection")
 		}
-	case <-time.After(time.Second):
+	case <-testContext(t).Done():
 		t.Fatalf("origin request was not observed")
 	}
 
 	select {
 	case <-originClosedCh:
-	case <-time.After(time.Second):
+	case <-testContext(t).Done():
 		t.Fatalf("proxied plain HTTP origin connection remained open after response")
 	}
 }
@@ -686,5 +704,27 @@ func TestHTTPProxyAllowsDistinctLoopbackListenerOnSamePort(t *testing.T) {
 	}
 	if !dialed.Load() {
 		t.Fatal("proxy incorrectly treated a distinct loopback listener as itself")
+	}
+}
+
+func testDeadline(t *testing.T) time.Time {
+	deadline, _ := t.Deadline()
+	return deadline
+}
+
+func testContext(t *testing.T) context.Context {
+	t.Helper()
+	if deadline, ok := t.Deadline(); ok {
+		ctx, cancel := context.WithDeadline(t.Context(), deadline)
+		t.Cleanup(cancel)
+		return ctx
+	}
+	return t.Context()
+}
+
+func mustSetTestDeadline(t *testing.T, conn net.Conn) {
+	t.Helper()
+	if err := conn.SetDeadline(testDeadline(t)); err != nil {
+		t.Fatal(err)
 	}
 }

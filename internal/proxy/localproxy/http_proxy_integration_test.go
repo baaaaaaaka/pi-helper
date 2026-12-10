@@ -40,7 +40,7 @@ func TestHTTPProxy_CONNECT_GoesThroughSOCKS(t *testing.T) {
 		t.Fatalf("dial http proxy: %v", err)
 	}
 	defer c.Close()
-	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+	mustSetTestDeadline(t, c)
 
 	fmt.Fprintf(c, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", echoAddr, echoAddr)
 
@@ -122,7 +122,7 @@ func connectViaAllProxy(t *testing.T, allProxy string, target string) {
 		t.Fatalf("dial ALL_PROXY endpoint: %v", err)
 	}
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	mustSetTestDeadline(t, conn)
 	if _, err := fmt.Fprintf(conn, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", target, target); err != nil {
 		t.Fatalf("write CONNECT through ALL_PROXY: %v", err)
 	}
