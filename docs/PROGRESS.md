@@ -230,3 +230,4 @@
 - 18:40 **v0.0.1-rc.7 已发布**（release 4 分钟完成，复用已通过的 CI）
 - 19:06 用户在 Teams 发 helper update prerelease：检查（静态索引）找到 rc.7，但安装走 GitHub API 被 403 限流（公司共享出口 IP）。修复：Install 与 pih upgrade 先用静态索引，索引不可达或缺少所需 tag 才用 API；加回归测试。注意：正在运行的 rc.6 仍是旧逻辑，要么等 API 限流恢复后重试 helper update prerelease，要么用 install.sh（直接下载 release 资产、不走 API）安装后让 helper 空闲时重启。下一步：CI → rc.8
 - 19:10 磁盘清理：/tmp/pih-research 98G→2.8M（保留实测脚本、provider 测试包、任务报告与 cxp 租约复现日志；容器生成的 root 文件用一次性容器删除），删除 37 个已合并的 worktree 与 /tmp 下的测试残留。未动 docker 镜像/卷（都不是 pih 的，pih-e2e:tmux 仍在用）和 Go 构建缓存（24G，与其他项目共用）
+- 19:24 **v0.0.1-rc.8 已发布**（1a8df6d：更新先走静态索引；静态索引已指向 rc.8）。运行中的 rc.6 helper 仍是旧的安装逻辑（走 API），需要用户在 API 限流恢复后重发 helper update prerelease，或同意 owner 用 install.sh 安装 rc.8 后由 helper 空闲重启
