@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -33,6 +35,7 @@ func TestTeamsTestSeamRejectsAnythingButALoopbackEndpoint(t *testing.T) {
 		"endpoint=http://127.0.0.1:1234?", "endpoint=http://127.0.0.1:1234#",
 		"endpoint=http://127.0.0.1:1234;bogus=1",
 		"endpoint=http://127.0.0.1:1234;timing=slow",
+		"endpoint=http://127.0.0.1:1234;clock=wall",
 		"endpoint=http://127.0.0.1:1234;timing.Tick=1s",
 		"endpoint=http://127.0.0.1:1234;timing.SilenceHint=-1s",
 		"endpoint=http://127.0.0.1:1234;hostname",
@@ -65,6 +68,43 @@ func TestTeamsTestSeamTimingProfiles(t *testing.T) {
 	} {
 		if got := s.Override(name); got != want {
 			t.Errorf("%s = %v, want %v", name, got, want)
+		}
+	}
+}
+
+func TestSilenceClockReadsOnlyTheScenarioTime(t *testing.T) {
+	home := t.TempDir()
+	seam, err := Parse("endpoint=http://127.0.0.1:1234;clock=silence")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if clock, delivered := (*Seam)(nil).SilenceClock(home); clock != nil || delivered != nil {
+		t.Fatal("unset seam enabled the clock")
+	}
+	clock, delivered := seam.SilenceClock(home)
+	ready := filepath.Join(home, SilenceInputFile)
+	if _, err := os.Stat(ready); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("delivery already signaled: %v", err)
+	}
+	if err := delivered(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(ready); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := clock(); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing clock file: %v", err)
+	}
+	path := filepath.Join(home, SilenceClockFile)
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range []time.Time{time.Unix(100, 0), time.Unix(102, 0)} {
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := clock(); err != nil || !got.Equal(at) {
+			t.Fatalf("clock = %v, %v; want %v", got, err, at)
 		}
 	}
 }

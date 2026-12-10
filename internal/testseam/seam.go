@@ -7,6 +7,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -17,17 +19,20 @@ const (
 	HeaderOriginalHost   = "X-Pih-Test-Original-Host"
 	HeaderOriginalScheme = "X-Pih-Test-Original-Scheme"
 	HeaderInstance       = "X-Pih-Test-Instance"
+	SilenceClockFile     = ".pih-test-silence-clock"
+	SilenceInputFile     = ".pih-test-silence-input"
 	maxValueBytes        = 4096
 )
 
 var ErrInvalid = errors.New(Env + " is set but invalid; unset it outside E2E")
 
 type Seam struct {
-	endpoint  *url.URL
-	instance  string
-	hostname  string
-	fast      time.Duration
-	overrides map[string]time.Duration
+	endpoint     *url.URL
+	instance     string
+	hostname     string
+	silenceClock bool
+	fast         time.Duration
+	overrides    map[string]time.Duration
 }
 
 // Load returns nil for an unset switch. Callers propagate errors before starting Teams.
@@ -78,6 +83,11 @@ func (s *Seam) set(key, value string) error {
 			return errors.New("want a host name")
 		}
 		s.hostname = value
+	case "clock":
+		if value != "silence" {
+			return errors.New("want silence")
+		}
+		s.silenceClock = true
 	case "timing":
 		if value == "production" {
 			return nil
@@ -165,6 +175,24 @@ func (s *Seam) String() string {
 func (s *Seam) Hostname() string                   { return s.hostname }
 func (s *Seam) FastInterval() time.Duration        { return s.fast }
 func (s *Seam) Override(name string) time.Duration { return s.overrides[name] }
+
+// SilenceClock takes an atomic time sample from a fixture in the scenario home.
+// The delivery signal orders initial Pi activity before the first clock advance.
+func (s *Seam) SilenceClock(home string) (now func() (time.Time, error), delivered func() error) {
+	if s == nil || !s.silenceClock {
+		return nil, nil
+	}
+	path := filepath.Join(home, SilenceClockFile)
+	return func() (time.Time, error) {
+			info, err := os.Stat(path)
+			if err != nil {
+				return time.Time{}, err
+			}
+			return info.ModTime(), nil
+		}, func() error {
+			return os.WriteFile(filepath.Join(home, SilenceInputFile), nil, 0o600)
+		}
+}
 
 func (s *Seam) AccountReadRate() float64 {
 	if s.fast == 0 {

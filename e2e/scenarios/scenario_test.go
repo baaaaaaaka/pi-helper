@@ -70,7 +70,7 @@ func newScenario(t *testing.T, family, id string, opts harness.Options) *scenari
 	opts.NoStart, opts.WorkflowWebhook = true, false
 	s.Scenario = harness.NewScenario(t, id, opts)
 	if shared := os.Getenv("PIH_SCENARIO_NODE_CACHE"); shared != "" {
-		testOK(t, linkCompileCache(s.Env.CacheDir, shared))
+		testOK(t, seedCompileCache(s.Env.CacheDir, shared))
 	}
 	if workflow {
 		s.WorkflowWebhookURL = s.Graph.NewWorkflowWebhook()
@@ -95,12 +95,32 @@ func installOfflineNPM(t *testing.T, dir string, env map[string]string) {
 	env["PATH"] = dir + string(os.PathListSeparator) + path
 }
 
-func linkCompileCache(cacheHome, shared string) error {
+func seedCompileCache(cacheHome, seed string) error {
 	cache := filepath.Join(cacheHome, "pih")
 	if err := os.MkdirAll(cache, 0o700); err != nil {
 		return err
 	}
-	return os.Symlink(shared, nodecache.Root(cache))
+	// The prewarmer bounds the seed. Node prunes its copy, so a different
+	// scenario cannot evict bytecode still needed by this one.
+	return os.CopyFS(nodecache.Root(cache), os.DirFS(seed))
+}
+
+func TestCompileCacheSeedStaysPrivate(t *testing.T) {
+	t.Parallel()
+	seed, first, second := t.TempDir(), t.TempDir(), t.TempDir()
+	const cachedFile = "compiled"
+	testOK(t, os.WriteFile(filepath.Join(seed, cachedFile), []byte("seed"), 0o600))
+	testOK(t, seedCompileCache(first, seed))
+	testOK(t, seedCompileCache(second, seed))
+
+	testOK(t, os.WriteFile(filepath.Join(nodecache.Root(filepath.Join(first, "pih")), cachedFile), []byte("changed"), 0o600))
+	for _, dir := range []string{seed, nodecache.Root(filepath.Join(second, "pih"))} {
+		data, err := os.ReadFile(filepath.Join(dir, cachedFile))
+		testOK(t, err)
+		if string(data) != "seed" {
+			t.Fatalf("cache in %s changed to %q", dir, data)
+		}
+	}
 }
 
 func checkModelRequests(t *testing.T, model *fakemodel.Server, expected int) {

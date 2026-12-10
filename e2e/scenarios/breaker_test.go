@@ -323,8 +323,10 @@ func TestParkedChat_NoPollingAndWake(t *testing.T) {
 	harness.Parallel(t)
 	s := newScenario(t, "lifecycle", "PARK", harness.Options{
 		Guarantees: []string{"F-MIR-2", "R-22"}, Budget: 150 * time.Second,
-		Title:  "parked chat: no Graph reads; `r` wakes it and runs the parked prompt once; local TUI update reactivates it",
-		Golden: harness.GoldenOptions{FinishedNotices: "several chats finish close together"},
+		Title: "parked chat: no Graph reads; `r` wakes it and runs the parked prompt once; local TUI update reactivates it",
+		// The three work chats each start a real Pi host.
+		Invariants: harness.Invariants{GenerationCPUBudgets: []time.Duration{7 * time.Second}},
+		Golden:     harness.GoldenOptions{FinishedNotices: "several chats finish close together"},
 	})
 	modelCount(s, 6)
 	control := readyControlChat(s)

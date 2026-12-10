@@ -16,6 +16,11 @@ func TestHelperRestartDrain(t *testing.T) {
 		Guarantees: []string{"F-CTL-11", "R-18", "F-SVC-10"},
 		Title:      "`helper restart` confirms; `now` waits for running work and saves new prompts for after the restart; `force` restarts at once",
 		Budget:     180 * time.Second,
+		Invariants: harness.Invariants{GenerationCPUBudgets: []time.Duration{
+			3 * time.Second,         // starts the first Pi host in chat A
+			4250 * time.Millisecond, // starts hosts in both chats
+			3 * time.Second,         // reopens chat A after the forced restart
+		}},
 	})
 	modelCount(s, 4)
 	long, held := s.Token("long"), s.Token("held")

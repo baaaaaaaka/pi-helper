@@ -558,7 +558,7 @@ func (e *Engine) execTurn(ctx context.Context, cs *convState, tr store.Turn, req
 		}()
 	}
 	prog := &progressState{}
-	touch := func() { rs.lastEvent.Store(ms(e.now())) }
+	touch := func() { rs.lastEvent.Store(ms(e.silenceNow())) }
 	touch()
 	hooks := TurnHooks{
 		Title: func(c context.Context, save func(context.Context) (string, error)) error {
@@ -589,7 +589,8 @@ func (e *Engine) execTurn(ctx context.Context, cs *convState, tr store.Turn, req
 				e.progressRecord(ctx, cs, tr, prog, textCompacted, false)
 			}
 		},
-		Activity: touch,
+		Activity:       touch,
+		InputDelivered: e.silenceInputDelivered(),
 		Waiting: func(itemID string, duration time.Duration, started bool) {
 			e.nativeWait(cs.id, tr.ID, rs, itemID, duration, started)
 		},

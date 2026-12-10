@@ -45,11 +45,17 @@ type Verdict struct {
 	// "waived: <reason>", "not checked: <reason>" or the failures).
 	Invariants map[string]string `json:"invariants,omitempty"`
 	// Golden is "match", "updated", "written" or "mismatch".
-	Golden              string  `json:"golden,omitempty"`
-	CPUSeconds          float64 `json:"cpu_seconds"`
-	CPUScale            float64 `json:"cpu_scale"`
-	ReferenceCPUSeconds float64 `json:"reference_cpu_seconds"`
-	OutputTail          string  `json:"output_tail,omitempty"`
+	Golden              string        `json:"golden,omitempty"`
+	CPUSeconds          float64       `json:"cpu_seconds"`
+	CPUScale            float64       `json:"cpu_scale"`
+	ReferenceCPUSeconds float64       `json:"reference_cpu_seconds"`
+	InstanceCPU         []instanceCPU `json:"instance_cpu,omitempty"`
+	OutputTail          string        `json:"output_tail,omitempty"`
+}
+
+type instanceCPU struct {
+	Tag     string  `json:"tag"`
+	Seconds float64 `json:"cpu_seconds"`
 }
 
 // Options configures a scenario.
@@ -386,7 +392,7 @@ func (s *Scenario) Settle(quiet, max time.Duration) bool {
 func (s *Scenario) Finish() {}
 
 // emitVerdict writes the structured verdict (once).
-func (s *Scenario) emitVerdict(inv map[string]string, golden string, cpu time.Duration) Verdict {
+func (s *Scenario) emitVerdict(inv map[string]string, golden string, cpu time.Duration, instances []InstanceRecord) Verdict {
 	s.mu.Lock()
 	if s.verdict != nil {
 		v := *s.verdict
@@ -409,6 +415,9 @@ func (s *Scenario) emitVerdict(inv map[string]string, golden string, cpu time.Du
 		CPUSeconds:          cpu.Seconds(),
 		CPUScale:            s.Opts.CPUScale,
 		ReferenceCPUSeconds: cpu.Seconds() / s.Opts.CPUScale,
+	}
+	for _, in := range instances {
+		v.InstanceCPU = append(v.InstanceCPU, instanceCPU{Tag: in.Tag, Seconds: in.CPU.Seconds()})
 	}
 	v.Pass = !s.T.Failed()
 	seen := map[string]int{}

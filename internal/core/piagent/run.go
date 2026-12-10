@@ -161,6 +161,10 @@ func (a *Adapter) awaitRun(ctx context.Context, w *wire, r *attempt, hooks engin
 			if ev.InputID != r.key {
 				continue
 			}
+			if ev.Status == "delivered" && hooks.InputDelivered != nil {
+				hooks.InputDelivered()
+				hooks.InputDelivered = nil
+			}
 			if out, done, err := inputOutcome(ctx, r, ev.Status); done {
 				return out, err
 			}
