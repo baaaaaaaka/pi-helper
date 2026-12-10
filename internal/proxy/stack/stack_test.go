@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -194,7 +193,7 @@ func TestRequestFailureRecoveryBudgetIsBounded(t *testing.T) {
 		if !strings.Contains(err.Error(), "request failure recovery budget exceeded") {
 			t.Fatalf("fatal error = %v", err)
 		}
-	case <-time.After(time.Second):
+	case <-proxyTestDone(t):
 		t.Fatal("budget exhaustion did not report a fatal error")
 	}
 	select {
@@ -202,7 +201,7 @@ func TestRequestFailureRecoveryBudgetIsBounded(t *testing.T) {
 		if state != "blocked" {
 			t.Fatalf("final recovery state = %q, want blocked", state)
 		}
-	case <-time.After(time.Second):
+	case <-proxyTestDone(t):
 		t.Fatal("budget exhaustion did not publish blocked state")
 	}
 }
@@ -231,6 +230,33 @@ func TestClassifyRequestFailureKeepsTargetErrorsOutOfSharedRecovery(t *testing.T
 	}
 	if got := classifyRequestFailure(context.Canceled); got != requestFailureIgnored {
 		t.Fatalf("canceled failure kind = %q, want %q", got, requestFailureIgnored)
+	}
+}
+
+func signalRecoveryReady(ready chan<- struct{}) func(string, error) {
+	return func(state string, _ error) {
+		if state == "ready" {
+			select {
+			case ready <- struct{}{}:
+			default:
+			}
+		}
+	}
+}
+
+func assertInstalledTunnel(t *testing.T, s *Stack, replacement tunnelProcess, ready <-chan struct{}) {
+	t.Helper()
+	ctx, cancel := proxyTestContext(t)
+	defer cancel()
+	select {
+	case <-ready:
+	case err := <-s.fatalCh:
+		t.Fatalf("unexpected recovery fatal: %v", err)
+	case <-ctx.Done():
+		t.Fatal("monitor did not install replacement tunnel")
+	}
+	if s.currentTunnel() != replacement {
+		t.Fatal("monitor published ready before installing replacement tunnel")
 	}
 }
 
@@ -265,6 +291,9 @@ func TestMonitorRecoversTunnelAndSwapsProxyGeneration(t *testing.T) {
 		probeCh:   make(chan struct{}, 1),
 	}
 
+	installed := make(chan struct{}, 1)
+	s.setRecoveryState = signalRecoveryReady(installed)
+
 	go s.monitor(Options{newTunnel: factory,
 		MaxRestarts:       1,
 		RestartBackoff:    time.Millisecond,
@@ -278,21 +307,15 @@ func TestMonitorRecoversTunnelAndSwapsProxyGeneration(t *testing.T) {
 	case replacement = <-created:
 	case err := <-s.fatalCh:
 		t.Fatalf("unexpected recovery fatal: %v", err)
-	case <-time.After(2 * time.Second):
+	case <-proxyTestDone(t):
 		t.Fatal("timed out waiting for replacement tunnel")
 	}
 	select {
 	case <-replacement.started:
-	case <-time.After(2 * time.Second):
+	case <-proxyTestDone(t):
 		t.Fatal("replacement tunnel did not start")
 	}
-	deadline := time.Now().Add(2 * time.Second)
-	for s.currentTunnel() != replacement && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
-	}
-	if s.currentTunnel() != replacement {
-		t.Fatal("monitor did not install replacement tunnel")
-	}
+	assertInstalledTunnel(t, s, replacement, installed)
 	if replacement.port == port {
 		t.Fatalf("candidate reused active SOCKS port %d; recovery must use a temporary port", port)
 	}
@@ -342,6 +365,9 @@ func TestMonitorRetriesCandidateAfterDeadTunnel(t *testing.T) {
 		stopCh:    make(chan struct{}),
 		probeCh:   make(chan struct{}, 1),
 	}
+	installed := make(chan struct{}, 1)
+	s.setRecoveryState = signalRecoveryReady(installed)
+
 	go s.monitor(Options{newTunnel: factory,
 		MaxRestarts:       2,
 		RestartBackoff:    time.Millisecond,
@@ -355,19 +381,13 @@ func TestMonitorRetriesCandidateAfterDeadTunnel(t *testing.T) {
 	case replacement = <-created:
 	case err := <-s.fatalCh:
 		t.Fatalf("transient candidate failure became fatal: %v", err)
-	case <-time.After(2 * time.Second):
+	case <-proxyTestDone(t):
 		t.Fatal("timed out waiting for candidate retry")
 	}
 	if replacement == nil {
 		t.Fatal("candidate retry returned no replacement tunnel")
 	}
-	deadline := time.Now().Add(2 * time.Second)
-	for s.currentTunnel() != replacement && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
-	}
-	if s.currentTunnel() != replacement {
-		t.Fatal("monitor did not install replacement after candidate retry")
-	}
+	assertInstalledTunnel(t, s, replacement, installed)
 	if err := s.Close(context.Background()); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
@@ -411,6 +431,9 @@ func TestMonitorNetworkResumeRecoversFailedRemoteProbe(t *testing.T) {
 		stopCh:    make(chan struct{}),
 		probeCh:   make(chan struct{}, 1),
 	}
+	installed := make(chan struct{}, 1)
+	s.setRecoveryState = signalRecoveryReady(installed)
+
 	probeCount := 0
 	go s.monitor(Options{newTunnel: factory,
 		MaxRestarts:       1,
@@ -433,16 +456,10 @@ func TestMonitorNetworkResumeRecoversFailedRemoteProbe(t *testing.T) {
 	case replacement = <-created:
 	case err := <-s.fatalCh:
 		t.Fatalf("unexpected recovery fatal: %v", err)
-	case <-time.After(2 * time.Second):
+	case <-proxyTestDone(t):
 		t.Fatal("timed out waiting for resume recovery")
 	}
-	deadline := time.Now().Add(2 * time.Second)
-	for s.currentTunnel() != replacement && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
-	}
-	if s.currentTunnel() != replacement {
-		t.Fatal("resume recovery did not install replacement tunnel")
-	}
+	assertInstalledTunnel(t, s, replacement, installed)
 	if err := s.Close(context.Background()); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
@@ -658,25 +675,8 @@ func TestMonitorDetectsProbeGapAsResume(t *testing.T) {
 	}
 	defer router.Close(context.Background())
 
-	var clockMu sync.Mutex
 	clock := time.Unix(100, 0)
-	readClock := func() time.Time {
-		clockMu.Lock()
-		defer clockMu.Unlock()
-		return clock
-	}
-	advanceClock := func(delta time.Duration) {
-		clockMu.Lock()
-		clock = clock.Add(delta)
-		clockMu.Unlock()
-	}
-	clockReady := make(chan struct{})
-	var clockReadyOnce sync.Once
-	readMonitorClock := func() time.Time {
-		clockReadyOnce.Do(func() { close(clockReady) })
-		return readClock()
-	}
-	remoteProbes := make(chan struct{}, 1)
+	remoteProbes := 0
 	s := &Stack{
 		Profile: config.Profile{
 			Host:            "example.com",
@@ -692,37 +692,30 @@ func TestMonitorDetectsProbeGapAsResume(t *testing.T) {
 		stopCh:    make(chan struct{}),
 		probeCh:   make(chan struct{}, 1),
 	}
-	go s.monitor(Options{
+	m := recoveryMonitor{stack: s, lastProbe: clock, opts: Options{
 		MaxRestarts:       1,
 		RestartBackoff:    time.Millisecond,
 		TunnelStopGrace:   100 * time.Millisecond,
 		SocksReadyTimeout: 500 * time.Millisecond,
 		ProbeInterval:     10 * time.Millisecond,
-		Now:               readMonitorClock,
+		Now:               func() time.Time { return clock },
 		RouteProbe: func(context.Context, string, string, int, time.Duration) error {
-			select {
-			case remoteProbes <- struct{}{}:
-			default:
-			}
+			remoteProbes++
 			return nil
 		},
-	})
+	}}
+	ticks := make(chan time.Time, 1)
+	clock = clock.Add(m.opts.ProbeInterval)
+	ticks <- clock
+	if !m.step(ticks) || remoteProbes != 0 {
+		t.Fatal("ordinary periodic tick did not use the local greeting")
+	}
+	clock = clock.Add(100 * time.Millisecond)
+	ticks <- clock
+	if !m.step(ticks) || remoteProbes != 1 {
+		t.Fatalf("simulated sleep gap: remote probes = %d, want 1", remoteProbes)
+	}
 
-	select {
-	case <-clockReady:
-	case <-time.After(time.Second):
-		t.Fatal("monitor did not initialize its clock")
-	}
-	// Let one ordinary periodic tick perform only the cheap local greeting.
-	time.Sleep(25 * time.Millisecond)
-	advanceClock(100 * time.Millisecond)
-	select {
-	case <-remoteProbes:
-	case fatal := <-s.fatalCh:
-		t.Fatalf("probe gap caused fatal recovery: %v", fatal)
-	case <-time.After(time.Second):
-		t.Fatal("monitor did not perform a remote probe after the simulated sleep gap")
-	}
 	if s.currentTunnel() != initial {
 		t.Fatal("healthy tunnel was replaced during simulated sleep/resume probe")
 	}

@@ -215,7 +215,7 @@ func TestReadFallbackConcurrentProbeCancellationAndWrites(t *testing.T) {
 	go func() { done <- monitorCall(a.g, context.Background()) }()
 	select {
 	case <-entered:
-	case <-time.After(5 * time.Second):
+	case <-readTestDone(t):
 		t.Fatal("no fallback probe")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -234,7 +234,7 @@ func TestReadFallbackConcurrentProbeCancellationAndWrites(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-readTestDone(t):
 		t.Fatal("write waited behind fallback")
 	}
 	if full.Load() != 1 {
@@ -720,7 +720,7 @@ func TestReadFallbackPacingWaitHonorsCancellationAndWriteCooldown(t *testing.T) 
 			go func() { done <- monitorCall(a.g, ctx) }()
 			select {
 			case <-waiting:
-			case <-time.After(5 * time.Second):
+			case <-readTestDone(t):
 				t.Fatal("did not enter pacing wait")
 			}
 			if writeThrottle {

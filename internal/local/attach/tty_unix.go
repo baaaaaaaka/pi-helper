@@ -37,10 +37,26 @@ func RunTTY(parent context.Context, open func(context.Context, Size) (Link, erro
 		if err != nil || why != Suspended {
 			return why, err
 		}
-		if err := syscall.Kill(os.Getpid(), syscall.SIGTSTP); err != nil {
+		if err := suspendUntilContinued(ctx); err != nil {
 			return "", err
 		}
 	}
+}
+
+func suspendUntilContinued(ctx context.Context) error {
+	continued := make(chan os.Signal, 1)
+	signal.Notify(continued, syscall.SIGCONT)
+	defer signal.Stop(continued)
+	// A process-directed stop can begin on another thread after Kill returns.
+	// Opening a link before continuation lets another client replace it during the stop.
+	if err := syscall.Kill(os.Getpid(), syscall.SIGSTOP); err != nil {
+		return err
+	}
+	select {
+	case <-continued:
+	case <-ctx.Done():
+	}
+	return ctx.Err()
 }
 
 func forwardResize(ctx context.Context, signals <-chan os.Signal, sizes chan<- struct{}) {

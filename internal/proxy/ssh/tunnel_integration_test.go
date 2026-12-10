@@ -47,26 +47,7 @@ func TestTunnelIntegrationStartStop(t *testing.T) {
 		t.Fatalf("expected tunnel PID to be set")
 	}
 
-	select {
-	case <-tun.Done():
-		// Retry once to avoid flakiness if sshd isn't fully ready.
-		if err := tun.Stop(200 * time.Millisecond); err != nil {
-			// best effort cleanup
-		}
-		tun, err = NewTunnel(cfg)
-		if err != nil {
-			t.Fatalf("NewTunnel retry error: %v", err)
-		}
-		if err := tun.Start(); err != nil {
-			t.Fatalf("Start retry error: %v", err)
-		}
-		select {
-		case <-tun.Done():
-			t.Fatalf("tunnel exited early")
-		case <-time.After(300 * time.Millisecond):
-		}
-	case <-time.After(300 * time.Millisecond):
-	}
+	waitForIntegrationSocks(t, socksPort, tun)
 
 	if err := tun.Stop(1 * time.Second); err != nil {
 		var exitErr *exec.ExitError
@@ -164,21 +145,22 @@ func freeIntegrationPort(t *testing.T) int {
 func waitForIntegrationSocks(t *testing.T, socksPort int, tun *Tunnel) {
 	t.Helper()
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(socksPort))
-	deadline := time.Now().Add(5 * time.Second)
-	var lastErr error
-	for time.Now().Before(deadline) {
-		select {
-		case <-tun.Done():
-			t.Fatalf("tunnel exited before SOCKS listener was ready: %v", tun.Wait())
-		default:
-		}
-		conn, err := net.DialTimeout("tcp", addr, 100*time.Millisecond)
+	ctx := sshTestContext(t)
+	const socksPollInterval = 50 * time.Millisecond
+	tick := time.NewTicker(socksPollInterval)
+	defer tick.Stop()
+	for {
+		conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", addr)
 		if err == nil {
 			_ = conn.Close()
 			return
 		}
-		lastErr = err
-		time.Sleep(50 * time.Millisecond)
+		select {
+		case <-tun.Done():
+			t.Fatalf("tunnel exited before SOCKS listener was ready: %v", tun.Wait())
+		case <-ctx.Done():
+			t.Fatalf("waiting for SOCKS listener on %s: %v", addr, err)
+		case <-tick.C:
+		}
 	}
-	t.Fatalf("timeout waiting for SOCKS listener on %s: %v", addr, lastErr)
 }

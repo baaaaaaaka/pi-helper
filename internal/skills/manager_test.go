@@ -214,7 +214,7 @@ func TestManagerSyncAllRunsSourcesInParallel(t *testing.T) {
 		t.Fatalf("seed store: %v", err)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), skillsTestTimeout(5*time.Second))
+	ctx, cancel := skillsTestContext(t)
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
@@ -343,7 +343,7 @@ func TestStartDailyAutoSyncReturnsBeforeGitCompletesAndMarksToday(t *testing.T) 
 		t.Fatalf("seed store: %v", err)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), skillsTestTimeout(5*time.Second))
+	ctx, cancel := skillsTestContext(t)
 	defer cancel()
 	done := mgr.StartDailyAutoSync(ctx)
 	waitFetchStarted(t, runner.fetchStarted, "auto")
@@ -579,12 +579,14 @@ func readFile(t *testing.T, path string) string {
 
 func waitFetchStarted(t *testing.T, ch <-chan string, want string) {
 	t.Helper()
+	ctx, cancel := skillsTestContext(t)
+	defer cancel()
 	select {
 	case got := <-ch:
 		if got != want {
 			t.Fatalf("fetch source = %q, want %q", got, want)
 		}
-	case <-time.After(skillsTestTimeout(2 * time.Second)):
+	case <-ctx.Done():
 		t.Fatalf("timed out waiting for fetch %q", want)
 	}
 }
@@ -595,7 +597,8 @@ func waitFetchesStarted(t *testing.T, ch <-chan string, want ...string) {
 	for _, name := range want {
 		remaining[name] = true
 	}
-	deadline := time.After(skillsTestTimeout(2 * time.Second))
+	ctx, cancel := skillsTestContext(t)
+	defer cancel()
 	for len(remaining) > 0 {
 		select {
 		case got := <-ch:
@@ -603,17 +606,18 @@ func waitFetchesStarted(t *testing.T, ch <-chan string, want ...string) {
 				t.Fatalf("unexpected fetch source %q, remaining %v", got, remaining)
 			}
 			delete(remaining, got)
-		case <-deadline:
+		case <-ctx.Done():
 			t.Fatalf("timed out waiting for fetches %v", remaining)
 		}
 	}
 }
 
-func skillsTestTimeout(base time.Duration) time.Duration {
-	if runtime.GOOS == "windows" {
-		return 30 * time.Second
+func skillsTestContext(t *testing.T) (context.Context, context.CancelFunc) {
+	t.Helper()
+	if deadline, ok := t.Deadline(); ok {
+		return context.WithDeadline(t.Context(), deadline)
 	}
-	return base
+	return context.WithCancel(t.Context())
 }
 
 func fixedSkillTime() time.Time { return time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC) }

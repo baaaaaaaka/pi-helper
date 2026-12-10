@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/baaaaaaaka/pi-helper/internal/proxy/config"
@@ -13,40 +14,25 @@ import (
 )
 
 func TestSuspendDoesNotConsumeRecoveryBudgetAfterTunnelExit(t *testing.T) {
+	synctest.Test(t, testSuspendDoesNotConsumeRecoveryBudgetAfterTunnelExit)
+}
+
+func testSuspendDoesNotConsumeRecoveryBudgetAfterTunnelExit(t *testing.T) {
 	initial := newProbeTestTunnel(0, nil)
 	observer := hoststate.NewChannelObserver(8)
-	fatal := make(chan error, 1)
 	states := make(chan string, 8)
 	var persisted atomic.Int32
-	s := &Stack{
-		Profile:      config.Profile{Host: "example.com", Port: 22, User: "alice"},
-		tunnel:       initial,
-		fatalCh:      fatal,
-		stopCh:       make(chan struct{}),
-		probeCh:      make(chan struct{}, 1),
-		failureCh:    make(chan error, 1),
-		hostObserver: observer,
-		hostEvents:   observer.Events(),
-		hostProbe:    func(context.Context) error { return errors.New("offline") },
-		powerState:   hoststate.PowerAwake,
-		networkState: hoststate.NetworkReady,
-		hostReady:    true,
-		persistRecoveryBudget: func(config.ProxyRecoveryBudget) error {
-			persisted.Add(1)
-			return nil
-		},
-		setRecoveryState: func(state string, _ error) {
-			select {
-			case states <- state:
-			default:
-			}
-		},
+	s := newHostRecoveryTestStack(t, initial, observer)
+	defer closeHostRecoveryTestStack(t, s)
+	s.persistRecoveryBudget = func(config.ProxyRecoveryBudget) error {
+		persisted.Add(1)
+		return nil
 	}
-	if err := initial.Start(); err != nil {
-		t.Fatalf("initial Start: %v", err)
-	}
-	if err := observer.Start(); err != nil {
-		t.Fatalf("observer Start: %v", err)
+	s.setRecoveryState = func(state string, _ error) {
+		select {
+		case states <- state:
+		default:
+		}
 	}
 	go s.monitor(Options{
 		MaxRestarts:       1,
@@ -58,35 +44,34 @@ func TestSuspendDoesNotConsumeRecoveryBudgetAfterTunnelExit(t *testing.T) {
 	})
 
 	observer.Emit(hoststate.Event{Kind: hoststate.EventPowerWillSleep})
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		select {
-		case state := <-states:
-			if state == "suspended" {
-				close(initial.done)
-				goto exited
-			}
-		default:
-		}
-		time.Sleep(time.Millisecond)
-	}
-	t.Fatal("monitor did not enter suspended state")
-
-exited:
+	synctest.Wait()
 	select {
-	case err := <-fatal:
+	case state := <-states:
+		if state != "suspended" {
+			t.Fatalf("monitor recovery state = %q, want suspended", state)
+		}
+	default:
+		t.Fatal("monitor did not enter suspended state")
+	}
+	close(initial.done)
+	const recoveryWindow = 100 * time.Millisecond
+	time.Sleep(recoveryWindow)
+	synctest.Wait()
+	select {
+	case err := <-s.fatalCh:
 		t.Fatalf("sleep-related tunnel exit became fatal: %v", err)
-	case <-time.After(100 * time.Millisecond):
+	default:
 	}
 	if got := persisted.Load(); got != 0 {
 		t.Fatalf("sleep-related tunnel exit persisted %d budget updates", got)
 	}
-	if err := s.Close(context.Background()); err != nil {
-		t.Fatalf("Close: %v", err)
-	}
 }
 
 func TestWakeWaitsForHostBeforeCreatingCandidate(t *testing.T) {
+	synctest.Test(t, testWakeWaitsForHostBeforeCreatingCandidate)
+}
+
+func testWakeWaitsForHostBeforeCreatingCandidate(t *testing.T) {
 	initial := newProbeTestTunnel(0, nil)
 	observer := hoststate.NewChannelObserver(32)
 	created := make(chan struct{}, 1)
@@ -97,28 +82,11 @@ func TestWakeWaitsForHostBeforeCreatingCandidate(t *testing.T) {
 	}
 
 	var hostProbes atomic.Int32
-	s := &Stack{
-		Profile:      config.Profile{Host: "example.com", Port: 22, User: "alice"},
-		tunnel:       initial,
-		fatalCh:      make(chan error, 1),
-		stopCh:       make(chan struct{}),
-		probeCh:      make(chan struct{}, 1),
-		failureCh:    make(chan error, 1),
-		hostObserver: observer,
-		hostEvents:   observer.Events(),
-		hostProbe: func(context.Context) error {
-			hostProbes.Add(1)
-			return errors.New("offline")
-		},
-		powerState:   hoststate.PowerAwake,
-		networkState: hoststate.NetworkReady,
-		hostReady:    true,
-	}
-	if err := initial.Start(); err != nil {
-		t.Fatalf("initial Start: %v", err)
-	}
-	if err := observer.Start(); err != nil {
-		t.Fatalf("observer Start: %v", err)
+	s := newHostRecoveryTestStack(t, initial, observer)
+	defer closeHostRecoveryTestStack(t, s)
+	s.hostProbe = func(context.Context) error {
+		hostProbes.Add(1)
+		return errors.New("offline")
 	}
 	go s.monitor(Options{newTunnel: factory,
 		MaxRestarts:       1,
@@ -130,7 +98,9 @@ func TestWakeWaitsForHostBeforeCreatingCandidate(t *testing.T) {
 		ProbeInterval:     time.Hour,
 	})
 	observer.Emit(hoststate.Event{Kind: hoststate.EventPowerDidWake})
-	time.Sleep(80 * time.Millisecond)
+	const recoveryWindow = 80 * time.Millisecond
+	time.Sleep(recoveryWindow)
+	synctest.Wait()
 	select {
 	case <-created:
 		t.Fatal("candidate started while host probe was failing")
@@ -139,12 +109,13 @@ func TestWakeWaitsForHostBeforeCreatingCandidate(t *testing.T) {
 	if got := hostProbes.Load(); got == 0 {
 		t.Fatal("wake did not run host probes")
 	}
-	if err := s.Close(context.Background()); err != nil {
-		t.Fatalf("Close: %v", err)
-	}
 }
 
 func TestWaitForHostResumeBlocksUntilWake(t *testing.T) {
+	synctest.Test(t, testWaitForHostResumeBlocksUntilWake)
+}
+
+func testWaitForHostResumeBlocksUntilWake(t *testing.T) {
 	observer := hoststate.NewChannelObserver(8)
 	s := &Stack{
 		stopCh:       make(chan struct{}),
@@ -156,21 +127,24 @@ func TestWaitForHostResumeBlocksUntilWake(t *testing.T) {
 		hostReady:    false,
 	}
 
+	defer close(s.stopCh)
 	done := make(chan error, 1)
 	go func() { done <- s.waitForHostResume() }()
+	synctest.Wait()
 	select {
 	case err := <-done:
 		t.Fatalf("waitForHostResume returned before wake: %v", err)
-	case <-time.After(50 * time.Millisecond):
+	default:
 	}
 
 	observer.Emit(hoststate.Event{Kind: hoststate.EventPowerDidWake})
+	synctest.Wait()
 	select {
 	case err := <-done:
 		if err != nil {
 			t.Fatalf("waitForHostResume after wake: %v", err)
 		}
-	case <-time.After(time.Second):
+	default:
 		t.Fatal("waitForHostResume did not return after wake")
 	}
 	if s.hostSuspended() {
@@ -179,6 +153,10 @@ func TestWaitForHostResumeBlocksUntilWake(t *testing.T) {
 }
 
 func TestTunnelExitAfterWallClockGapWaitsForHostBeforeRecovery(t *testing.T) {
+	synctest.Test(t, testTunnelExitAfterWallClockGapWaitsForHostBeforeRecovery)
+}
+
+func testTunnelExitAfterWallClockGapWaitsForHostBeforeRecovery(t *testing.T) {
 	initial := newProbeTestTunnel(0, nil)
 	close(initial.done)
 	observer := hoststate.NewChannelObserver(8)
@@ -190,23 +168,11 @@ func TestTunnelExitAfterWallClockGapWaitsForHostBeforeRecovery(t *testing.T) {
 	}
 
 	var persisted atomic.Int32
-	s := &Stack{
-		Profile:      config.Profile{Host: "example.com", Port: 22, User: "alice"},
-		tunnel:       initial,
-		fatalCh:      make(chan error, 1),
-		stopCh:       make(chan struct{}),
-		probeCh:      make(chan struct{}, 1),
-		failureCh:    make(chan error, 1),
-		hostObserver: observer,
-		hostEvents:   observer.Events(),
-		hostProbe:    func(context.Context) error { return errors.New("network still unavailable") },
-		powerState:   hoststate.PowerAwake,
-		networkState: hoststate.NetworkReady,
-		hostReady:    true,
-		persistRecoveryBudget: func(config.ProxyRecoveryBudget) error {
-			persisted.Add(1)
-			return nil
-		},
+	s := newHostRecoveryTestStack(t, initial, observer)
+	defer closeHostRecoveryTestStack(t, s)
+	s.persistRecoveryBudget = func(config.ProxyRecoveryBudget) error {
+		persisted.Add(1)
+		return nil
 	}
 	clock := time.Unix(100, 0)
 	var clockCalls atomic.Int32
@@ -226,16 +192,44 @@ func TestTunnelExitAfterWallClockGapWaitsForHostBeforeRecovery(t *testing.T) {
 		},
 	})
 
+	const recoveryWindow = 80 * time.Millisecond
+	time.Sleep(recoveryWindow)
+	synctest.Wait()
 	select {
 	case <-created:
 		t.Fatal("tunnel exit after a sleep-sized gap started recovery before host probe")
-	case <-time.After(80 * time.Millisecond):
+	default:
 	}
 	if got := persisted.Load(); got != 0 {
 		t.Fatalf("sleep-sized gap persisted %d recovery budget updates", got)
 	}
+}
+
+func newHostRecoveryTestStack(t *testing.T, initial tunnelProcess, observer *hoststate.ChannelObserver) *Stack {
+	t.Helper()
+	if err := observer.Start(); err != nil {
+		t.Fatalf("observer Start: %v", err)
+	}
+	return &Stack{
+		Profile:      config.Profile{Host: "example.com", Port: 22, User: "alice"},
+		tunnel:       initial,
+		fatalCh:      make(chan error, 1),
+		stopCh:       make(chan struct{}),
+		probeCh:      make(chan struct{}, 1),
+		failureCh:    make(chan error, 1),
+		hostObserver: observer,
+		hostEvents:   observer.Events(),
+		hostProbe:    func(context.Context) error { return errors.New("offline") },
+		powerState:   hoststate.PowerAwake,
+		networkState: hoststate.NetworkReady,
+		hostReady:    true,
+	}
+}
+
+func closeHostRecoveryTestStack(t *testing.T, s *Stack) {
+	t.Helper()
 	if err := s.Close(context.Background()); err != nil {
-		t.Fatalf("Close: %v", err)
+		t.Error(err)
 	}
 }
 
@@ -298,12 +292,12 @@ func TestCloseCancelsAndCleansActiveCandidate(t *testing.T) {
 	var candidate *probeTestTunnel
 	select {
 	case candidate = <-created:
-	case <-time.After(2 * time.Second):
+	case <-proxyTestDone(t):
 		t.Fatal("timed out waiting for candidate")
 	}
 	select {
 	case <-probeStarted:
-	case <-time.After(2 * time.Second):
+	case <-proxyTestDone(t):
 		t.Fatal("candidate route probe did not start")
 	}
 	if err := s.Close(context.Background()); err != nil {

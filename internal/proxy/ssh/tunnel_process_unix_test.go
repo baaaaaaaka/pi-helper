@@ -3,6 +3,7 @@
 package ssh
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -46,30 +47,49 @@ func TestTunnelStopTerminatesProcessGroupDescendants(t *testing.T) {
 	}
 }
 
+const childPollInterval = 10 * time.Millisecond
+
 func waitForTestPID(t *testing.T, path string) int {
 	t.Helper()
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
+	ctx := sshTestContext(t)
+	tick := time.NewTicker(childPollInterval)
+	defer tick.Stop()
+	for {
 		if data, err := os.ReadFile(path); err == nil {
 			if pid, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil && pid > 0 {
 				return pid
 			}
 		}
-		time.Sleep(10 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			t.Fatalf("waiting for child PID file %s: %v", path, ctx.Err())
+		case <-tick.C:
+		}
 	}
-	t.Fatalf("timed out waiting for child PID file %s", path)
-	return 0
 }
 
 func waitForTestProcessTermination(t *testing.T, pgid, pid int) {
 	t.Helper()
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		if !processGroupExists(pgid) && !testProcessExists(pid) {
-			return
+	ctx := sshTestContext(t)
+	tick := time.NewTicker(childPollInterval)
+	defer tick.Stop()
+	for processGroupExists(pgid) || testProcessExists(pid) {
+		select {
+		case <-ctx.Done():
+			t.Fatalf("waiting for process group %d and child %d to exit: %v", pgid, pid, ctx.Err())
+		case <-tick.C:
 		}
-		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+func sshTestContext(t *testing.T) context.Context {
+	t.Helper()
+	if deadline, ok := t.Deadline(); ok {
+		ctx, cancel := context.WithDeadline(t.Context(), deadline)
+		t.Cleanup(cancel)
+		return ctx
+	}
+	return t.Context()
 }
 
 func testProcessExists(pid int) bool {

@@ -64,7 +64,7 @@ func TestMonitorCandidateFailureKeepsLiveActiveTunnel(t *testing.T) {
 	s.NotifyNetworkResume()
 	select {
 	case <-attempted:
-	case <-time.After(2 * time.Second):
+	case <-proxyTestDone(t):
 		t.Fatal("timed out waiting for candidate attempt")
 	}
 	if s.currentTunnel() != initial {

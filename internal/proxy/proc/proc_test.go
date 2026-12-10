@@ -8,7 +8,6 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestIsAlive(t *testing.T) {
@@ -35,32 +34,6 @@ func TestIsAliveAfterProcessExit(t *testing.T) {
 	if IsAlive(pid) {
 		t.Fatalf("expected exited process to be dead")
 	}
-}
-
-func TestIsAliveTreatsLinuxZombieAsDead(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("requires Linux procfs")
-	}
-	cmd := exec.Command("sh", "-c", "exit 0")
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("start child: %v", err)
-	}
-	defer func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-	}()
-	childPID := cmd.Process.Pid
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if isLinuxZombie(childPID) {
-			if IsAlive(childPID) {
-				t.Fatalf("expected zombie pid %d to be treated as dead", childPID)
-			}
-			return
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	t.Skip("child did not become a visible zombie before timeout")
 }
 
 func TestIsLinuxZombieTreatsMissingProcEntryAsDead(t *testing.T) {

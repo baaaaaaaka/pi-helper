@@ -141,10 +141,16 @@ func TestHistoryOpensSkillsAndReturnsToPicker(t *testing.T) {
 	screen := tcell.NewSimulationScreen("")
 	opened, pages := 0, 0
 	stop := errors.New("returned to picker")
+	loaded := make(chan struct{})
 	opts := Options{
-		Screen:       screen,
-		LoadProjects: catalog.Refresh,
+		Screen: screen,
+		LoadProjects: func(ctx context.Context) ([]history.Project, error) {
+			defer close(loaded)
+			return catalog.Refresh(ctx)
+		},
 		OnReady: func() error {
+			// The picker can exit before the catalog releases its SQLite files.
+			t.Cleanup(func() { <-loaded })
 			return screen.PostEvent(tcell.NewEventKey(tcell.KeyCtrlK, 0, 0))
 		},
 	}

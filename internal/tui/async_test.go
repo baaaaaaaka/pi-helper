@@ -21,7 +21,7 @@ func receive[T any](t *testing.T, ch <-chan T) T {
 	select {
 	case v := <-ch:
 		return v
-	case <-time.After(3 * time.Second):
+	case <-selectorTestDone(t):
 		t.Fatal("timed out waiting for worker")
 		var zero T
 		return zero
@@ -29,7 +29,7 @@ func receive[T any](t *testing.T, ch <-chan T) T {
 }
 func waitWorker[R any, J any](t *testing.T, w *latestWorker[J, R]) R {
 	t.Helper()
-	deadline := time.After(3 * time.Second)
+	deadline := selectorTestDone(t)
 	for {
 		select {
 		case r := <-w.results:
@@ -417,7 +417,7 @@ func TestSelectSessionNavigationAndQuitDuringBlockedRefresh(t *testing.T) {
 		t.Run(fmt.Sprint(quit), func(t *testing.T) {
 			screen, initDone, events := newObservedSelectSessionTestScreen(t)
 			p := history.Project{Path: "/isolated-project", Sessions: []history.Session{{SessionID: "A", FirstPrompt: "alpha", ModifiedAt: time.Unix(2, 0)}, {SessionID: "B", FirstPrompt: "beta", ModifiedAt: time.Unix(1, 0)}}}
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			ctx, cancel := selectorTestContext(t)
 			defer cancel()
 			started, stopped := make(chan struct{}), make(chan struct{})
 			var calls atomic.Int32
@@ -646,7 +646,7 @@ func TestSelectSessionCancellationWhenWakeQueueIsFull(t *testing.T) {
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("cancel error=%v", err)
 		}
-	case <-time.After(3 * time.Second):
+	case <-selectorTestDone(t):
 		// Unstick the test even when checking a regression that loses the wakeup.
 		_ = screen.Screen.PostEvent(tcell.NewEventKey(tcell.KeyEscape, 0, 0))
 		receive(t, done)
@@ -658,7 +658,7 @@ func TestSelectSessionRecentResultsRemainUsable(t *testing.T) {
 	for _, mode := range []string{"open early", "full list replaces recent", "full load fails"} {
 		t.Run(mode, func(t *testing.T) {
 			screen, initialized, events := newObservedSelectSessionTestScreen(t)
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			ctx, cancel := selectorTestContext(t)
 			defer cancel()
 			path := t.TempDir()
 			a := history.Session{SessionID: "A", FirstPrompt: "recent task"}

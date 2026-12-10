@@ -18,8 +18,8 @@ func TestChannelObserverCoalescesAndCloses(t *testing.T) {
 		if event.Kind != EventNetworkChanged {
 			t.Fatalf("first event = %q, want network change", event.Kind)
 		}
-	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for event")
+	default:
+		t.Fatal("observer did not enqueue the event")
 	}
 	o.Emit(Event{Kind: EventPowerWillSleep})
 	if err := o.Close(); err != nil {
@@ -36,7 +36,6 @@ func TestDefaultObserverCanStartAndClose(t *testing.T) {
 	if err := o.Start(); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	time.Sleep(5 * time.Millisecond)
 	if err := o.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
