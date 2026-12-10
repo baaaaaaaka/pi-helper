@@ -346,6 +346,43 @@ test("P1-4 an extension input submitted at settlement reaches the next model req
     assert.ok(JSON.stringify(second.messages).includes("deferred user"));
 });
 
+test("a run waits for pi-subagents background work and ends after the extension wakes Pi", timeout, async (t) => {
+    const x = await hosted(t, async (f) => {
+        await writeFile(join(f.cwd, ".pi", "extensions", "background.ts"), `
+            export default pi => {
+                let live = false, started = false;
+                pi.events.on("subagents:rpc:v1:request", (request) => {
+                    const runs = live ? [{ id: "run-1", state: "running" }] : [];
+                    pi.events.emit("subagents:rpc:v1:reply:" + request.requestId,
+                        { version: 1, requestId: request.requestId, success: true, data: { asyncSnapshot: { runs } } });
+                });
+                pi.on("agent_settled", () => {
+                    if (started) return;
+                    started = true;
+                    live = true;
+                    setTimeout(() => {
+                        live = false;
+                        pi.events.emit("subagent:async-complete", { id: "run-1" });
+                        pi.sendMessage({ customType: "subagent-notify", content: "run-1 finished", display: true }, { triggerTurn: true });
+                    }, 300);
+                });
+                pi.on("session_start", () => pi.events.emit("subagents:rpc:v1:ready", {}));
+            };
+        `);
+    });
+    await x.f.command({ op: "reply", text: "started a background subagent" });
+    await x.f.command({ op: "reply", text: "final answer after the subagent" });
+    await x.deliver("turn-1", "start");
+    const progress = await x.out.find((e) => e.type === "run_progress" && e.runId === "turn-1");
+    assert.equal(progress.text, "started a background subagent");
+    const end = await x.ended("turn-1");
+    assert.equal(end.outcome, "completed");
+    const entries = await x.includeFile();
+    const final = entries.find((e) => e.id === end.entryId);
+    assert.ok(JSON.stringify(final.message.content).includes("final answer after the subagent"));
+    assert.equal(x.out.events.filter((e) => e.type === "run_start").length, 1);
+});
+
 test("P1-5 native follow-up preserves image content and custom details after abort", timeout, async (t) => {
     const image = { type: "image", mimeType: "image/png",
         data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC" };

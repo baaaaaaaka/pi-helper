@@ -4,19 +4,24 @@ import { selectCancel } from "./cancel.ts";
 import { continueQueue } from "./pi-input.ts";
 import type { AgentSession, PromptOptions, SessionManager } from "@earendil-works/pi-coding-agent";
 import type { Delivery, HostEvent, SessionTarget } from "../../pih-host/src/protocol.ts";
+import type { Background } from "../../pih-host/src/background.ts";
 
 type Message = Parameters<SessionManager["appendMessage"]>[0];
 type Disposition = "started" | "queued" | "handled";
 type Submit = { inputId: string; source: "teams" | "tui" | "unknown"; text: string; cancelled?: true;
     restoreNextTurn?: () => void };
 type NextTurn = { _pendingNextTurnMessages?: unknown[] };
+// waiting: Pi is idle but an extension still runs background work for this run; the run ends when it is done.
 type ActiveRun = { runId: string; source: Submit["source"]; text?: string; target: SessionTarget; retryCancelled?: true;
-    last?: { entryId: string; stop: string; text: string } };
+    last?: { entryId: string; stop: string; text: string }; checking?: SessionManager;
+    waiting?: { manager: SessionManager; timer: NodeJS.Timeout } };
 type Report = (event: HostEvent) => void;
 
 const MAX_PENDING = 128;
 const MAX_NATIVE_QUEUE = 128;
 const MAX_RECENT_INPUTS = 4096;
+// Backstop recheck of a waiting run in case the extension misses a change event.
+const BACKGROUND_RECHECK_MS = 30_000;
 
 export class InputPausedError extends Error {}
 
@@ -46,6 +51,7 @@ export class Submissions {
     private current?: { session: AgentSession; target: SessionTarget; prompt: AgentSession["prompt"]; refresh: () => Promise<void> };
     private run?: ActiveRun;
     private pauseOwner?: AbortSignal;
+    private background?: Background;
     private state: "open" | "replacing" | "closed" = "open";
     private readonly newId: () => string;
     private readonly now: () => number;
@@ -113,7 +119,16 @@ export class Submissions {
     }
 
     private started(target: SessionTarget, input: Submit | undefined) {
-        if (this.run && sameTarget(this.run.target, target)) return;
+        const run = this.run;
+        if (run && sameTarget(run.target, target)) {
+            // New input while the ended turn is still being checked for background work starts its own run.
+            if (run.checking && input) this.finish(run.checking, run, "completed");
+            else {
+                // An extension woke Pi, or input arrived, while the run waited: it continues the same run.
+                this.stopWaiting(run);
+                return;
+            }
+        }
         const runId = input?.inputId ?? this.newId();
         this.run = { runId, source: input?.source ?? "unknown", text: input?.text, target };
         this.report({ type: "run_start", target, runId });
@@ -122,15 +137,60 @@ export class Submissions {
     private settled(manager: SessionManager, target: SessionTarget, aborted: boolean) {
         const run = this.run;
         if (!run || !sameTarget(run.target, target)) return;
-        this.run = undefined;
-        this.expireSteering(run);
         const stop = run.last?.stop;
         const outcome = aborted || run.retryCancelled || stop === "aborted" ? "aborted" :
             stop === "stop" || stop === "length" ? "completed" : "error";
+        const background = this.background;
+        if (outcome !== "completed" || !background?.present) return this.finish(manager, run, outcome);
+        run.checking = manager;
+        void background.pending().then((live) => this.afterCheck(manager, run, live), () => this.afterCheck(manager, run, 0));
+    }
+
+    private afterCheck(manager: SessionManager, run: ActiveRun, live: number) {
+        run.checking = undefined;
+        // A turn that started meanwhile settles and checks again.
+        if (this.run !== run || !this.current?.session.isIdle) return;
+        if (!live) return this.finish(manager, run, "completed");
+        if (run.waiting) return;
+        this.progress(run);
+        const timer = setInterval(() => this.recheck(), BACKGROUND_RECHECK_MS);
+        timer.unref();
+        run.waiting = { manager, timer };
+        this.schedulePump();
+    }
+
+    private stopWaiting(run: ActiveRun) {
+        if (run.waiting) clearInterval(run.waiting.timer);
+        run.waiting = undefined;
+    }
+
+    // recheck ends a waiting run whose background work finished without waking Pi.
+    private recheck() {
+        const run = this.run;
+        if (!run?.waiting || !this.background) return;
+        const { manager } = run.waiting;
+        void this.background.pending().then((live) => {
+            if (this.run === run && run.waiting && !live && this.current?.session.isIdle) this.finish(manager, run, "completed");
+        }, () => {});
+    }
+
+    watchBackground(background: Background) {
+        this.background = background;
+        const off = background.onChange(() => this.recheck());
+        return () => {
+            off();
+            if (this.background === background) this.background = undefined;
+        };
+    }
+
+    private finish(manager: SessionManager, run: ActiveRun, outcome: "completed" | "aborted" | "error") {
+        this.stopWaiting(run);
+        this.run = undefined;
+        this.expireSteering(run);
         if (outcome === "error") this.progress(run);
         const data = { runId: run.runId, entryId: run.last?.entryId ?? null, outcome } as const;
         if (run.last) manager.appendCustomEntry("pih.run", data);
-        this.report({ type: "run_end", target, ...data });
+        this.report({ type: "run_end", target: run.target, ...data });
         this.schedulePump();
     }
 
@@ -352,9 +412,9 @@ export class Submissions {
 
     private pump() {
         const current = this.current;
-        if (this.state !== "open" || !current || !current.session.isIdle || this.run || !this.pending.length) return;
+        if (this.state !== "open" || !current || !current.session.isIdle || this.blocking || !this.pending.length) return;
         void this.serialize(async () => {
-            if (this.state !== "open" || this.current !== current || !current.session.isIdle || this.run) return;
+            if (this.state !== "open" || this.current !== current || !current.session.isIdle || this.blocking) return;
             const input = this.pending[0];
             if (!input) return;
             await this.startTeams(input, current);
@@ -371,7 +431,7 @@ export class Submissions {
             return;
         }
         if (!this.pending.includes(input) || this.state !== "open" || this.current !== current ||
-            !current.session.isIdle || this.run) return;
+            !current.session.isIdle || this.blocking) return;
         const queues = current.session as unknown as NextTurn;
         const nextTurn = queues._pendingNextTurnMessages;
         // Pi moves its next-turn messages to the starting prompt before it calls Agent.prompt.
@@ -409,6 +469,9 @@ export class Submissions {
         this.report({ type: "fault", message: String(error) });
     }
 
+    // A waiting run does not block new input: it starts a turn that joins the run.
+    private get blocking() { return Boolean(this.run && !this.run.waiting); }
+
     get target() { return this.current?.target; }
     get runSource() {
         return this.run && this.current && sameTarget(this.run.target, this.current.target) ? this.run.source : undefined;
@@ -431,7 +494,14 @@ export class Submissions {
         const ids = new Set(result.queued);
         if (this.starting && ids.has(this.starting.delivery.inputId)) this.starting.submission.cancelled = true;
         this.pending.splice(0, this.pending.length, ...this.pending.filter((input) => !ids.has(input.inputId)));
-        if (result.running) {
+        const run = this.run;
+        if (result.running && run?.waiting) {
+            const { manager } = run.waiting;
+            // No longer waiting: a change event during the stop must not end the run as completed.
+            this.stopWaiting(run);
+            await this.background?.stop();
+            if (this.run === run) this.finish(manager, run, "aborted");
+        } else if (result.running) {
             await current.session.abort();
             if (this.state === "open" && this.current === current) {
                 void continueQueue(current.session, this.report).catch((error) =>
@@ -456,6 +526,7 @@ export class Submissions {
 
     close() {
         this.state = "closed";
+        if (this.run) this.stopWaiting(this.run);
         if (this.starting) this.starting.submission.cancelled = true;
         for (const input of this.pending.splice(0)) this.reportInput({ ...input, source: "teams" }, "failed");
     }

@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { subagentBackground } from "./background.ts";
 import type { AgentSession, AgentSessionRuntime, CreateAgentSessionRuntimeFactory, ExtensionFactory, ScopedModel, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { Submissions } from "../../pih-control/src/submission.ts";
 import { protectRename } from "../../pih-control/src/session-selector.ts";
@@ -49,8 +50,10 @@ function fullscreen(settings: SettingsManager) {
 }
 
 function controls(barrier: Barrier, submissions: Submissions, terminal: VirtualTerminal,
-    report: HostOptions["report"]): ExtensionFactory {
+    report: HostOptions["report"], newId: () => string): ExtensionFactory {
     return (pi) => {
+        const unwatch = submissions.watchBackground(subagentBackground(pi.events, newId));
+        pi.on("session_shutdown", () => unwatch());
         pi.on("session_before_switch", (event) => {
             if (!event.targetSessionFile) return;
             try {
@@ -102,7 +105,7 @@ function refreshPromptFiles(session: AgentSession, cwd: string, agentDir: string
 function makeRuntime(pi: Pi, options: HostOptions, barrier: Barrier, submissions: Submissions,
     terminal: VirtualTerminal, activity: HostActivity, models: ManagedModelCatalog): CreateAgentSessionRuntimeFactory {
     const extensionFactories = [...(options.extensionFactories ?? []),
-        controls(barrier, submissions, terminal, options.report)];
+        controls(barrier, submissions, terminal, options.report, options.nonce)];
     return async ({ cwd, agentDir, sessionManager, sessionStartEvent }) => {
         const path = barrier.pin(sessionManager.getSessionFile()!);
         const target = { path, id: sessionManager.getSessionId() };
