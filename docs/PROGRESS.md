@@ -225,3 +225,4 @@
 - 17:30 第二批 CI（a78f51a）6 次：5 成功 1 失败——Windows TestS2EWindowsNodeLeaseUsesNativeProcessIdentity（Node 的 PowerShell 进程身份探测 2 s 超时，PowerShell 冷启动慢；生产中会导致会话锁取不到）。修复：新增隐藏命令 pih process-identity，Node 宿主与启动器优先用它（启动器现在也得到 PIH_CLI_PATH），PowerShell 只作后备并放宽到 15 s；Windows 原生两种路径各 5/5 通过。随机失败验证需在新提交上重新计数。
 - 17:30 E2E 分片按 e2e/scenarios/durations.txt 的耗时均衡（参考机三片合计 1088/1088/1079 s，183 个场景各出现一次）。推送后在同一提交上跑 6 次 CI 验证 0 随机失败，然后发 rc.7
 - 17:54 fbb0c9c 的 CI：shard 稳定性单测失败（我的分片改动让新场景会移动旧场景，已改为计划只依赖 durations 文件、未记录的场景按哈希分片）；macOS engine TestUncertainSteerRecoversWithoutReplay 偶发 SQLITE_BUSY（测试侧 DROP TRIGGER 抢不到写锁，改为重试直到成功）。取消 fbb0c9c 上剩余的运行，在新提交上重跑 6 次
+- 18:15 6217d3f：已完成 2 次全部成功，其余运行中
