@@ -33,9 +33,10 @@ get_latest_tag_from_redirect() {
   else
     return 1
   fi
+  # Without a final release GitHub redirects /releases/latest to /releases.
   case "${final##*/}" in
-    ''|latest) return 1 ;;
-    *) printf '%s\n' "${final##*/}" ;;
+    v[0-9]*) printf '%s\n' "${final##*/}" ;;
+    *) return 1 ;;
   esac
 }
 
@@ -45,7 +46,9 @@ get_latest_tag() {
     return
   fi
   http_get "$api_base/repos/$repo/releases/latest" "$tmpdir/latest.json" || return 1
-  sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$tmpdir/latest.json"
+  tag=$(sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$tmpdir/latest.json")
+  [ -n "$tag" ] || return 1
+  printf '%s\n' "$tag"
 }
 
 verify_asset() {
@@ -344,7 +347,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 if [ "$version" = latest ]; then
-  version=$(get_latest_tag) || fail 'Cannot determine the latest release. Pass --version vX.Y.Z.'
+  version=$(get_latest_tag) || fail 'Cannot determine the latest final release (none may be published yet). Pass --version vX.Y.Z, or a prerelease such as --version vX.Y.Z-rc.N.'
 fi
 version="${version#v}"
 case "$version" in

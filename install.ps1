@@ -14,11 +14,18 @@ function Get-LatestTag([string]$Repo) {
     $finalUri = $response.BaseResponse.ResponseUri
     if (-not $finalUri) { $finalUri = $response.BaseResponse.RequestMessage.RequestUri }
     $tag = ($finalUri.AbsolutePath.TrimEnd('/') -split '/')[-1]
-    if ($tag -and $tag -ne 'latest') { return $tag }
+    # Without a final release GitHub redirects /releases/latest to /releases.
+    if ($tag -match '^v[0-9]') { return $tag }
   } catch {
     Write-Verbose "Release redirect failed: $_"
   }
-  return (Invoke-RestMethod -Uri "$apiBase/repos/$Repo/releases/latest" -TimeoutSec 30).tag_name
+  try {
+    $tag = (Invoke-RestMethod -Uri "$apiBase/repos/$Repo/releases/latest" -TimeoutSec 30).tag_name
+  } catch {
+    Write-Verbose "Latest release lookup failed: $_"
+  }
+  if ($tag -match '^v[0-9]') { return $tag }
+  throw 'Cannot determine the latest final release (none may be published yet). Pass -Version vX.Y.Z, or a prerelease such as -Version vX.Y.Z-rc.N.'
 }
 
 function Get-VerifiedArtifact([string]$Name) {

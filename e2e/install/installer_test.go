@@ -72,6 +72,7 @@ done
 case "$url" in
   */repos/owner/name/releases/latest)
     printf 'api\n' >> "$REQUESTS"
+    if [ -n "${NO_FINAL:-}" ]; then exit 22; fi
     printf '{"tag_name":"v1.2.3"}\n' > "$output"
     ;;
   */owner/name/releases/latest)
@@ -133,6 +134,15 @@ func TestInstallShLatestFallsBackToAPIWhenRedirectUnavailable(t *testing.T) {
 	r.install(t, "", "LATEST_URL=http://files/owner/name/releases/latest")
 	if got := read(t, filepath.Join(r.root, "requests")); got != "redirect\napi\n" {
 		t.Fatalf("requests = %q", got)
+	}
+}
+
+// With only prereleases published, GitHub redirects /releases/latest to /releases.
+func TestInstallShLatestWithoutFinalReleaseExplainsHowToPickAVersion(t *testing.T) {
+	r := newInstallRun(t)
+	output, err := r.command("", "LATEST_URL=http://files/owner/name/releases", "NO_FINAL=1").CombinedOutput()
+	if err == nil || !strings.Contains(string(output), "Pass --version vX.Y.Z, or a prerelease") {
+		t.Fatalf("expected guidance: %v\n%s", err, output)
 	}
 }
 
