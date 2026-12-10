@@ -240,3 +240,4 @@
 - 23:59 CI d8aa7f5 全绿；在 d8aa7f5 打 v0.0.1-rc.9（含 teamsRequestSafety、安装器提示、升级矩阵、Windows 测试修复），release 会首次跑升级矩阵
 - 00:13 **v0.0.1-rc.9 已发布**，升级矩阵首次运行：从 rc.1/3/5/6/7/8 升级全部成功；已补 cxp 格式说明。本机状态：已安装 rc.8（helper 更新已装但未重启），运行 rc.6，0 个请求在跑。下一步：install.sh 装 rc.9，在 Pi Control 发 helper restart now（graph.py，control.id），重启后回归
 - 00:16 helper 现已运行 rc.9（daemon 日志 /tmp/pih-research/live-daemon9.log）。发现缺陷 B3：这个 helper 是 owner 早先用 nohup 启动的 `pih daemon run`，不在服务管理器下；`helper restart now` 让它退出后没有自行重新启动，Teams 中断约 1.5 分钟，owner 手动重新启动。待修：不受服务管理时 restart 应自行 re-exec（对照 cxp 行为）。
+- 00:16 回归用 work chat：/tmp/pih-live/subagent（id 在 /tmp/pih-research/live/subagent.id）
