@@ -224,3 +224,4 @@
 - **记录：cxp 同样存在租约 critical 缺陷（暂不处理）**：cxp origin/main 91d1f011 中，第 N 代心跳记录校验和损坏时，lease.go 跳过该记录，acquire.go 超时后允许接管，plan.go 在 Gap=true 时仍选第 N-1 代库，激活后 holder.go 的清理删除第 N 代库及其 WAL，已提交的任务、回执、投递记录永久丢失。复现：/tmp/pih-research/work/S2E-verification/cxp-lease.log；pih 已修（S2A：心跳校验失败时拒绝接管并保留最新库，测试 TestS2ADamagedHeartbeatCannotReplaceNewestStore）。
 - 17:30 第二批 CI（a78f51a）6 次：5 成功 1 失败——Windows TestS2EWindowsNodeLeaseUsesNativeProcessIdentity（Node 的 PowerShell 进程身份探测 2 s 超时，PowerShell 冷启动慢；生产中会导致会话锁取不到）。修复：新增隐藏命令 pih process-identity，Node 宿主与启动器优先用它（启动器现在也得到 PIH_CLI_PATH），PowerShell 只作后备并放宽到 15 s；Windows 原生两种路径各 5/5 通过。随机失败验证需在新提交上重新计数。
 - 17:30 E2E 分片按 e2e/scenarios/durations.txt 的耗时均衡（参考机三片合计 1088/1088/1079 s，183 个场景各出现一次）。推送后在同一提交上跑 6 次 CI 验证 0 随机失败，然后发 rc.7
+- 17:54 fbb0c9c 的 CI：shard 稳定性单测失败（我的分片改动让新场景会移动旧场景，已改为计划只依赖 durations 文件、未记录的场景按哈希分片）；macOS engine TestUncertainSteerRecoversWithoutReplay 偶发 SQLITE_BUSY（测试侧 DROP TRIGGER 抢不到写锁，改为重试直到成功）。取消 fbb0c9c 上剩余的运行，在新提交上重跑 6 次
