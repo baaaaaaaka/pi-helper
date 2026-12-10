@@ -236,3 +236,4 @@
 - 22:58 用户同意按计划继续：①release.yml 加"从已发布版本升级"矩阵（用旧版 release 的 install.sh 在隔离 HOME 安装旧版，旧版写入 teams auth 配置、代理/配置库等离线状态，再换成新构建，验证状态保留且命令正常；provider/secret 迁移仍由 rc3 夹具测试覆盖）；②提交后 CI → 打 rc.9（含 teamsRequestSafety 与安装器提示）；③本机用 install.sh --version v0.0.1-rc.9 安装（不走 API），用 graph.py 在 Pi Control 发 helper restart now 让 helper 空闲时重启；④Teams 回归（真实 pi-subagents 异步子代理不提前报完成、Ctrl+Shift+C、3 条未确认消息）；⑤请用户明确同意后把通过的 rc 提升为 v0.0.1 正式版（同一提交，cxp 格式说明）。
 - 23:00 release.yml 加升级矩阵（upgrade-matrix 列出最近 12 个已发布版本，upgrade 逐个从旧版安装→写状态→换新二进制→验证；publish 等待它）。本机从 rc.1/rc.3/rc.6/rc.8 升级均通过。推送等 CI 后打 rc.9
 - 23:27 CI 2c0fa84：Windows engine TestSwitchCoalescesAndUsesPendingInput 等待回答 933 s 超时（日志 /tmp/pih-research/flake-48574877471-*.log），排查中；rc.9 暂缓
+- 23:28 Windows engine 超时的原因：teamsRequestSafety 变长后，该测试的假 agent 把整段提示回显成答案，加上 Windows 长临时路径，超过假 channel 4096 字节单段上限被拒，测试一直等。改为该测试给续接轮返回短答案；Linux race 3/3、Windows 原生 3/3。推送等 CI → rc.9
