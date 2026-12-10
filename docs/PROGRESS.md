@@ -235,3 +235,4 @@
 - 22:53 另一个 agent 修改了 teamsRequestSafety（工作聊天新回合：先处理当前消息，再继续同一会话里未完成的任务，除非用户取消或切换任务；codex-helper 同步修改）。owner 核对：Control chat 用另一套提示不受影响；check.sh、引擎提示测试、E2E 提示场景、全量离线 E2E 183 全过；已提交推送（pih）。codex-helper 那边的改动仍未提交，由那个 agent 负责
 - 22:58 用户同意按计划继续：①release.yml 加"从已发布版本升级"矩阵（用旧版 release 的 install.sh 在隔离 HOME 安装旧版，旧版写入 teams auth 配置、代理/配置库等离线状态，再换成新构建，验证状态保留且命令正常；provider/secret 迁移仍由 rc3 夹具测试覆盖）；②提交后 CI → 打 rc.9（含 teamsRequestSafety 与安装器提示）；③本机用 install.sh --version v0.0.1-rc.9 安装（不走 API），用 graph.py 在 Pi Control 发 helper restart now 让 helper 空闲时重启；④Teams 回归（真实 pi-subagents 异步子代理不提前报完成、Ctrl+Shift+C、3 条未确认消息）；⑤请用户明确同意后把通过的 rc 提升为 v0.0.1 正式版（同一提交，cxp 格式说明）。
 - 23:00 release.yml 加升级矩阵（upgrade-matrix 列出最近 12 个已发布版本，upgrade 逐个从旧版安装→写状态→换新二进制→验证；publish 等待它）。本机从 rc.1/rc.3/rc.6/rc.8 升级均通过。推送等 CI 后打 rc.9
+- 23:27 CI 2c0fa84：Windows engine TestSwitchCoalescesAndUsesPendingInput 等待回答 933 s 超时（日志 /tmp/pih-research/flake-48574877471-*.log），排查中；rc.9 暂缓
