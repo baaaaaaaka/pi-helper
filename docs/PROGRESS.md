@@ -238,3 +238,4 @@
 - 23:27 CI 2c0fa84：Windows engine TestSwitchCoalescesAndUsesPendingInput 等待回答 933 s 超时（日志 /tmp/pih-research/flake-48574877471-*.log），排查中；rc.9 暂缓
 - 23:28 Windows engine 超时的原因：teamsRequestSafety 变长后，该测试的假 agent 把整段提示回显成答案，加上 Windows 长临时路径，超过假 channel 4096 字节单段上限被拒，测试一直等。改为该测试给续接轮返回短答案；Linux race 3/3、Windows 原生 3/3。推送等 CI → rc.9
 - 23:59 CI d8aa7f5 全绿；在 d8aa7f5 打 v0.0.1-rc.9（含 teamsRequestSafety、安装器提示、升级矩阵、Windows 测试修复），release 会首次跑升级矩阵
+- 00:13 **v0.0.1-rc.9 已发布**，升级矩阵首次运行：从 rc.1/3/5/6/7/8 升级全部成功；已补 cxp 格式说明。本机状态：已安装 rc.8（helper 更新已装但未重启），运行 rc.6，0 个请求在跑。下一步：install.sh 装 rc.9，在 Pi Control 发 helper restart now（graph.py，control.id），重启后回归
