@@ -194,3 +194,4 @@
 - 10:14 用户批准：量化随机失败、提速、release 不重跑 CI，并确保随机失败不再出现。ci.yml 加 workflow_dispatch（每次 dispatch 独立并发组），用于同一提交重复跑
 - 10:15 在提交 743814c 上触发 6 次 CI（1 push + 5 dispatch，id 在 /tmp/pih-research/flake-runs-743814c.txt）测随机失败率。派发 V1（engine/store 并行化、asr 注入时钟）与 V2（CI 分片、release 复用已通过的 CI）。之后：F11 本机负载下全量 -count=N 找漏网随机失败，再在新提交上重复跑 CI 5 次确认 0 随机失败
 - 10:36 随机失败测量（743814c）：run 48454907614 失败于 TestSuspendOnlyStopsClient（Linux 离线集成，终端矩阵）与 TestHistoryOpensSkillsAndReturnsToPicker（Windows）。汇总脚本 /tmp/pih-research/flake-report.py <run...>
+- 10:46 随机失败测量：已完成的 5 次中 3 次失败（TestSuspendOnlyStopsClient 2 次、Windows 两个各 1 次）→ 派发 F11（逐个负载复现找根因 + 全仓墙钟等待排查 + 非 V1 包 -count=20）
