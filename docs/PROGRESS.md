@@ -198,3 +198,4 @@
 - 10:56 743814c 上 6 次 CI 结果：成功 2、失败 4。随机失败：TestSuspendOnlyStopsClient（2 次）、TestSetupHTTPProxyBackendFailureStormCountsRawRequestsAndOneSignal（Windows）、TestHistoryOpensSkillsAndReturnsToPicker（Windows）、macOS 上 asr 与 engine 包撞 20 分钟包超时（一次；asr 本次 1200 s，之前 557 s，方差很大，需 V1 查是否有挂起）。V2 合并（原生 race 按 engine/store/asr/rest 分 4 个 job；E2E 分 3 片；安装/终端/Node 合同独立 job；release 改为核对该提交已有成功的 CI）。
 - 11:21 V2 后的首次 CI（48460494502）全绿，墙钟约 16 分钟（瓶颈 Windows engine 16.2 分钟、macOS store 14.9 分钟）。V1、F11 仍在运行
 - 11:30 F11 合并（3 个随机失败均找到根因：终端挂起测试的重接竞态、Windows 拒绝拨号晚于读取截止、Windows 临时目录清理早于 SQLite 刷新；本机负载下各 50/50；非 V1 包 -count=20、Node 各文件 20 轮、终端矩阵 10 轮全过；全仓墙钟排查 /tmp/pih-research/f11.29hJTO/wall-clock-audit.md）。等 V1
+- 12:00 V1 仍在运行（worktree 140 个改动）。恢复要点：V1 完成→accept.sh mod/V1（冲突用 merge-on-branch.sh）→推送→在新提交上 dispatch ci.yml 5 次（gh workflow run ci.yml --ref main）+ push 1 次→用 /tmp/pih-research/flake-report.py 汇总，要求 0 随机失败；有失败就再派 F12 修复并重复
