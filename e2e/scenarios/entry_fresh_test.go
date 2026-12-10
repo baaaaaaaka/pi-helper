@@ -80,6 +80,35 @@ func waitOutboxSettled(s *scenario, path string) {
 		if err := db.QueryRowContext(ctx, `SELECT count(*) FROM outbox WHERE state IN ('queued','sending','unknown')`).Scan(&pending); err != nil {
 			return false, err.Error()
 		}
-		return pending == 0, fmt.Sprintf("%d pending deliveries", pending)
+		if pending != 0 {
+			return false, fmt.Sprintf("%d pending deliveries", pending)
+		}
+		return titlesSettled(ctx, s, db)
 	})
+}
+
+// titlesSettled reports whether every work chat's stored title matches its
+// Teams topic. A rename that reached Teams but not the store yet would be
+// sent again after the restart (the PATCH is idempotent), adding a second
+// identical rename to the transcript.
+func titlesSettled(ctx context.Context, s *scenario, db *sql.DB) (bool, string) {
+	topics := map[string]string{}
+	for _, c := range s.Graph.Chats() {
+		topics[c.ID] = c.Topic
+	}
+	rows, err := db.QueryContext(ctx, `SELECT ext_chat_id, COALESCE(title, '') FROM conversations WHERE kind = 'work' AND state <> 'closed' AND ext_chat_id IS NOT NULL`)
+	if err != nil {
+		return false, err.Error()
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var chat, title string
+		if err := rows.Scan(&chat, &title); err != nil {
+			return false, err.Error()
+		}
+		if topic, ok := topics[chat]; ok && topic != title {
+			return false, fmt.Sprintf("chat title %q not yet stored (store has %q)", topic, title)
+		}
+	}
+	return true, ""
 }
