@@ -20,12 +20,14 @@ concurrency:
 
 jobs:
   native:
-    name: Native checks (${{ matrix.os }})
+    name: Native checks (${{ matrix.os }}, ${{ matrix.shard }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.os == 'macos-15' && 40 || 30 }}
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+        shard: [engine, store, asr, rest]
         include:
           - { os: ubuntu-24.04, runner: ubuntu-24.04 }
           # Use the Intel pool while keeping the macOS 15 check name.
@@ -45,12 +47,13 @@ jobs:
         with:
           go-version: '1.26.3'
       - name: Install Go complexity checker
+        if: matrix.shard == 'rest'
         run: go install github.com/fzipp/gocyclo/cmd/gocyclo@v0.6.0
       - name: Static checks
-        if: runner.os != 'Windows'
+        if: matrix.shard == 'rest' && runner.os != 'Windows'
         run: ./scripts/check.sh
       - name: Static checks on Windows
-        if: runner.os == 'Windows'
+        if: matrix.shard == 'rest' && runner.os == 'Windows'
         run: |
           # The full Go file list exceeds the Windows process command-line limit.
           batch_bytes=16000
@@ -73,34 +76,38 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.21.1'
+      - name: Verify Go race shard coverage
+        if: matrix.shard == 'rest'
+        env:
+          CGO_ENABLED: '1'
+        run: bash scripts/ci-race.sh --check
       - name: Go race tests
         env:
           CGO_ENABLED: '1'
-        run: |
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            # Concurrent SQLite test fixtures share the runner's disk.
-            go test -race -count=1 -parallel=2 -timeout=20m ./...
-          elif [[ "$RUNNER_OS" == macOS ]]; then
-            # Engine and store both exceeded 10 minutes with concurrent SQLite fixtures.
-            go test -race -count=1 -p=2 -parallel=4 -timeout=20m ./...
-          else
-            go test -race -count=1 -timeout=20m ./...
-          fi
+          RACE_SHARD: ${{ matrix.shard }}
+        run: bash scripts/ci-race.sh "$RACE_SHARD"
       - name: History TUI latency budgets
-        if: runner.os == 'Linux'
+        if: matrix.shard == 'rest' && runner.os == 'Linux'
         run: >-
           go test -count=1 -p=1 -parallel=1 -v ./e2e/perf
           -run '^(TestHistoryAtScale|TestTUIReplay)$' -args -history-budgets
       - name: Store index build measurements
-        if: runner.os == 'Linux'
+        if: matrix.shard == 'rest' && runner.os == 'Linux'
         run: >-
           go test -run '^$' -bench '^BenchmarkPendingIndexBuildAndSize$'
           -benchtime=1x -benchmem ./internal/core/store
       - name: Release index tests
-        if: runner.os == 'Linux'
+        if: matrix.shard == 'rest' && runner.os == 'Linux'
         run: python3 -B .github/workflows/test_release_update_index.py
+      - name: Workflow partition and release gate tests
+        if: matrix.shard == 'rest' && runner.os == 'Linux'
+        env:
+          CGO_ENABLED: '1'
+        run: |
+          python3 -B .github/workflows/test_ci_shards.py
+          python3 -B .github/workflows/test_release_ci.py
       - name: Portable Node and Pi tests
-        if: runner.os != 'Linux'
+        if: matrix.shard == 'rest' && runner.os != 'Linux'
         env:
           PI_OFFLINE: '1'
         run: |
@@ -134,22 +141,42 @@ jobs:
           GOARCH: ${{ matrix.goarch }}
         run: go build -trimpath -o "$RUNNER_TEMP/" ./cmd/pih
 
-  linux-offline:
-    name: Linux offline integration
-    # The install wrapper bind-mounts the runner's xz into Debian bookworm.
+  linux-scenarios:
+    name: Linux scenarios (shard ${{ matrix.index }})
+    strategy:
+      fail-fast: false
+      matrix:
+        index: [0, 1, 2]
+    uses: ./.github/workflows/linux-offline.yml
+    with:
+      suite: scenarios
+      shard: ${{ matrix.index }}
+
+  linux-install:
+    name: Linux install journey
+    uses: ./.github/workflows/linux-offline.yml
+    with:
+      suite: install
+
+  linux-terminal:
+    name: Linux terminal matrix
+    uses: ./.github/workflows/linux-offline.yml
+    with:
+      suite: terminal
+
+  linux-contracts:
+    name: Linux Node and Pi contracts
+    uses: ./.github/workflows/linux-offline.yml
+    with:
+      suite: contracts
+
+  linux-perf:
+    name: Linux short performance suite
     runs-on: ubuntu-22.04
-    timeout-minutes: 45
-    env:
-      CXP_BASELINE: 91d1f01125cd5c866c6cf96c075c16825c2dc90e
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          repository: baaaaaaaka/codex-helper
-          ref: ${{ env.CXP_BASELINE }}
-          path: .cxp-baseline
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
@@ -157,32 +184,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.21.1'
-      - name: Prepare offline fixtures
-        run: |
-          dev="$RUNNER_TEMP/pih-assets"
-          printf 'PIH_DEV_ASSETS=%s\n' "$dev" >> "$GITHUB_ENV"
-          mkdir -p "$dev" "$RUNNER_TEMP"/{scenarios,terminal,install,contracts}
-          ln -s "$(dirname "$(dirname "$(readlink -f "$(command -v node)")")")" "$dev/node"
-          npm install --global --prefix "$RUNNER_TEMP/pi-1.8.0" --ignore-scripts --no-audit --no-fund @earendil-works/pi-coding-agent@1.8.0
-          ln -s "$RUNNER_TEMP/pi-1.8.0" "$dev/pi-1.8.0"
-          curl -fsSL -o "$dev/node.tar.xz" https://nodejs.org/dist/v22.21.1/node-v22.21.1-linux-x64.tar.xz
-          git -C .cxp-baseline update-ref refs/remotes/origin/main "$CXP_BASELINE"
-          # The scenario wrapper mounts this fixed path for the frozen corpus.
-          sudo mkdir -p /home/baka/project
-          sudo ln -s "$PWD/.cxp-baseline" /home/baka/project/codex-helper
-          go mod download
-          docker pull golang:1.25.11-bookworm
-          docker build -t pih-e2e:tmux -f .github/workflows/offline.Dockerfile .github/workflows
-      - name: Node and core Pi contract tests
-        run: |
-          bash .github/workflows/run-pi-contracts.sh all "$RUNNER_TEMP/contracts" "$RUNNER_TEMP/pi-1.8.0"
-      - name: Offline scenarios with shared Node cache and cold control
-        env:
-          PIH_E2E_COLD_CONTROL: "1"
-        run: ./scripts/e2e-container.sh "$RUNNER_TEMP/scenarios" -timeout=30m -parallel=4
-      - name: Terminal matrix
-        run: bash e2e/terminal/run.sh "$RUNNER_TEMP/terminal"
-      - name: Install journey
-        run: ./e2e/install/container.sh "$RUNNER_TEMP/install"
       - name: Short performance suite
         run: go test -race -short -count=1 ./e2e/perf/...

@@ -1,0 +1,75 @@
+name: Linux offline test suite
+
+on:
+  workflow_call:
+    inputs:
+      suite:
+        required: true
+        type: string
+      shard:
+        type: number
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # The install wrapper bind-mounts the runner's xz into Debian bookworm.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      CXP_BASELINE: 91d1f01125cd5c866c6cf96c075c16825c2dc90e
+      SUITE: ${{ inputs.suite }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.3'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.21.1'
+      - name: Prepare offline fixtures
+        run: |
+          dev="$RUNNER_TEMP/pih-assets"
+          printf 'PIH_DEV_ASSETS=%s\n' "$dev" >> "$GITHUB_ENV"
+          mkdir -p "$dev" "$RUNNER_TEMP/$SUITE"
+          ln -s "$(dirname "$(dirname "$(readlink -f "$(command -v node)")")")" "$dev/node"
+          npm install --global --prefix "$dev/pi-1.8.0" --ignore-scripts --no-audit --no-fund @earendil-works/pi-coding-agent@1.8.0
+          go mod download
+          docker pull golang:1.25.11-bookworm
+      - uses: actions/checkout@v4
+        if: inputs.suite == 'scenarios'
+        with:
+          repository: baaaaaaaka/codex-helper
+          ref: ${{ env.CXP_BASELINE }}
+          path: .cxp-baseline
+          persist-credentials: false
+      - name: Prepare frozen scenario corpus
+        if: inputs.suite == 'scenarios'
+        run: |
+          git -C .cxp-baseline update-ref refs/remotes/origin/main "$CXP_BASELINE"
+          # The scenario wrapper mounts this fixed path for the frozen corpus.
+          sudo mkdir -p /home/baka/project
+          sudo ln -s "$PWD/.cxp-baseline" /home/baka/project/codex-helper
+      - name: Build the offline test image
+        if: inputs.suite == 'scenarios' || inputs.suite == 'terminal'
+        run: docker build -t pih-e2e:tmux -f .github/workflows/offline.Dockerfile .github/workflows
+      - name: Run offline suite
+        env:
+          SCENARIO_SHARD: ${{ inputs.shard }}
+          # Keep the cold and warm R-1-2-3 verdicts on the same calibrated runner.
+          PIH_E2E_COLD_CONTROL: ${{ inputs.shard == 2 && '1' || '0' }}
+        run: |
+          scratch="$RUNNER_TEMP/$SUITE"
+          case "$SUITE" in
+            scenarios) ./scripts/e2e-container.sh "$scratch" --shard "$SCENARIO_SHARD" -timeout=30m -parallel=4 ;;
+            terminal) bash e2e/terminal/run.sh "$scratch" ;;
+            contracts) bash .github/workflows/run-pi-contracts.sh all "$scratch" "$PIH_DEV_ASSETS/pi-1.8.0" ;;
+            install)
+              curl -fsSL -o "$PIH_DEV_ASSETS/node.tar.xz" https://nodejs.org/dist/v22.21.1/node-v22.21.1-linux-x64.tar.xz
+              ./e2e/install/container.sh "$scratch"
+              ;;
+            *) echo "Unknown Linux offline suite: $SUITE" >&2; exit 2 ;;
+          esac
