@@ -201,3 +201,4 @@
 - 12:00 V1 仍在运行（worktree 140 个改动）。恢复要点：V1 完成→accept.sh mod/V1（冲突用 merge-on-branch.sh）→推送→在新提交上 dispatch ci.yml 5 次（gh workflow run ci.yml --ref main）+ push 1 次→用 /tmp/pih-research/flake-report.py 汇总，要求 0 随机失败；有失败就再派 F12 修复并重复
 - 12:19 V1 合并（4 核下 engine 466→161 s、store 216→57 s、asr 169→46 s，合计降 69%；负载下 -count=10 全过）。推送，并在新提交上跑 6 次 CI 验证 0 随机失败
 - 12:41 7ccf92c 的 6 次 CI：已出 1 次失败——E2E TestSilenceHintsAndNoStallKill（静默提示次数依赖墙钟）。等其余结果后一起派 F12
+- 12:56 7ccf92c 的 6 次 CI：4 成功 2 失败。新随机失败：TestSilenceHintsAndNoStallKill（墙钟）、TestPendingQuestionLinksLargeHistoryReadOnly（V1 并行化后包级注入泄漏）、TestHelperRestartDrain（CPU 预算余量不足）→ F12
