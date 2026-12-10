@@ -196,3 +196,4 @@
 - 10:36 随机失败测量（743814c）：run 48454907614 失败于 TestSuspendOnlyStopsClient（Linux 离线集成，终端矩阵）与 TestHistoryOpensSkillsAndReturnsToPicker（Windows）。汇总脚本 /tmp/pih-research/flake-report.py <run...>
 - 10:46 随机失败测量：已完成的 5 次中 3 次失败（TestSuspendOnlyStopsClient 2 次、Windows 两个各 1 次）→ 派发 F11（逐个负载复现找根因 + 全仓墙钟等待排查 + 非 V1 包 -count=20）
 - 10:56 743814c 上 6 次 CI 结果：成功 2、失败 4。随机失败：TestSuspendOnlyStopsClient（2 次）、TestSetupHTTPProxyBackendFailureStormCountsRawRequestsAndOneSignal（Windows）、TestHistoryOpensSkillsAndReturnsToPicker（Windows）、macOS 上 asr 与 engine 包撞 20 分钟包超时（一次；asr 本次 1200 s，之前 557 s，方差很大，需 V1 查是否有挂起）。V2 合并（原生 race 按 engine/store/asr/rest 分 4 个 job；E2E 分 3 片；安装/终端/Node 合同独立 job；release 改为核对该提交已有成功的 CI）。
+- 11:21 V2 后的首次 CI（48460494502）全绿，墙钟约 16 分钟（瓶颈 Windows engine 16.2 分钟、macOS store 14.9 分钟）。V1、F11 仍在运行
