@@ -159,6 +159,13 @@ func TestSwitchCoalescesAndUsesPendingInput(t *testing.T) {
 	r.ch.PostUser(work, "model use model-c high")
 	r.ch.PostUser(work, "keep the original scope")
 	r.wait("latest setting committed", func() bool { return len(r.own(work, "Target model: Model C (`model-c`)")) > 0 })
+	// The default fake answer echoes the whole prompt; two envelopes with long Windows
+	// temp paths exceed the fake channel's part limit, so answer briefly.
+	a.mu.Lock()
+	a.outcome = func(TurnRequest) (TurnOutcome, error) {
+		return TurnOutcome{CodexTurnID: "turn-continued", Status: StatusCompleted, Final: "ANSWER to the continuation"}, nil
+	}
+	a.mu.Unlock()
 	release()
 	r.wait("continuation with updates", func() bool { return len(a.runLog()) == 2 })
 	runs := a.runLog()
