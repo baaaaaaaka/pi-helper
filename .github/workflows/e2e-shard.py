@@ -1,14 +1,16 @@
 """Read `go test -list` output and print an exact -run pattern for one shard.
 
 Shards are balanced by the recorded scenario durations (e2e/scenarios/durations.txt):
-the longest scenarios are placed first, each on the shard with the least work so far.
-The cold-cache control runs a second time in shard 2, so that shard starts with its cost.
+the longest recorded scenarios are placed first, each on the shard with the least work so
+far. The cold-cache control runs a second time in shard 2, so that shard starts with its
+cost. The plan depends only on the durations file, so a new scenario never moves existing
+ones; a scenario without a recorded duration goes to the shard its name hashes to.
 """
 
 import argparse
+import hashlib
 import pathlib
 import re
-import statistics
 import sys
 
 
@@ -29,7 +31,8 @@ def main():
     if len(listing) > MAX_LISTING_BYTES:
         parser.error("scenario test listing is too large")
     names = {line for line in listing.decode().splitlines() if re.fullmatch(r"Test\w*", line)}
-    selected = sorted(name for name, shard in assign(names, durations()).items() if shard == args.index)
+    plan = assign(durations())
+    selected = sorted(name for name in names if plan.get(name, hash_shard(name)) == args.index)
     if not selected:
         parser.error(f"shard {args.index} selected no tests")
     pattern = "^(" + "|".join(selected) + ")$"
@@ -47,21 +50,24 @@ def durations():
     return known
 
 
-def assign(names, known):
-    median = statistics.median(known.values()) if known else 1.0
-    cost = {name: known.get(name, median) for name in names}
+def assign(known):
     load = [0.0] * SHARD_COUNT
     shards = {}
-    if COLD_CONTROL in cost:
+    if COLD_CONTROL in known:
         shards[COLD_CONTROL] = COLD_SHARD
-        load[COLD_SHARD] += 2 * cost[COLD_CONTROL]
-    for name in sorted(cost, key=lambda n: (-cost[n], n)):
+        load[COLD_SHARD] += 2 * known[COLD_CONTROL]
+    for name in sorted(known, key=lambda n: (-known[n], n)):
         if name in shards:
             continue
         index = min(range(SHARD_COUNT), key=lambda i: (load[i], i))
         shards[name] = index
-        load[index] += cost[name]
+        load[index] += known[name]
     return shards
+
+
+def hash_shard(name):
+    digest = hashlib.sha256(name.encode()).digest()
+    return int.from_bytes(digest[:4], "big") % SHARD_COUNT
 
 
 if __name__ == "__main__":
