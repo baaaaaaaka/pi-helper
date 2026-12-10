@@ -8,12 +8,14 @@ on:
   pull_request:
     paths-ignore: ['docs/**', 'tasks/**', '*.md']
   workflow_call:
+  # Repeated runs on one commit measure flaky tests; each dispatch keeps its own group.
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
