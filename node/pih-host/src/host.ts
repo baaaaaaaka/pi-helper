@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { subagentBackground } from "./background.ts";
+import { routeClipboard } from "./clipboard.ts";
 import type { AgentSession, AgentSessionRuntime, CreateAgentSessionRuntimeFactory, ExtensionFactory, ScopedModel, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { Submissions } from "../../pih-control/src/submission.ts";
 import { protectRename } from "../../pih-control/src/session-selector.ts";
@@ -198,6 +199,7 @@ export async function createHost(options: HostOptions) {
     const barrier = installWriteBarrier(options.sessionRoot, options);
     const activity = new HostActivity(options.now);
     const terminal = new VirtualTerminal(activity.touch);
+    routeClipboard(terminal);
     const report: HostOptions["report"] = (event) => {
         if (event.type !== "fault") activity.touch();
         options.report(event);
