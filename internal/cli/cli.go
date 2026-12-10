@@ -69,7 +69,7 @@ func (opts *rootOptions) command() *cobra.Command {
 		newUpgradeCmd(opts), newSelftestCmd(opts), newInstallBootstrapCmd(opts), newHistoryCmd(opts), newSkillsCmd(),
 		newDaemonCmd(opts), newOpenCmd(),
 		newTuiCmd(opts, "Browse Pi history in a terminal UI"),
-		newDelegateCmd(opts),
+		newDelegateCmd(opts), newProcessIdentityCmd(),
 	)
 	rejectUnknownSubcommands(cmd)
 	return cmd

@@ -55,3 +55,12 @@ func IsBatch(getenv func(string) string) bool {
 func (id Ident) sameMachine(r Record) bool {
 	return strings.EqualFold(r.Host, id.Host) && r.Boot != "" && r.Boot == id.Boot && r.PIDNS == id.PIDNS
 }
+
+// ProcessState is how another process looks to the lease: "missing", or its
+// start time ("" when the platform cannot tell).
+func ProcessState(pid int) (alive bool, start string) {
+	if !pidAlive(pid) {
+		return false, ""
+	}
+	return true, startTime(pid)
+}

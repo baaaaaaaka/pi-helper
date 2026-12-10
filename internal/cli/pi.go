@@ -129,7 +129,11 @@ func (r *cliRuntime) runPiLauncher(cmd *cobra.Command, args []string) error {
 	if _, err := os.Stat(script); err != nil {
 		return fmt.Errorf("Pi launcher: %w", err)
 	}
-	return r.runPiScript(cmd, script, args, "PIH_PI_ENTRY="+r.entry)
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	return r.runPiScript(cmd, script, args, "PIH_PI_ENTRY="+r.entry, "PIH_CLI_PATH="+self)
 }
 
 func (r *cliRuntime) runPi(cmd *cobra.Command, args []string) error {

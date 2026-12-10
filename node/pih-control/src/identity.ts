@@ -58,7 +58,25 @@ export function darwinProcessCommand(pid: number) {
     return darwinProbe("/bin/ps", ["-ww", "-p", String(pid), "-o", "command="]);
 }
 
+// PowerShell's cold start can exceed several seconds on a busy machine; it is only the fallback.
+const POWERSHELL_PROBE_MS = 15_000;
+
+// [boot, start]: the pih CLI reads both with the same Windows calls as the Go lease.
+function pihProbe(cli: string, pid: number) {
+    const result = spawnSync(cli, ["process-identity", String(pid)],
+        { encoding: "utf8", windowsHide: true, maxBuffer: MAX_PROCESS_OUTPUT, timeout: PROCESS_PROBE_MS });
+    if (result.error) throw result.error;
+    if (result.status !== 0) throw new Error("pih process probe: " + result.stderr.trim());
+    const [boot = "", start = ""] = result.stdout.trim().split(/\r?\n/);
+    return [boot, start];
+}
+
 function windowsProbe(pid: number, readBoot = "") {
+    const cli = process.env.PIH_CLI_PATH;
+    if (cli && win32.isAbsolute(cli)) {
+        const [boot, start] = pihProbe(cli, pid);
+        return readBoot ? [boot, start] : [start];
+    }
     const root = process.env.SystemRoot;
     if (!root || !win32.isAbsolute(root)) throw new Error("Windows SystemRoot is unavailable");
     const shell = win32.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
@@ -69,7 +87,7 @@ if ($null -eq $p) { 'missing' } else {
     catch { 'unknown' }
 }`;
     const result = spawnSync(shell, ["-NoProfile", "-NonInteractive", "-Command", script],
-        { encoding: "utf8", windowsHide: true, maxBuffer: MAX_PROCESS_OUTPUT, timeout: PROCESS_PROBE_MS });
+        { encoding: "utf8", windowsHide: true, maxBuffer: MAX_PROCESS_OUTPUT, timeout: POWERSHELL_PROBE_MS });
     if (result.error) throw result.error;
     if (result.status !== 0) throw new Error("Windows process probe: " + result.stderr.trim());
     return result.stdout.trim().split(/\r?\n/);
