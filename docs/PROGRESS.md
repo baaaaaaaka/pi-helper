@@ -213,3 +213,4 @@
 - 14:51 网关仍故障（codex_failure: HTML response omitted）；本机 E2E 压力轮已 270 次通过、0 失败
 - 15:11 本机 E2E 压力轮完成：537 次 0 失败。网关仍故障；owner 本机复现 F13：GOAL-ARTIFACTS 场景 4 核负载 -count=30（/tmp/pih-research/e2e-goal.jsonl）
 - 15:34 网关仍故障（codex 显示已登录 ChatGPT，cxp run 下所有模型返回 HTML response omitted）。F13 在本机已复现 1/30，复现方法写进 tasks/F13.md；网关恢复后重派 F13
+- 15:56 owner 自己修 F13（网关仍故障）：根因是测试在重启前只等 outbox，没等标题写回 store；改名已到 Teams、未写 store 时 SUT 被停，重启后同值改名再发一次。waitOutboxSettled 增加 titlesSettled（32 个重启场景受益）。修复后 4 核负载 24/24 通过（修复前 1/30 失败）
