@@ -1,6 +1,56 @@
 {
-  "generated_at": "2026-12-10T10:38:26Z",
+  "generated_at": "2026-12-10T11:22:35Z",
   "releases": [
+    {
+      "assets": [
+        {
+          "name": "checksums.txt"
+        },
+        {
+          "name": "install.ps1"
+        },
+        {
+          "name": "install.sh"
+        },
+        {
+          "name": "pih-auto-update-p2.txt"
+        },
+        {
+          "name": "pih_0.0.1-rc.8_darwin_amd64"
+        },
+        {
+          "name": "pih_0.0.1-rc.8_darwin_arm64"
+        },
+        {
+          "name": "pih_0.0.1-rc.8_linux_amd64"
+        },
+        {
+          "name": "pih_0.0.1-rc.8_linux_arm64"
+        },
+        {
+          "name": "pih_0.0.1-rc.8_windows_amd64.exe"
+        },
+        {
+          "name": "pih_0.0.1-rc.8_windows_arm64.exe"
+        },
+        {
+          "name": "pih_runtime_0.0.1-rc.8.tar.gz"
+        },
+        {
+          "name": "teams-auth-bootstrap.ps1"
+        },
+        {
+          "name": "teams-auth-bootstrap.sh"
+        }
+      ],
+      "draft": false,
+      "name": "v0.0.1-rc.8",
+      "prerelease": true,
+      "priority": "p2",
+      "published_at": "2026-12-10T11:22:24Z",
+      "tag_name": "v0.0.1-rc.8",
+      "version": "0.0.1-rc.8"
+    },
     {
       "assets": [
         {
