@@ -227,3 +227,4 @@
 - 17:54 fbb0c9c 的 CI：shard 稳定性单测失败（我的分片改动让新场景会移动旧场景，已改为计划只依赖 durations 文件、未记录的场景按哈希分片）；macOS engine TestUncertainSteerRecoversWithoutReplay 偶发 SQLITE_BUSY（测试侧 DROP TRIGGER 抢不到写锁，改为重试直到成功）。取消 fbb0c9c 上剩余的运行，在新提交上重跑 6 次
 - 18:15 6217d3f：已完成 2 次全部成功，其余运行中
 - 18:35 6217d3f 上 6 次 CI 全部成功（墙钟约 9–10 分钟，场景三片 7.6–8.9 分钟已均衡）。在 6217d3f 打 v0.0.1-rc.7（含 B1 后台子代理、B2 剪贴板、Windows 进程身份、分片均衡）
+- 18:40 **v0.0.1-rc.7 已发布**（release 4 分钟完成，复用已通过的 CI）
