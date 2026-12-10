@@ -18,6 +18,7 @@ import (
 // the background reads took every token and the label was dropped after
 // its tries (CATCHUP-LIVE).
 func TestAnEditWaitingForAReadGoesBeforeTheBackgroundReads(t *testing.T) {
+	t.Parallel()
 	clk := &testClock{t: time.Unix(10_000, 0)}
 	e := priorityEngine()
 	e.now = clk.now
@@ -71,6 +72,7 @@ func TestAnEditWaitingForAReadGoesBeforeTheBackgroundReads(t *testing.T) {
 }
 
 func TestQueueEditLastMovesMarkerBehindMessageStatusEdit(t *testing.T) {
+	t.Parallel()
 	e := priorityEngine()
 	e.queueEdit(5, chatEdit{key: "question-marker", what: "old marker"})
 	e.queueEdit(5, chatEdit{key: "question:1", what: "question status"})
@@ -87,6 +89,7 @@ func TestQueueEditLastMovesMarkerBehindMessageStatusEdit(t *testing.T) {
 // a failed try: it is tried again with backoff for editDeferFor, also
 // after more deferrals than editTries, and dropped only then.
 func TestADeferredEditIsRetriedUntilItsDeferralWindowEnds(t *testing.T) {
+	t.Parallel()
 	clk := &testClock{t: time.Unix(10_000, 0)}
 	e := priorityEngine()
 	e.now = clk.now
@@ -136,6 +139,7 @@ func TestADeferredEditIsRetriedUntilItsDeferralWindowEnds(t *testing.T) {
 // A real failure still counts: an edit that fails editTries times is
 // dropped.
 func TestAFailingEditIsDroppedAfterItsTries(t *testing.T) {
+	t.Parallel()
 	clk := &testClock{t: time.Unix(10_000, 0)}
 	e := priorityEngine()
 	e.now = clk.now

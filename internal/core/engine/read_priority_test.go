@@ -43,6 +43,7 @@ func (e *Engine) addConv(id int64, cs *convState) *convState {
 // after every start-up read (due at the start) and waited 184 s in the
 // real-store run.
 func TestLiveReadsGoBeforeTheCatchUpsBackgroundReads(t *testing.T) {
+	t.Parallel()
 	t0 := time.Unix(10_000, 0)
 	now := t0.Add(30 * time.Second)
 	e := priorityEngine()
@@ -89,6 +90,7 @@ func TestLiveReadsGoBeforeTheCatchUpsBackgroundReads(t *testing.T) {
 // chat's overdue poll (engine test TestProgressCoalescedWhileWritesArePaced
 // saw the prompt read 4 s late when polls were background reads).
 func TestPollingModeReadsMostOverdueFirst(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(10_000, 0)
 	e := priorityEngine()
 	e.scanner = nil
@@ -104,6 +106,7 @@ func TestPollingModeReadsMostOverdueFirst(t *testing.T) {
 // Live reads never starve the background: while live reads keep coming,
 // every fourth read is the oldest background read (liveReadsInARow).
 func TestBackgroundReadsGetEveryFourthReadWhileLiveReadsWait(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(10_000, 0)
 	e := priorityEngine()
 	for id := int64(1); id <= 8; id++ {
@@ -133,6 +136,7 @@ func TestBackgroundReadsGetEveryFourthReadWhileLiveReadsWait(t *testing.T) {
 // one that was already running; a later scan that shows only the helper's
 // own post keeps a pending live flag.
 func TestLiveFlagSurvivesAReadThatStartedBeforeIt(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(10_000, 0)
 	e := priorityEngine()
 	cs := e.addConv(1, &convState{ownPosts: []string{"own-1", "own-2"}, nextRead: now.Add(time.Hour), lastActivity: now})
@@ -188,6 +192,7 @@ func finishRead(e *Engine, cs *convState, gen uint64, now time.Time) {
 // chat reads in the 12-minute idle window instead of about 520). The
 // interval of a safety read must not depend on where it falls in time.
 func TestSafetyReadsSpreadOverTheWindow(t *testing.T) {
+	t.Parallel()
 	period := ProductionTiming().SafetyRead
 	t0 := time.Date(2026, 11, 5, 9, 0, 0, 0, time.UTC)
 	const chats, waves = 362, 6
@@ -244,6 +249,7 @@ func TestSafetyReadsSpreadOverTheWindow(t *testing.T) {
 // an idle chat in scan mode gets a safety read: the control chat and polled
 // chats keep their poll interval.
 func TestOnlyIdleChatsTakeASafetyRead(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(10_000, 0)
 	e := priorityEngine()
 	e.now = func() time.Time { return now }

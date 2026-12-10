@@ -7,6 +7,7 @@ import (
 )
 
 func TestS2ARelocateSourceMovesQueuedImport(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	old := filepath.Join(t.TempDir(), "old.jsonl")
 	newPath := filepath.Join(t.TempDir(), "new.jsonl")

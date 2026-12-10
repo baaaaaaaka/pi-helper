@@ -8,6 +8,7 @@ import (
 )
 
 func TestEngineAdditions(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	var conv, in, turn int64
 	mustT(t, s.Update(func(tx *Tx) error {
@@ -89,6 +90,7 @@ func TestEngineAdditions(t *testing.T) {
 }
 
 func TestLatestQuestionMarkerIncludesUserMirrorsAndHelperNotices(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	var conv int64
 	mustT(t, s.Update(func(tx *Tx) error {
@@ -154,6 +156,7 @@ func TestLatestQuestionMarkerIncludesUserMirrorsAndHelperNotices(t *testing.T) {
 }
 
 func TestQueuedTurnConvs(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	var a, b, c int64
 	mustT(t, s.Update(func(tx *Tx) error {
@@ -198,6 +201,7 @@ WHERE state IN ('queued','starting','running') AND state = 'queued' ORDER BY con
 // turn, with one prepared statement: same ids, same rows, unchanged rows
 // not rewritten, a negative offset refused.
 func TestUpsertSourcesIsUpsertSourceInBulk(t *testing.T) {
+	t.Parallel()
 	one, _ := openTest(t)
 	bulk, _ := openTest(t)
 	batches := [][]TranscriptSource{
@@ -276,6 +280,7 @@ func TestUpsertSourcesIsUpsertSourceInBulk(t *testing.T) {
 }
 
 func TestQuestionMarkerTargetUsesDeliveryTimeRatherThanQueueOrder(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		created int64
@@ -323,6 +328,7 @@ func TestQuestionMarkerTargetUsesDeliveryTimeRatherThanQueueOrder(t *testing.T) 
 }
 
 func TestQuestionMarkerReceiptIsLatest(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	conv := newWork(t, s, "receipt-order")
 	mustT(t, s.Update(func(tx *Tx) error {

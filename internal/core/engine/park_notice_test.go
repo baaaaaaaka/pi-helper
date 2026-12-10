@@ -10,6 +10,7 @@ import (
 // forms of park say so, and a message sent while parked does run after
 // `r <session>`.
 func TestParkNoticeSaysParkedMessagesRunAfterTheWake(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	ctl := r.control()
 	work := r.newWork(t.TempDir())

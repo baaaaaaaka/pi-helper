@@ -1034,6 +1034,10 @@ func (e *Engine) activeChatsText() string {
 // resolveUserPath is v0.1.20's resolveUserWorkspacePath: quotes removed,
 // `~` and $VARS expanded, a relative path made absolute.
 func resolveUserPath(raw string) (string, error) {
+	return resolveUserPathWithEnv(raw, os.Getenv)
+}
+
+func resolveUserPathWithEnv(raw string, getenv func(string) string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if u, ok := unquotePath(raw); ok {
 		raw = u
@@ -1055,7 +1059,7 @@ func resolveUserPath(raw string) (string, error) {
 			raw = filepath.Join(home, strings.TrimPrefix(raw, "~/"))
 		}
 	}
-	abs, err := filepath.Abs(os.ExpandEnv(raw))
+	abs, err := filepath.Abs(os.Expand(raw, getenv))
 	if err != nil {
 		return "", err
 	}

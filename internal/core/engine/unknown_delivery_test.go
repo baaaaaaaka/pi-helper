@@ -16,6 +16,7 @@ import (
 // Imported or partially initialized state can contain work without a control
 // conversation. Recovery must create the warning destination before using it.
 func TestUnknownRecoveryCreatesControlBeforeWarning(t *testing.T) {
+	t.Parallel()
 	s, err := store.Open(filepath.Join(t.TempDir(), "core.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -83,6 +84,7 @@ func (c heldReadBack) ReadBack(ctx context.Context, _ string, _ time.Time) ([]ch
 }
 
 func TestUnknownMirrorAllowsCommandsAndNextTaskWithoutReadBack(t *testing.T) {
+	t.Parallel()
 	entered := make(chan struct{}, 1)
 	r := newRig(t, func(c *Config) { quickResolve(c); c.Channel = heldReadBack{c.Channel, entered} })
 	work := r.newWork(t.TempDir())
@@ -132,6 +134,7 @@ func TestUnknownMirrorAllowsCommandsAndNextTaskWithoutReadBack(t *testing.T) {
 }
 
 func TestUnknownProgressDoesNotBackpressureTranscript(t *testing.T) {
+	t.Parallel()
 	sessions := t.TempDir()
 	r := newRig(t, func(c *Config) {
 		c.SessionsDir = sessions
@@ -200,6 +203,7 @@ func waitFinalSendCommitted(r *rig, conv int64) {
 }
 
 func TestUnknownFinalDoesNotAnnounceAnAnswerReady(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, quickResolve)
 	work := r.newWork(t.TempDir())
 	attempts := absentSends(r, "ANSWER to lost final", 1)

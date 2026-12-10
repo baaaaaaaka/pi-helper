@@ -14,6 +14,7 @@ import (
 // Put a message into the store after the runner's empty steer check but
 // before its start transaction. No goroutine scheduling or sleeps are needed.
 func TestInputAdmittedBetweenSteerAndStart(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, native string
 		queue        bool

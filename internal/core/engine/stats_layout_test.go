@@ -11,6 +11,7 @@ import (
 // the total, the main agent and the subagents as scoped sections, each a
 // table or a list.
 func TestStatsLayoutAsBeforeTheRebuild(t *testing.T) {
+	t.Parallel()
 	input := strings.Join([]string{
 		`{"type":"turn_context","payload":{"turn_id":"turn-1","model":"model-a","effort":"high"}}`,
 		`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":100,"cached_input_tokens":80,"output_tokens":10,"total_tokens":110},"last_token_usage":{"input_tokens":100,"cached_input_tokens":80,"output_tokens":10,"total_tokens":110}}}}`,
@@ -60,6 +61,7 @@ func TestStatsLayoutAsBeforeTheRebuild(t *testing.T) {
 
 // The control chat's `stats` lists each chat's usage as a row.
 func TestAllStatsPerChatTable(t *testing.T) {
+	t.Parallel()
 	text := strings.Join([]string{statsTitle, "", "Scope: all Work chats", "", allChatsScope + "per chat:", "Chat: s002"}, "\n") + "\n" +
 		strings.Join(usageLines(transcript.TokenUsage{Input: 10, Output: 2, Total: 12}), "\n") + "\nChat: s001\n" +
 		strings.Join(usageLines(transcript.TokenUsage{Input: 20, Output: 3, Total: 23}), "\n")

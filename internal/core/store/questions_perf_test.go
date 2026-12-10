@@ -38,6 +38,7 @@ SELECT 'history-'||i,?,'thread','turn',1,0,0,'resolved',?,? FROM seq`, n, conv, 
 }
 
 func TestQuestionsLargeHistoryUsesIndexesAndDoesNotRewrite(t *testing.T) {
+	t.Parallel()
 	s := questionHistoryFixture(t, 10000)
 	for _, tc := range []struct {
 		query, index string
@@ -158,6 +159,7 @@ func BenchmarkQuestionsOrdinaryPromptLookup(b *testing.B) {
 }
 
 func TestPendingQuestionLinksLargeHistoryReadOnly(t *testing.T) {
+	t.Parallel()
 	s := questionHistoryFixture(t, 10000)
 	var id int64
 	mustT(t, s.Update(func(tx *Tx) error {

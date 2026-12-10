@@ -20,6 +20,7 @@ import (
 // "[part i/n]" in every part. The new core used to post "User: <text>" inline
 // and "Pi:" without the footer.
 func TestMirrorRendersV0120Labels(t *testing.T) {
+	t.Parallel()
 	ad, err := teams.New(teams.Config{Tokens: fidelityTokens{}})
 	if err != nil {
 		t.Fatal(err)
@@ -94,6 +95,7 @@ func TestMirrorRendersV0120Labels(t *testing.T) {
 }
 
 func TestSharedNativeAnswerStagesSteeredArtifacts(t *testing.T) {
+	t.Parallel()
 	ad, err := teams.New(teams.Config{Tokens: fidelityTokens{}})
 	if err != nil {
 		t.Fatal(err)
@@ -128,6 +130,7 @@ func TestSharedNativeAnswerStagesSteeredArtifacts(t *testing.T) {
 }
 
 func TestMirrorArtifactFailuresAndHistoryHideManifest(t *testing.T) {
+	t.Parallel()
 	ad, err := teams.New(teams.Config{Tokens: fidelityTokens{}})
 	if err != nil {
 		t.Fatal(err)

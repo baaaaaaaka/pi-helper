@@ -177,6 +177,7 @@ func creatingRig(t *testing.T, tweak func(*Config), active, creating, rows int) 
 // most Senders jobs admitted before the window, in addition to the bucket
 // plus rate×d. This bound must also hold under a delayed race scheduler.
 func TestEveryWriteIsPacedIncludingChatCreation(t *testing.T) {
+	t.Parallel()
 	const rate, active, creating, rows = 20.0, 10, 40, 2
 	r, w := creatingRig(t, func(c *Config) { c.WriteRate = rate }, active, creating, rows)
 	want := (active + creating) * rows
@@ -201,6 +202,7 @@ func TestEveryWriteIsPacedIncludingChatCreation(t *testing.T) {
 // (at 4 writes/s) are still to be created, and a turn in it is answered
 // while most of the catch-up waits. (Reads are not the bottleneck here.)
 func TestRepliesBeforeCatchUpChatCreation(t *testing.T) {
+	t.Parallel()
 	skipWallClockPacingUnderRace(t)
 	const creating = 40
 	dir := filepath.Join(t.TempDir(), "livework")
@@ -255,6 +257,7 @@ func TestRepliesBeforeCatchUpChatCreation(t *testing.T) {
 // second of rate, so a minute admits 61 × the rate (4/s admitted 244; the
 // real-store run measured 243 posts in 60 s).
 func TestDefaultWriteRateKeepsAMinuteUnder240(t *testing.T) {
+	t.Parallel()
 	st, err := store.Open(filepath.Join(t.TempDir(), "core.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -291,6 +294,7 @@ func TestDefaultWriteRateKeepsAMinuteUnder240(t *testing.T) {
 // helper: each creates its chat in the command (e2e IDLE: chats created by
 // the sender in parallel announced s002 and s003 before s001).
 func TestNewChatsAnnouncedInCommandOrder(t *testing.T) {
+	t.Parallel()
 	const n = 6
 	// The first work chat takes longer to create (Graph latency varies).
 	slow := &slowCreate{delay: []time.Duration{0, 2 * time.Second}}

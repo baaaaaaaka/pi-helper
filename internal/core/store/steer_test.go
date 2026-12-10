@@ -6,6 +6,7 @@ import (
 )
 
 func TestSteerSelectionPreservesExplicitQueueAndPendingFiles(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	id := newWork(t, s, "work")
 	var admitted []Admitted
@@ -30,6 +31,7 @@ func TestSteerSelectionPreservesExplicitQueueAndPendingFiles(t *testing.T) {
 }
 
 func TestSteerSelectionReadsDoNotWrite(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	id := newWork(t, s, "work")
 	var before, after int64
@@ -50,6 +52,7 @@ func TestSteerSelectionReadsDoNotWrite(t *testing.T) {
 }
 
 func TestSteerSelectionKeepsBacklogBehindActiveTurn(t *testing.T) {
+	t.Parallel()
 	s, c := openTest(t)
 	id := newWork(t, s, "work")
 	var admitted []Admitted
@@ -97,6 +100,7 @@ func TestSteerSelectionKeepsBacklogBehindActiveTurn(t *testing.T) {
 }
 
 func TestSteerSelectionAllowsInputReceivedAfterActiveTurnStarted(t *testing.T) {
+	t.Parallel()
 	s, c := openTest(t)
 	id := newWork(t, s, "work")
 	var first []Admitted

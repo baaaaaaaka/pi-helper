@@ -8,6 +8,7 @@ import (
 
 // VacuumStep frees at most the pages it is asked for.
 func TestVacuumStepIsBounded(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	ctx := context.Background()
 	freelist := func() int {

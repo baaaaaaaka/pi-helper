@@ -3,6 +3,7 @@ package store
 import "testing"
 
 func TestKeyFormats(t *testing.T) {
+	t.Parallel()
 	for got, want := range map[string]string{
 		ChatStreamKey("teams", "19:a@thread.v2"): "teams:chat:19:a@thread.v2",
 		AccountReadGate("teams"):                 "teams:account-read",

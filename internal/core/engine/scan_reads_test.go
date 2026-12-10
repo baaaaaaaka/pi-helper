@@ -39,6 +39,7 @@ func quietReadEngine(now *time.Time) (*Engine, *quietActivity) {
 }
 
 func TestQuietBindingsReadOnlyOnActivity(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(10_000, 0)
 	e, source := quietReadEngine(&now)
 	scan := activityScan{last: now, okAt: now}
@@ -65,6 +66,7 @@ func TestQuietBindingsReadOnlyOnActivity(t *testing.T) {
 }
 
 func TestQuietBindingsUseBudgetDuringScanOutage(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(10_000, 0)
 	e, _ := quietReadEngine(&now)
 	e.scanFallback(e.scanBlindAfter())
@@ -82,6 +84,7 @@ func TestQuietBindingsUseBudgetDuringScanOutage(t *testing.T) {
 }
 
 func TestEmptyStartupDefersOnlyQuietStreams(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(10_000, 0)
 	confirmed := now.Add(-time.Hour)
 	e := priorityEngine()
@@ -115,6 +118,7 @@ func TestEmptyStartupDefersOnlyQuietStreams(t *testing.T) {
 }
 
 func TestChatWithHistoryKeepsDirectReadWithoutActivityPreview(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(10_000, 0)
 	e := priorityEngine()
 	e.now = func() time.Time { return now }
@@ -144,6 +148,7 @@ func TestChatWithHistoryKeepsDirectReadWithoutActivityPreview(t *testing.T) {
 }
 
 func TestHistorySafetyReadsUseHalfTheAccountRate(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(10_000, 0)
 	e, _ := quietReadEngine(&now)
 	for _, cs := range e.convs {

@@ -7,6 +7,7 @@ import (
 )
 
 func TestRecoveryPointReadsDoNotWrite(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	conv := newWork(t, s, "large")
 	mustT(t, s.Update(func(tx *Tx) error {
@@ -45,6 +46,7 @@ func TestRecoveryPointReadsDoNotWrite(t *testing.T) {
 }
 
 func TestRecoveryEvidenceBoundedAtomicAndDurable(t *testing.T) {
+	t.Parallel()
 	s, c := openTest(t)
 	conv := newWork(t, s, "a")
 	var id int64
@@ -84,6 +86,7 @@ func TestRecoveryEvidenceBoundedAtomicAndDurable(t *testing.T) {
 }
 
 func TestRecoveryBudgetAndCancelSurviveProbeAndReopen(t *testing.T) {
+	t.Parallel()
 	s, c := openTest(t)
 	conv := newWork(t, s, "recovery")
 	var id int64

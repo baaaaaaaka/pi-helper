@@ -281,12 +281,16 @@ func snapshot(t *testing.T, s *Store, convs []int64) model {
 }
 
 func TestModelBased(t *testing.T) {
+	t.Parallel()
 	seeds, steps := 12, 400
 	if testing.Short() {
 		seeds, steps = 3, 200
 	}
 	for seed := int64(1); seed <= int64(seeds); seed++ {
-		t.Run(fmt.Sprint("seed", seed), func(t *testing.T) { runModel(t, seed, steps) })
+		t.Run(fmt.Sprint("seed", seed), func(t *testing.T) {
+			t.Parallel()
+			runModel(t, seed, steps)
+		})
 	}
 }
 

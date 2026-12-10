@@ -15,6 +15,7 @@ import (
 // queued turn (one read query), not at every conversation with a write
 // transaction each; a conversation a wake marked is still checked.
 func TestRunnerSweepChecksOnlyConversationsWithAQueuedTurn(t *testing.T) {
+	t.Parallel()
 	st, err := store.Open(filepath.Join(t.TempDir(), "core.db"))
 	if err != nil {
 		t.Fatal(err)

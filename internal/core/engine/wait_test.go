@@ -48,7 +48,7 @@ func newVirtualRig(t *testing.T, tweak ...func(*Config)) *rig {
 	ctx, cancel := context.WithTimeout(t.Context(), waitLimit)
 	t.Cleanup(cancel)
 	r.waitDone = ctx.Done()
-	r.openAndRun()
+	r.start()
 	return r
 }
 

@@ -14,6 +14,7 @@ import (
 )
 
 func TestQueueReminderDuringEarlierDeliveryBackoff(t *testing.T) {
+	t.Parallel()
 	var fail, attempted atomic.Bool
 	fail.Store(true)
 	r := newRig(t, func(c *Config) {
@@ -45,6 +46,7 @@ func TestQueueReminderDuringEarlierDeliveryBackoff(t *testing.T) {
 }
 
 func TestQueueReminderDropsStaleApprovalBeforeSend(t *testing.T) {
+	t.Parallel()
 	a := &steerAgent{fakeAgent: newAgent(), approval: true}
 	release := make(chan struct{})
 	a.block["waiting for review"] = release

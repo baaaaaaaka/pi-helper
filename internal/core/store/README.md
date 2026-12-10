@@ -28,3 +28,15 @@ and `./scripts/check.sh` from the repository root.
 Outbox attempts retain their original chat for read-back after recreation.
 History relocation updates both tracked sources and queued imports.
 Mirror ownership and progress use indexed point lookups.
+
+Tests copy an empty database for routine setup. Migration tests build their
+own databases. Each of the 12 model seeds has a private store and clock.
+The large-history test copies a read-only fixture with 100,000 unknown
+rows and uses production queries and indexes on the copy.
+Regenerate the fixtures from the repository root.
+
+```sh
+go run ./internal/core/store/testdata/storefixture empty internal/core/store/testdata/empty.sqlite
+go run ./internal/core/store/testdata/storefixture unknown-history internal/core/store/testdata/unknown-history.sqlite.gz
+```
+Repeat under the race detector with `go test -race -count=5 -parallel=8 ./internal/core/store/...`.

@@ -8,6 +8,7 @@ import (
 )
 
 func TestTitles(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ got, want string }{
 		{controlTitleFor("box", ""), "🏠 Pi Control - box"},
 		{controlTitleFor("", "Ops: desk"), "🏠 Pi Control - machine - Ops- desk"},
@@ -34,6 +35,7 @@ func TestTitles(t *testing.T) {
 }
 
 func TestPromptTitle(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		teamsCodexPrompt("Fix it", "/out", teamsRequestSafety):                                                               "Fix it",
 		teamsCodexPrompt(withTranscripts("", []promptClip{{name: "v.ogg", text: "list files"}}), "/out", teamsRequestSafety): "list files",
@@ -50,6 +52,7 @@ func TestPromptTitle(t *testing.T) {
 }
 
 func TestThreadName(t *testing.T) {
+	t.Parallel()
 	p := filepath.Join(t.TempDir(), "session_index.jsonl")
 	data := `{"id":"t1","thread_name":"First"}
 not json

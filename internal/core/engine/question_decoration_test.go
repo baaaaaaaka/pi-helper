@@ -35,6 +35,7 @@ func (c *questionDecorationChannel) SetPendingQuestions(ctx context.Context, cha
 
 // Exercise the durable handoff without background scheduling or timing races.
 func TestPendingQuestionDecorationRecoversInterruptedHandoff(t *testing.T) {
+	t.Parallel()
 	e, c, conv, chat := questionDecorationFixture(t, 1)
 	old := postDecorationMessage(t, e, c, conv, chat, "old")
 	run := func() error {
@@ -85,6 +86,7 @@ func TestPendingQuestionDecorationRecoversInterruptedHandoff(t *testing.T) {
 }
 
 func TestPendingQuestionDecorationPublishesCompleteDirectory(t *testing.T) {
+	t.Parallel()
 	e, c, conv, chat := questionDecorationFixture(t, 3)
 	for i := 1; i <= 3; i++ {
 		postDecorationMessage(t, e, c, conv, chat, fmt.Sprintf("question:%d:body:1", i))
@@ -210,6 +212,7 @@ func postDecorationMessage(t *testing.T, e *Engine, c *questionDecorationChannel
 }
 
 func TestPendingQuestionDecorationWaitsForPublicationBeforeDirectory(t *testing.T) {
+	t.Parallel()
 	e, c, conv, chat := questionDecorationFixture(t, 3)
 	postDecorationMessage(t, e, c, conv, chat, "status")
 	c.overflow = true

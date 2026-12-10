@@ -15,6 +15,7 @@ import (
 )
 
 func TestV0120ParseCodexTokenStatsPrefersTokenCountAndReportsDiagnostics(t *testing.T) {
+	t.Parallel()
 	input := strings.Join([]string{
 		`{"type":"session_meta","payload":{"id":"thread-1"}}`,
 		`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":1370490,"cached_input_tokens":1197952,"output_tokens":4893,"reasoning_output_tokens":1127,"total_tokens":1375383},"last_token_usage":{"input_tokens":168707,"cached_input_tokens":154496,"output_tokens":674,"reasoning_output_tokens":231,"total_tokens":169381},"model_context_window":258400},"rate_limits":{"limit_id":"codex","limit_name":"Pi","plan_type":"business","primary":{"used_percent":42.5,"window_minutes":10,"resets_at":1704069000},"credits":{"has_credits":true,"unlimited":false,"balance":"42"}}}}`,
@@ -71,6 +72,7 @@ func TestV0120ParseCodexTokenStatsPrefersTokenCountAndReportsDiagnostics(t *test
 }
 
 func TestV0120ParseCodexTokenStatsReconstructsMonotonicCumulativeUsage(t *testing.T) {
+	t.Parallel()
 	input := strings.Join([]string{
 		`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":90,"cached_input_tokens":60,"output_tokens":10,"total_tokens":100},"last_token_usage":{"input_tokens":35,"cached_input_tokens":20,"output_tokens":5,"total_tokens":40},"model_context_window":1000}}}`,
 		`{"type":"turn_context","payload":{"turn_id":"healthy-next-turn"}}`,
@@ -93,6 +95,7 @@ func TestV0120ParseCodexTokenStatsReconstructsMonotonicCumulativeUsage(t *testin
 }
 
 func TestV0120ParseCodexTokenStatsReconstructsAcrossNativeResetsAndNonAdvancingSnapshots(t *testing.T) {
+	t.Parallel()
 	input := strings.Join([]string{
 		`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":90,"cached_input_tokens":60,"output_tokens":10,"total_tokens":100},"last_token_usage":{"input_tokens":90,"cached_input_tokens":60,"output_tokens":10,"total_tokens":100}}}}`,
 		`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":140,"cached_input_tokens":90,"output_tokens":20,"total_tokens":160},"last_token_usage":{"input_tokens":50,"cached_input_tokens":30,"output_tokens":10,"total_tokens":60}}}}`,
@@ -131,6 +134,7 @@ func TestV0120ParseCodexTokenStatsReconstructsAcrossNativeResetsAndNonAdvancingS
 }
 
 func TestV0120ParseCodexTokenStatsDoesNotDoubleCountWhenNativeTotalRecovers(t *testing.T) {
+	t.Parallel()
 	input := strings.Join([]string{
 		`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":100},"last_token_usage":{"total_tokens":100}}}}`,
 		`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":40},"last_token_usage":{"total_tokens":40}}}}`,
@@ -151,6 +155,7 @@ func TestV0120ParseCodexTokenStatsDoesNotDoubleCountWhenNativeTotalRecovers(t *t
 }
 
 func TestV0120ParseCodexTokenStatsRetainsTurnBoundaryAcrossNonAdvancingSnapshot(t *testing.T) {
+	t.Parallel()
 	input := strings.Join([]string{
 		`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":100},"last_token_usage":{"total_tokens":100}}}}`,
 		`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":40},"last_token_usage":{"total_tokens":40}}}}`,
@@ -169,6 +174,7 @@ func TestV0120ParseCodexTokenStatsRetainsTurnBoundaryAcrossNonAdvancingSnapshot(
 }
 
 func TestV0120ParseCodexTokenStatsDoesNotRecoverAfterFallbackUsageConsumesTurnBoundary(t *testing.T) {
+	t.Parallel()
 	input := strings.Join([]string{
 		`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":100},"last_token_usage":{"total_tokens":100}}}}`,
 		`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":40},"last_token_usage":{"total_tokens":40}}}}`,
@@ -187,6 +193,7 @@ func TestV0120ParseCodexTokenStatsDoesNotRecoverAfterFallbackUsageConsumesTurnBo
 }
 
 func TestV0120ParseCodexTokenStatsUsesHealthyNativeTotalToBridgeMissingUpdate(t *testing.T) {
+	t.Parallel()
 	input := strings.Join([]string{
 		`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":90,"output_tokens":10,"total_tokens":100},"last_token_usage":{"input_tokens":90,"output_tokens":10,"total_tokens":100}}}}`,
 		`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":180,"output_tokens":20,"total_tokens":200},"last_token_usage":{"input_tokens":45,"output_tokens":5,"total_tokens":50}}}}`,
@@ -205,6 +212,7 @@ func TestV0120ParseCodexTokenStatsUsesHealthyNativeTotalToBridgeMissingUpdate(t 
 }
 
 func TestV0120ParseCodexTokenStatsAddsCompleteFirstSnapshotAfterReset(t *testing.T) {
+	t.Parallel()
 	input := strings.Join([]string{
 		`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":100},"last_token_usage":{"total_tokens":100}}}}`,
 		`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":80},"last_token_usage":{"total_tokens":30}}}}`,
@@ -223,6 +231,7 @@ func TestV0120ParseCodexTokenStatsAddsCompleteFirstSnapshotAfterReset(t *testing
 }
 
 func TestV0120ParseCodexTokenStatsDetectsTurnResetThatStartsAbovePreviousTotal(t *testing.T) {
+	t.Parallel()
 	input := strings.Join([]string{
 		`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":90,"output_tokens":10,"total_tokens":100},"last_token_usage":{"input_tokens":90,"output_tokens":10,"total_tokens":100}}}}`,
 		`{"type":"turn_context","payload":{"turn_id":"large-reset-call"}}`,
@@ -240,6 +249,7 @@ func TestV0120ParseCodexTokenStatsDetectsTurnResetThatStartsAbovePreviousTotal(t
 }
 
 func TestV0120ParseCodexTokenStatsDetectsTurnResetFromDecreasingComponent(t *testing.T) {
+	t.Parallel()
 	input := strings.Join([]string{
 		`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":900,"cached_input_tokens":800,"output_tokens":100,"total_tokens":1000},"last_token_usage":{"input_tokens":90,"cached_input_tokens":80,"output_tokens":10,"total_tokens":100}}}}`,
 		`{"type":"turn_context","payload":{"turn_id":"component-reset"}}`,
@@ -257,6 +267,7 @@ func TestV0120ParseCodexTokenStatsDetectsTurnResetFromDecreasingComponent(t *tes
 }
 
 func TestV0120ParseCodexTokenStatsDetectsEqualTotalTurnResetFromDecreasingComponent(t *testing.T) {
+	t.Parallel()
 	input := strings.Join([]string{
 		`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":900,"cached_input_tokens":800,"output_tokens":100,"total_tokens":1000},"last_token_usage":{"input_tokens":90,"cached_input_tokens":80,"output_tokens":10,"total_tokens":100}}}}`,
 		`{"type":"turn_context","payload":{"turn_id":"equal-total-component-reset"}}`,
@@ -274,6 +285,7 @@ func TestV0120ParseCodexTokenStatsDetectsEqualTotalTurnResetFromDecreasingCompon
 }
 
 func TestV0120ParseCodexTokenStatsUsesEpochCumulativeTotalAfterReset(t *testing.T) {
+	t.Parallel()
 	input := strings.Join([]string{
 		`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":100},"last_token_usage":{"total_tokens":100}}}}`,
 		`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":40},"last_token_usage":{"total_tokens":40}}}}`,
@@ -295,6 +307,7 @@ func TestV0120ParseCodexTokenStatsUsesEpochCumulativeTotalAfterReset(t *testing.
 }
 
 func TestV0120ParseCodexTokenStatsReportsMissingLastWithoutLosingEpochUsage(t *testing.T) {
+	t.Parallel()
 	input := strings.Join([]string{
 		`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":100},"last_token_usage":{"total_tokens":100}}}}`,
 		`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":40},"last_token_usage":{"total_tokens":40}}}}`,
@@ -314,6 +327,7 @@ func TestV0120ParseCodexTokenStatsReportsMissingLastWithoutLosingEpochUsage(t *t
 }
 
 func TestV0120ParseCodexTokenStatsSaturatesAggregationOverflow(t *testing.T) {
+	t.Parallel()
 	input := fmt.Sprintf("%s\n%s",
 		fmt.Sprintf(`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":%d},"last_token_usage":{"total_tokens":%d}}}}`, math.MaxInt64-5, math.MaxInt64-5),
 		`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":10},"last_token_usage":{"total_tokens":10}}}}`,
@@ -329,6 +343,7 @@ func TestV0120ParseCodexTokenStatsSaturatesAggregationOverflow(t *testing.T) {
 }
 
 func TestV0120ParseCodexTokenStatsProductionScaleResetHistory(t *testing.T) {
+	t.Parallel()
 	const (
 		epochs          = 35
 		updatesPerEpoch = 103
@@ -384,6 +399,7 @@ func TestV0120ParseCodexTokenStatsProductionScaleResetHistory(t *testing.T) {
 }
 
 func TestV0120ParseCodexTokenStatsMergesRateOnlyTokenCount(t *testing.T) {
+	t.Parallel()
 	input := strings.Join([]string{
 		`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":100,"cached_input_tokens":20,"output_tokens":10,"reasoning_output_tokens":2,"total_tokens":110},"last_token_usage":{"input_tokens":100,"cached_input_tokens":20,"output_tokens":10,"reasoning_output_tokens":2,"total_tokens":110},"model_context_window":1000},"rate_limits":null}}`,
 		`{"type":"event_msg","payload":{"type":"token_count","info":null,"rate_limits":{"limit_id":"codex","primary":{"used_percent":80,"window_minutes":300,"resets_at":1704074400}}}}`,
@@ -402,6 +418,7 @@ func TestV0120ParseCodexTokenStatsMergesRateOnlyTokenCount(t *testing.T) {
 }
 
 func TestV0120FormatCodexTokenStatsHidesMetadataOnlyRateLimits(t *testing.T) {
+	t.Parallel()
 	input := `{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":100,"cached_input_tokens":80,"output_tokens":10,"total_tokens":110},"last_token_usage":{"input_tokens":100,"cached_input_tokens":80,"output_tokens":10,"total_tokens":110}},"rate_limits":{"limit_id":"codex","plan_type":"business","credits":{"has_credits":true}}}}`
 
 	got, err := transcript.ParseTokenStats(strings.NewReader(input))
@@ -418,6 +435,7 @@ func TestV0120FormatCodexTokenStatsHidesMetadataOnlyRateLimits(t *testing.T) {
 }
 
 func TestV0120FormatCodexTokenStatsRateOnlyDoesNotClaimUsageReconstruction(t *testing.T) {
+	t.Parallel()
 	input := `{"type":"event_msg","payload":{"type":"token_count","info":null,"rate_limits":{"limit_id":"codex","primary":{"used_percent":80,"window_minutes":300}}}}`
 
 	got, err := transcript.ParseTokenStats(strings.NewReader(input))
@@ -434,6 +452,7 @@ func TestV0120FormatCodexTokenStatsRateOnlyDoesNotClaimUsageReconstruction(t *te
 }
 
 func TestV0120ParseCodexTokenStatsAllowsLargeTranscriptLines(t *testing.T) {
+	t.Parallel()
 	input := strings.Join([]string{
 		`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":100,"cached_input_tokens":80,"output_tokens":10,"total_tokens":110},"last_token_usage":{"input_tokens":100,"cached_input_tokens":80,"output_tokens":10,"total_tokens":110}}}}`,
 		strings.Repeat("x", 17<<20),
@@ -449,6 +468,7 @@ func TestV0120ParseCodexTokenStatsAllowsLargeTranscriptLines(t *testing.T) {
 }
 
 func TestV0120ParseCodexTokenStatsFallsBackToUsageFields(t *testing.T) {
+	t.Parallel()
 	input := `{"type":"turn.completed","usage":{"input_tokens":100,"output_tokens":12,"reasoning_output_tokens":5,"total_tokens":112,"input_tokens_details":{"cached_tokens":34}}}`
 
 	got, err := transcript.ParseTokenStats(strings.NewReader(input))
@@ -468,6 +488,7 @@ func TestV0120ParseCodexTokenStatsFallsBackToUsageFields(t *testing.T) {
 }
 
 func TestV0120ParseCodexTokenStatsAggregatesUsageByModelAndTier(t *testing.T) {
+	t.Parallel()
 	input := strings.Join([]string{
 		`{"type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model":"gpt-5.6-sol","service_tier":"default"}}}`,
 		`{"type":"turn_context","payload":{"turn_id":"turn-1","model":"gpt-5.6-sol"}}`,
@@ -503,6 +524,7 @@ func TestV0120ParseCodexTokenStatsAggregatesUsageByModelAndTier(t *testing.T) {
 }
 
 func TestV0120ParseCodexTokenStatsKeepsMissingModelTierMetadataUnknown(t *testing.T) {
+	t.Parallel()
 	input := strings.Join([]string{
 		`{"type":"turn_context","payload":{"turn_id":"turn-1","model":"model-a"}}`,
 		`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":10,"output_tokens":2,"total_tokens":12},"last_token_usage":{"input_tokens":10,"output_tokens":2,"total_tokens":12}}}}`,
@@ -525,6 +547,7 @@ func TestV0120ParseCodexTokenStatsKeepsMissingModelTierMetadataUnknown(t *testin
 }
 
 func TestV0120ParseCodexTokenStatsGroupsFallbackUsageByModelAndTier(t *testing.T) {
+	t.Parallel()
 	input := strings.Join([]string{
 		`{"type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model":"model-a","service_tier":"default"}}}`,
 		`{"type":"turn_context","payload":{"turn_id":"turn-1","model":"model-a"}}`,

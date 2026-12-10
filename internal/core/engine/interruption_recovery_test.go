@@ -9,6 +9,7 @@ import (
 )
 
 func TestRecoveryCommittedCancelSurvivesBeforeInterrupt(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	r.ag.mu.Lock()
 	r.ag.recoveryStopped = true
@@ -50,6 +51,7 @@ func TestRecoveryCommittedCancelSurvivesBeforeInterrupt(t *testing.T) {
 // The managed executor is gone after a helper/OOM interruption, while its
 // durable native turn still says inProgress. Resume in that exact thread.
 func TestRecoveryStoppedExecutorContinuesWithWarning(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, func(c *Config) { c.Timing.CapacityBackoff = 500 * time.Millisecond })
 	work := r.newWork(t.TempDir())
 	r.ag.mu.Lock()
@@ -88,6 +90,7 @@ func TestRecoveryStoppedExecutorContinuesWithWarning(t *testing.T) {
 }
 
 func TestRecoveryInterruptionBudgetStopsRepeatedCrashes(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, func(c *Config) { c.Timing.CapacityBackoff = 10 * time.Millisecond })
 	r.ag.mu.Lock()
 	r.ag.recoveryStopped = true
@@ -121,6 +124,7 @@ func TestRecoveryInterruptionBudgetStopsRepeatedCrashes(t *testing.T) {
 }
 
 func TestRecoveryQueuedContinuationHonorsCancelAndThreadChange(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"cancel", "thread_change"} {
 		t.Run(mode, func(t *testing.T) {
 			r := newRig(t, func(c *Config) { c.Timing.CapacityBackoff = 1500 * time.Millisecond })

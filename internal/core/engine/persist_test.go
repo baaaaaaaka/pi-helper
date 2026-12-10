@@ -9,6 +9,7 @@ import (
 )
 
 func TestPersistRetriesStateWithoutRepeatingSend(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	r.control()
 	writes := 0

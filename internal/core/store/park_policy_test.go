@@ -10,6 +10,7 @@ import (
 )
 
 func TestParkPolicyDefaultPersistenceAndNoOpWrites(t *testing.T) {
+	t.Parallel()
 	s, clock := openTest(t)
 	id := newWork(t, s, "one")
 	var before Conversation
@@ -76,6 +77,7 @@ func TestParkPolicyDefaultPersistenceAndNoOpWrites(t *testing.T) {
 }
 
 func TestParkPolicyMigrationDefaultsExistingChatsOn(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "v7.sqlite")
 	db, err := sql.Open("sqlite", path)
 	mustT(t, err)

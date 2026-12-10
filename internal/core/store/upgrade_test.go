@@ -3,6 +3,7 @@ package store
 import "testing"
 
 func TestUpgradeRC3TeamsStore(t *testing.T) {
+	t.Parallel()
 	st, clock := openTest(t)
 	conv := newWork(t, st, "existing-chat")
 	var id int64

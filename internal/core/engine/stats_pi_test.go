@@ -7,6 +7,7 @@ import (
 )
 
 func TestPiUsageTotalsCountEachForkOnce(t *testing.T) {
+	t.Parallel()
 	usage := func(path string, tokens int64) transcript.RolloutUsage {
 		return transcript.RolloutUsage{Path: path, Stats: transcript.TokenStats{
 			NativePi: true, Info: transcript.UsageInfo{Total: transcript.TokenUsage{Total: tokens}},

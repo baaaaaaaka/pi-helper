@@ -12,6 +12,7 @@ import (
 // A notice that already acquired the per-turn ordering lock must finish
 // committing before the wait is registered and its notice can be committed.
 func TestScheduledWaitOrdersInFlightSilenceNotice(t *testing.T) {
+	t.Parallel()
 	started := make(chan TurnRequest, 1)
 	r := newRig(t, func(c *Config) {
 		c.Timing.SilenceHint, c.Timing.SilenceStuck = 0, 0

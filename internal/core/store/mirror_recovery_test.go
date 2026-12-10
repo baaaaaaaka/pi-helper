@@ -7,6 +7,7 @@ import (
 )
 
 func TestRecoveryBatchYieldsWithoutLosingMembers(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	conv := newWork(t, s, "recovery")
 	var rows []Outbox
@@ -124,6 +125,7 @@ func TestRecoveryBatchYieldsWithoutLosingMembers(t *testing.T) {
 }
 
 func TestRecoveryBatchDoesNotCrossBoundaries(t *testing.T) {
+	t.Parallel()
 	for _, boundary := range []string{"live", "source", "split", "file", "delay", "held", "reply", "mention", "frozen"} {
 		t.Run(boundary, func(t *testing.T) {
 			s, _ := openTest(t)
@@ -180,6 +182,7 @@ func TestRecoveryBatchDoesNotCrossBoundaries(t *testing.T) {
 // Retained history must not turn sender polling into a full history scan or a
 // write. The fixture includes both historical and pending recovery records.
 func TestRecoverySchedulingReadsDoNotWrite(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	conv := newWork(t, s, "history")
 	mustT(t, s.Update(func(tx *Tx) error {
@@ -287,6 +290,7 @@ func BenchmarkRecoveryNextSendable(b *testing.B) {
 }
 
 func TestRecoveryFairnessDoesNotStarveEitherClass(t *testing.T) {
+	t.Parallel()
 	s, c := openTest(t)
 	conv := newWork(t, s, "fair")
 	mustT(t, s.Update(func(tx *Tx) error {
@@ -358,6 +362,7 @@ func TestRecoveryFairnessDoesNotStarveEitherClass(t *testing.T) {
 }
 
 func TestRecoveryFrozenBatchSurvivesReopen(t *testing.T) {
+	t.Parallel()
 	s, c := openTest(t)
 	conv := newWork(t, s, "durable")
 	path := s.Path()

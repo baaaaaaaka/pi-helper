@@ -7,6 +7,7 @@ import (
 )
 
 func TestProgressBatchAtomicRetryAndResolution(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	conv := newWork(t, s, "batch")
 	var rows []Outbox
@@ -128,6 +129,7 @@ func TestProgressBatchAtomicRetryAndResolution(t *testing.T) {
 }
 
 func TestRecordedPartsDoesNotHideMissingSplitPart(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	conv := newWork(t, s, "parts")
 	mustT(t, s.Update(func(tx *Tx) error {
@@ -164,6 +166,7 @@ func TestRecordedPartsDoesNotHideMissingSplitPart(t *testing.T) {
 }
 
 func TestProgressBatchBoundaries(t *testing.T) {
+	t.Parallel()
 	for _, boundary := range []string{"final", "execution", "split", "reply", "mention", "delay", "limit"} {
 		t.Run(boundary, func(t *testing.T) {
 			s, _ := openTest(t)
@@ -215,6 +218,7 @@ func TestProgressBatchBoundaries(t *testing.T) {
 }
 
 func TestBatchOwnEchoMatchesTransportNotUnsentMember(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	conv := newWork(t, s, "echo")
 	mustT(t, s.Update(func(tx *Tx) error {
@@ -256,6 +260,7 @@ func TestBatchOwnEchoMatchesTransportNotUnsentMember(t *testing.T) {
 }
 
 func TestRepresentedRecordRequiresEveryDeclaredPart(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	conv := newWork(t, s, "represented")
 	mustT(t, s.Update(func(tx *Tx) error {
@@ -279,6 +284,7 @@ func TestRepresentedRecordRequiresEveryDeclaredPart(t *testing.T) {
 }
 
 func TestProgressReadOnlyChecksDoNotCommit(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	conv := newWork(t, s, "read-only")
 	// Consume the setup commit signal. Polling must not create new commits.

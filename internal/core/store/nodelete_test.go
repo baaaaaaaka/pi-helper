@@ -9,6 +9,7 @@ import (
 // row and every body is still there, including terminal turns, sent outbox
 // rows, done inbound rows and expired gates.
 func TestNothingIsDeleted(t *testing.T) {
+	t.Parallel()
 	s, c := openTest(t)
 	a := newWork(t, s, "a")
 	for i, ext := range []string{"m1", "m2", "m3"} {

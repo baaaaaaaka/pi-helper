@@ -86,6 +86,7 @@ func delegRig(t *testing.T, tweak ...func(*Config)) (*rig, string) {
 // turn and answered with one result; a repeated copy is not run again;
 // requests for other machines are left alone.
 func TestDelegationRoundTripRunsOnce(t *testing.T) {
+	t.Parallel()
 	r, inbox := delegRig(t)
 	r.ch.PostUser(inbox, "DREQ d1 m check the build")
 	r.ch.PostUser(inbox, "DREQ d2 other not for us")
@@ -129,6 +130,7 @@ func TestDelegationRoundTripRunsOnce(t *testing.T) {
 // not run again and the requester gets exactly one result naming the
 // interruption; a second restart adds nothing.
 func TestDelegationRestartMidTaskNotRerun(t *testing.T) {
+	t.Parallel()
 	r, inbox := delegRig(t)
 	r.ag.mu.Lock()
 	r.ag.block["long migration"] = make(chan struct{})
@@ -159,6 +161,7 @@ func TestDelegationRestartMidTaskNotRerun(t *testing.T) {
 // A requester cancel before the task starts: it never runs and gets no
 // result (the protocol ignores results after a cancel).
 func TestDelegationCancelledBeforeStart(t *testing.T) {
+	t.Parallel()
 	r, inbox := delegRig(t)
 	r.ag.mu.Lock()
 	r.ag.block["first task"] = make(chan struct{})

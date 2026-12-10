@@ -8,6 +8,7 @@ import (
 )
 
 func TestPrioritizeRecentPiSessions(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(100, 0)
 	batch := []transcript.Found{
 		{Path: "older", Info: transcript.FileInfo{MTime: now.Add(-time.Hour)}},

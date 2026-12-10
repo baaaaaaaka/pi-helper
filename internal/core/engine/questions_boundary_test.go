@@ -24,6 +24,7 @@ func readQuestion(t *testing.T, e *Engine, key string) store.QuestionGroup {
 }
 
 func TestQuestionCommandsKeepNaturalLanguagePrompts(t *testing.T) {
+	t.Parallel()
 	for _, parse := range []func(string) parsed{parseControl, parseWork} {
 		for _, text := range []string{"answer my earlier question", "codex answer my earlier question"} {
 			if p := parse(text); p.form != formText {
@@ -39,6 +40,7 @@ func TestQuestionCommandsKeepNaturalLanguagePrompts(t *testing.T) {
 }
 
 func TestQuestionQuoteRoutingKeepsOtherInputMeanings(t *testing.T) {
+	t.Parallel()
 	r, a, work := questionRig(t)
 	g := questionGroup(false, 2)
 	if err := a.emit(g); err != nil {
@@ -86,6 +88,7 @@ func TestQuestionQuoteRoutingKeepsOtherInputMeanings(t *testing.T) {
 }
 
 func TestQuestionPartialNonblockingDisablesTimeout(t *testing.T) {
+	t.Parallel()
 	r, a, work := questionRig(t)
 	g := questionGroup(false, 2)
 	g.Blocking = false
@@ -109,6 +112,7 @@ func TestQuestionPartialNonblockingDisablesTimeout(t *testing.T) {
 }
 
 func TestQuestionSyncReplyAllowedWhilePausedOrDraining(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"paused", "draining"} {
 		t.Run(mode, func(t *testing.T) {
 			r, a, work := questionRig(t)
@@ -141,6 +145,7 @@ func TestQuestionSyncReplyAllowedWhilePausedOrDraining(t *testing.T) {
 }
 
 func TestQuestionAsyncReplyWaitsDuringDrain(t *testing.T) {
+	t.Parallel()
 	r, a, work := questionRig(t)
 	g := questionGroup(true, 1)
 	if err := a.emit(g); err != nil {
@@ -157,6 +162,7 @@ func TestQuestionAsyncReplyWaitsDuringDrain(t *testing.T) {
 }
 
 func TestQuestionAsyncEndStatesAndOtherClient(t *testing.T) {
+	t.Parallel()
 	for _, state := range []string{"completed", "interrupted", "other client", "unrelated answer"} {
 		t.Run(state, func(t *testing.T) {
 			r, a, work := questionRig(t)
@@ -200,6 +206,7 @@ func TestQuestionAsyncEndStatesAndOtherClient(t *testing.T) {
 }
 
 func TestQuestionSyncOrphanAndUncertainRecovery(t *testing.T) {
+	t.Parallel()
 	for _, submitting := range []bool{false, true} {
 		t.Run(fmt.Sprint(submitting), func(t *testing.T) {
 			r, a, work := questionRig(t)
@@ -232,6 +239,7 @@ func TestQuestionSyncOrphanAndUncertainRecovery(t *testing.T) {
 }
 
 func TestQuestionSecretAndAttachmentsDoNotReachCodex(t *testing.T) {
+	t.Parallel()
 	r, a, work := questionRig(t)
 	g := questionGroup(false, 1)
 	g.Questions[0].Secret = true
@@ -285,6 +293,7 @@ func (n *questionNotifier) Notify(_ context.Context, notice channel.OwnerNotice)
 func (n *questionNotifier) calls() int { n.mu.Lock(); defer n.mu.Unlock(); return n.count }
 
 func TestQuestionNotificationWorkflowAndFallback(t *testing.T) {
+	t.Parallel()
 	for _, fail := range []bool{false, true} {
 		t.Run(fmt.Sprint(fail), func(t *testing.T) {
 			a := newQuestionAgent()
@@ -314,6 +323,7 @@ func TestQuestionNotificationWorkflowAndFallback(t *testing.T) {
 }
 
 func TestQuestionAnswerBeforeDeliverySuppressesNotification(t *testing.T) {
+	t.Parallel()
 	a := newQuestionAgent()
 	n := &questionNotifier{}
 	var hold atomic.Bool
@@ -351,6 +361,7 @@ func TestQuestionAnswerBeforeDeliverySuppressesNotification(t *testing.T) {
 }
 
 func TestQuestionRebindRejectsAnswerAndQueuedFollowup(t *testing.T) {
+	t.Parallel()
 	for _, queued := range []bool{false, true} {
 		t.Run(fmt.Sprint(queued), func(t *testing.T) {
 			r, a, work := questionRig(t)
@@ -397,6 +408,7 @@ func TestQuestionRebindRejectsAnswerAndQueuedFollowup(t *testing.T) {
 }
 
 func TestQuestionExpiredQueuedReplyDoesNotStartOrSteer(t *testing.T) {
+	t.Parallel()
 	for _, running := range []bool{false, true} {
 		t.Run(fmt.Sprint(running), func(t *testing.T) {
 			r, a, work := questionRig(t)
@@ -455,6 +467,7 @@ func (c *questionRenderChannel) Render(ctx context.Context, doc channel.RichDoc)
 }
 
 func TestQuestionRenderingDoesNotBlockNativeEventsOrOtherChats(t *testing.T) {
+	t.Parallel()
 	a := newQuestionAgent()
 	entered, release := make(chan struct{}, 1), make(chan struct{})
 	var unblock sync.Once
@@ -502,6 +515,7 @@ func TestQuestionRenderingDoesNotBlockNativeEventsOrOtherChats(t *testing.T) {
 }
 
 func TestQuestionUnknownDeliveryBeforePublicationNeverReplays(t *testing.T) {
+	t.Parallel()
 	a := newQuestionAgent()
 	a.failure = fmt.Errorf("connection lost after write")
 	entered, release := make(chan struct{}, 1), make(chan struct{})
@@ -544,6 +558,7 @@ func TestQuestionUnknownDeliveryBeforePublicationNeverReplays(t *testing.T) {
 }
 
 func TestQuestionMaintenanceDoesNotRenderExistingMessages(t *testing.T) {
+	t.Parallel()
 	a := newQuestionAgent()
 	var ch *questionRenderChannel
 	r := newRig(t, func(c *Config) {
@@ -579,6 +594,7 @@ func TestQuestionMaintenanceDoesNotRenderExistingMessages(t *testing.T) {
 }
 
 func TestQuestionAsyncSkipDoesNotConfirmAnotherQueuedAnswer(t *testing.T) {
+	t.Parallel()
 	r, a, work := questionRig(t)
 	g := questionGroup(true, 2)
 	if err := a.emit(g); err != nil {
@@ -610,6 +626,7 @@ func TestQuestionAsyncSkipDoesNotConfirmAnotherQueuedAnswer(t *testing.T) {
 }
 
 func TestQuestionAsyncControlReplySteersWithNativeEnvelope(t *testing.T) {
+	t.Parallel()
 	a := newQuestionAgent()
 	r := newRig(t, func(c *Config) { c.Agent = a })
 	r.ag = a.fakeAgent
@@ -647,6 +664,7 @@ func TestQuestionAsyncControlReplySteersWithNativeEnvelope(t *testing.T) {
 }
 
 func TestQuestionDroppedBodyStillNotifiesWithoutResolvingRPC(t *testing.T) {
+	t.Parallel()
 	for _, unknown := range []bool{false, true} {
 		t.Run(fmt.Sprint("unknown=", unknown), func(t *testing.T) { testUnconfirmedQuestionBody(t, unknown) })
 	}

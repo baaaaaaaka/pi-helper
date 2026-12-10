@@ -26,6 +26,7 @@ func (a *tuiAgent) Attach(_ context.Context, _ int64, _, _ string, bind func(str
 func (a *tuiAgent) Active() bool { return false }
 
 func TestNewTUIBindsNativeThreadOrClosesUnboundConversation(t *testing.T) {
+	t.Parallel()
 	for _, created := range []bool{false, true} {
 		t.Run(map[bool]string{false: "creation-failed", true: "native-created"}[created], func(t *testing.T) {
 			a := &tuiAgent{fakeAgent: newAgent(), done: make(chan struct{})}
@@ -77,6 +78,7 @@ func TestNewTUIBindsNativeThreadOrClosesUnboundConversation(t *testing.T) {
 }
 
 func TestOpenTUIBlocksUpgradeWithoutDrainingNormalWork(t *testing.T) {
+	t.Parallel()
 	a := &tuiAgent{fakeAgent: newAgent(), done: make(chan struct{})}
 	r := newRig(t, func(c *Config) {
 		c.Agent = a

@@ -1,12 +1,18 @@
 package store
 
 import (
+	"compress/gzip"
+	"errors"
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
 
 func TestUnconfirmedUnderPrefersDroppedParts(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	conv := newWork(t, s, "partial-answer")
 	mustT(t, s.Update(func(tx *Tx) error {
@@ -36,6 +42,7 @@ func TestUnconfirmedUnderPrefersDroppedParts(t *testing.T) {
 }
 
 func TestUnknownRowsDoNotBlockActiveWork(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{OutProgress, OutMirror, OutFinal, OutControl, OutNotice, OutAck} {
 		t.Run(kind, func(t *testing.T) {
 			s, c := openTest(t)
@@ -113,16 +120,11 @@ func TestUnknownRowsDoNotBlockActiveWork(t *testing.T) {
 
 // Large retained history must not be loaded as message bodies by active queries.
 func TestActiveQueriesWithLargeUnknownHistory(t *testing.T) {
-	s, _ := openTest(t)
-	conv := newWork(t, s, "large-unknown")
+	t.Parallel()
+	s := openUnknownHistory(t)
+	const conv = 1
 	mustT(t, s.Update(func(tx *Tx) error {
-		_, err := tx.exec(`WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<100000)
- INSERT INTO outbox(conv_id,delivery_key,seq,kind,body,state,created_at)
- SELECT ?, 'unknown:'||x, x, 'progress', 'retained body', 'unknown', ? FROM n`, conv, tx.Now())
-		if err != nil {
-			return err
-		}
-		_, err = tx.Enqueue(conv, []OutMsg{out("active-final", OutFinal)})
+		_, err := tx.Enqueue(conv, []OutMsg{out("active-final", OutFinal)})
 		return err
 	}))
 	var before, after int64
@@ -157,4 +159,38 @@ func TestActiveQueriesWithLargeUnknownHistory(t *testing.T) {
 		}
 		return err
 	}))
+}
+
+// A private copy lets each test exercise normal writer and WAL behavior.
+func openUnknownHistory(t *testing.T) *Store {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "core.sqlite")
+	mustT(t, expandHistoryFixture(path))
+	s := openAt(t, path, newClock())
+	_, err := s.Acquire(testIdent(100))
+	mustT(t, err)
+	return s
+}
+
+func expandHistoryFixture(path string) error {
+	f, err := os.Open("testdata/unknown-history.sqlite.gz")
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	zip, err := gzip.NewReader(f)
+	if err != nil {
+		return err
+	}
+	defer zip.Close()
+	out, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	const maxBytes = 32 << 20
+	n, err := io.Copy(out, io.LimitReader(zip, maxBytes+1))
+	if n > maxBytes {
+		err = fmt.Errorf("unknown history fixture exceeds %d bytes", maxBytes)
+	}
+	return errors.Join(err, out.Close())
 }

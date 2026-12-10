@@ -4,6 +4,7 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -14,6 +15,7 @@ import (
 // cannot be broken; once the owner resumes and commits (or exits), the
 // standby takes over by the ordinary heartbeat rule.
 func TestAcquireAgainstAStalledWriterIsARefusal(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "core.sqlite")
 	c := newClock()
 	a := openAt(t, path, c)
@@ -21,9 +23,13 @@ func TestAcquireAgainstAStalledWriterIsARefusal(t *testing.T) {
 	mustT(t, err)
 
 	inTx, resume := make(chan struct{}), make(chan struct{})
-	done := make(chan error, 1)
+	done := make(chan struct{})
+	var writerErr error
+	resumeWriter := sync.OnceFunc(func() { close(resume) })
+	t.Cleanup(func() { resumeWriter(); <-done })
 	go func() {
-		done <- a.Update(func(tx *Tx) error {
+		defer close(done)
+		writerErr = a.Update(func(tx *Tx) error {
 			close(inTx)
 			<-resume // the owner is frozen here, holding the write lock
 			return tx.SetMeta("machine_label", "v")
@@ -32,6 +38,9 @@ func TestAcquireAgainstAStalledWriterIsARefusal(t *testing.T) {
 	<-inTx
 
 	b := openAt(t, path, c) // opening needs no write lock
+	// The barrier keeps the write lock held for both refusals.
+	_, err = b.w.Exec("PRAGMA busy_timeout = 0")
+	mustT(t, err)
 	_, err = b.Acquire(Ident{Host: "host-b", PID: 200, BootID: "boot-b"})
 	wantErr(t, err, ErrOwnerLive)
 	if !strings.Contains(err.Error(), "busy") {
@@ -44,8 +53,9 @@ func TestAcquireAgainstAStalledWriterIsARefusal(t *testing.T) {
 		t.Fatalf("locked refusal %q does not name the owner and its heartbeat age", err)
 	}
 
-	close(resume) // the owner resumes: its transaction commits
-	mustT(t, <-done)
+	resumeWriter() // the owner resumes: its transaction commits
+	<-done
+	mustT(t, writerErr)
 	gen, err := b.Acquire(Ident{Host: "host-b", PID: 200, BootID: "boot-b"})
 	mustT(t, err)
 	if gen != 2 {
@@ -60,6 +70,7 @@ func TestAcquireAgainstAStalledWriterIsARefusal(t *testing.T) {
 // it for good. At no time can the owner pass the fence while another
 // process could have acquired.
 func TestFenceLease(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "core.sqlite")
 	c := newClock()
 	a := openAt(t, path, c)

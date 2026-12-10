@@ -11,6 +11,7 @@ import (
 // account default and its default effort for a chat without a model of its
 // own, a chosen model's default effort, a chosen effort as it is.
 func TestTurnSettingsMatchModelStatus(t *testing.T) {
+	t.Parallel()
 	models := []Model{
 		{ID: "model-a", DisplayName: "Model A", Default: true, Effort: "medium", Efforts: []string{"low", "medium", "high"}},
 		{ID: "model-b", DisplayName: "Model B", Effort: "low", Efforts: []string{"low", "medium"}},

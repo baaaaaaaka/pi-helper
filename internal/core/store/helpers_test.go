@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -46,11 +47,15 @@ func openAt(t *testing.T, path string, c *clock) *Store {
 	return s
 }
 
-// openTest opens a fresh store in a temp dir and acquires it.
+// openTest acquires a private copy of the empty store fixture.
 func openTest(t *testing.T) (*Store, *clock) {
 	t.Helper()
 	c := newClock()
-	s := openAt(t, filepath.Join(t.TempDir(), "core.sqlite"), c)
+	path := filepath.Join(t.TempDir(), "core.sqlite")
+	data, err := os.ReadFile("testdata/empty.sqlite")
+	mustT(t, err)
+	mustT(t, os.WriteFile(path, data, 0o600))
+	s := openAt(t, path, c)
 	if _, err := s.Acquire(testIdent(100)); err != nil {
 		t.Fatal(err)
 	}

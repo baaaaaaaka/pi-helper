@@ -45,6 +45,7 @@ func teamsFallbackToken(app string) teamsFallbackTokens {
 }
 
 func TestTeamsReadFallbackEngineAdmissionAndAccountGate(t *testing.T) {
+	t.Parallel()
 	for _, both := range []bool{false, true} {
 		name := "primary-only"
 		if both {

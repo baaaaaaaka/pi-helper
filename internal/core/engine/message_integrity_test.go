@@ -19,6 +19,7 @@ import (
 )
 
 func TestEarlierCapacityProgressSurvivesRestart(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "state.db")
 	s, err := store.Open(path)
 	if err != nil {
@@ -149,11 +150,13 @@ func (a recordedAgent) Run(ctx context.Context, req TurnRequest, h TurnHooks) (T
 }
 
 func TestTranscriptProgressOver100OrderedUnderThrottleAndInGroup(t *testing.T) {
+	t.Parallel()
 	sessions := t.TempDir()
 	var attempts atomic.Int32
 	r := newRig(t, func(c *Config) {
 		c.SessionsDir = sessions
 		c.Agent = recordedAgent{c.Agent.(*fakeAgent), sessions}
+		c.WriteRate = DefaultWriteRate
 		c.Timing.ChatRate = time.Millisecond
 		c.Channel.(*channeltest.Fake).SendFault = func(_ string, p channel.Part) (bool, error) {
 			if strings.Contains(p.Body, "entry-000") && attempts.Add(1) == 1 {
@@ -224,6 +227,7 @@ func convIDForTest(r *rig, chat string) int64 {
 }
 
 func TestUnconfirmedContentRetainedAcrossRestartAndLateReadBack(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, quickResolve)
 	work := r.newWork(t.TempDir())
 	attempts := absentSends(r, "ANSWER to vanished", 1)
@@ -263,6 +267,7 @@ func TestUnconfirmedContentRetainedAcrossRestartAndLateReadBack(t *testing.T) {
 }
 
 func TestUnconfirmedLegacyProgressIsRetained(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, quickResolve)
 	work := r.newWork(t.TempDir())
 	conv := convIDForTest(r, work)
@@ -290,6 +295,7 @@ func TestUnconfirmedLegacyProgressIsRetained(t *testing.T) {
 }
 
 func TestSilenceClockResetsWithCodexActivity(t *testing.T) {
+	t.Parallel()
 	var elapsed atomic.Int64
 	r := newRig(t, func(c *Config) {
 		// Keep real time moving so poll/send scheduling also makes progress.
@@ -323,6 +329,7 @@ func TestSilenceClockResetsWithCodexActivity(t *testing.T) {
 }
 
 func TestNativeRejectionReleasesProgressOwnership(t *testing.T) {
+	t.Parallel()
 	sessions := t.TempDir()
 	r := newRig(t, func(c *Config) {
 		c.SessionsDir = sessions
@@ -351,6 +358,7 @@ func TestNativeRejectionReleasesProgressOwnership(t *testing.T) {
 }
 
 func TestConsecutiveNativeTurnsPublishEveryFinal(t *testing.T) {
+	t.Parallel()
 	sessions := t.TempDir()
 	r := newRig(t, func(c *Config) {
 		c.SessionsDir = sessions
@@ -367,6 +375,7 @@ func TestConsecutiveNativeTurnsPublishEveryFinal(t *testing.T) {
 }
 
 func TestShutdownPreservesDefiniteSendRejection(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, func(c *Config) {
 		c.Channel.(*channeltest.Fake).SendFault = func(_ string, p channel.Part) (bool, error) {
 			if strings.Contains(p.Body, "shutdown-rejected") {
@@ -421,6 +430,7 @@ func TestShutdownPreservesDefiniteSendRejection(t *testing.T) {
 }
 
 func TestNoninteractiveSourceDiscoveredBeforeBindingIsReconsidered(t *testing.T) {
+	t.Parallel()
 	r, sessions := mirrorRig(t)
 	r.mirrorInitialised()
 	w, err := rollout.New(sessions, t.TempDir(), rollout.Options{Source: "exec", Originator: "codex_exec"})
@@ -500,6 +510,7 @@ func (a earlyRecordedAgent) Run(ctx context.Context, req TurnRequest, h TurnHook
 }
 
 func TestRolloutAheadOfStartedCallbackDoesNotLoseProgressOrFinal(t *testing.T) {
+	t.Parallel()
 	accept := make(chan struct{})
 	var once sync.Once
 	release := func() { once.Do(func() { close(accept) }) }
@@ -527,6 +538,7 @@ func TestRolloutAheadOfStartedCallbackDoesNotLoseProgressOrFinal(t *testing.T) {
 }
 
 func TestRestartRecoversAcceptanceBeforeTranscriptBarrier(t *testing.T) {
+	t.Parallel()
 	accept := make(chan struct{})
 	sessions := t.TempDir()
 	r := newRig(t, func(c *Config) {
@@ -560,6 +572,7 @@ func TestRestartRecoversAcceptanceBeforeTranscriptBarrier(t *testing.T) {
 }
 
 func TestTranscriptBackpressureLeavesUnreadContentForLaterDelivery(t *testing.T) {
+	t.Parallel()
 	testTranscriptBackpressure(t)
 }
 
@@ -572,6 +585,7 @@ func testTranscriptBackpressure(t *testing.T) {
 		c.Turns = 1
 		c.SessionsDir = sessions
 		c.Agent = recordedAgent{c.Agent.(*fakeAgent), sessions}
+		c.WriteRate = DefaultWriteRate
 		c.Timing.ChatRate = time.Millisecond
 		c.Channel.(*channeltest.Fake).SendFault = func(_ string, p channel.Part) (bool, error) {
 			if throttled.Load() && strings.Contains(p.Body, "pressure-") {

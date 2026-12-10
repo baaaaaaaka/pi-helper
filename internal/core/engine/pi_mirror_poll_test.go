@@ -13,6 +13,7 @@ import (
 )
 
 func TestPiMirrorBatchKeepsProvenanceAcrossSlices(t *testing.T) {
+	t.Parallel()
 	f, fh := piBatchFixture(t, piPromptRecord("tui-user")+
 		`{"type":"custom","id":"tui-input","parentId":"tui-user","customType":"pih.input","data":{"inputId":"local","entryId":"tui-user","source":"tui"}}`+"\n")
 	e := &Engine{mirror: &mirrorState{startedAt: time.Unix(0, 0)}}
@@ -37,6 +38,7 @@ func TestPiMirrorBatchKeepsProvenanceAcrossSlices(t *testing.T) {
 }
 
 func TestPiMirrorBatchContinuesPartialLineWithoutAdvancingCursor(t *testing.T) {
+	t.Parallel()
 	partial := `{"type":"custom","id":"large","parentId":null,"customType":"unrelated","data":"` +
 		strings.Repeat("x", 3*mirrorPassMax)
 	f, fh := piBatchFixture(t, partial)
@@ -84,6 +86,7 @@ func checkPiPartialIdle(t *testing.T, e *Engine, f *mirrorFile, info transcript.
 }
 
 func TestPiMirrorBatchCompletesForkAtItsCutoff(t *testing.T) {
+	t.Parallel()
 	f, fh := piBatchFixture(t, piPromptRecord("user")+
 		`{"type":"custom","id":"input","parentId":"user","customType":"pih.input","data":{"inputId":"local","entryId":"user","source":"tui"}}`+"\n"+
 		piAnswerRecord("answer", "input"))

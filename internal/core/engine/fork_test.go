@@ -9,6 +9,7 @@ import (
 
 // forkCutoff (gap #20): the end of the parent's history a fork copies.
 func TestForkCutoff(t *testing.T) {
+	t.Parallel()
 	const ts = `{"timestamp":"2026-09-01T00:00:00Z",`
 	meta := ts + `"type":"session_meta","payload":{"id":"th"}}` + "\n"
 	start := func(turn string) string {
@@ -59,6 +60,7 @@ func TestForkCutoff(t *testing.T) {
 // copyPrefix and rolloutPrefix: the snapshot is the exact prefix; the
 // child's start is the end of its last complete line.
 func TestForkSnapshotFiles(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	src := filepath.Join(dir, "src.jsonl")
 	if err := os.WriteFile(src, []byte("a\nbb\nccc"), 0o600); err != nil {

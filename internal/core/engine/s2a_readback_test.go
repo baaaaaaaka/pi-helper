@@ -25,6 +25,7 @@ func (c *s2aReadBack) ReadBack(_ context.Context, chat string, _ time.Time) ([]c
 }
 
 func TestS2AUnknownSendReadsOriginalChatAfterRebind(t *testing.T) {
+	t.Parallel()
 	e, _ := sweepEngine(t)
 	ch := &s2aReadBack{Channel: e.ch}
 	e.ch = ch
@@ -57,6 +58,7 @@ func TestS2AUnknownSendReadsOriginalChatAfterRebind(t *testing.T) {
 }
 
 func TestS2AForkMarkerCannotPublishAfterHistoricalPartWasDropped(t *testing.T) {
+	t.Parallel()
 	e, _ := sweepEngine(t)
 	if err := e.update(func(tx *store.Tx) error {
 		parent, err := sweepConversation(tx, "parent")
@@ -102,6 +104,7 @@ func TestS2AForkMarkerCannotPublishAfterHistoricalPartWasDropped(t *testing.T) {
 }
 
 func TestS2AMirrorOwnershipCacheHasBoundedSize(t *testing.T) {
+	t.Parallel()
 	e, _ := sweepEngine(t)
 	if err := e.mirrorInit(); err != nil {
 		t.Fatal(err)
@@ -116,6 +119,7 @@ func TestS2AMirrorOwnershipCacheHasBoundedSize(t *testing.T) {
 }
 
 func TestS2ARemoteTranscriptPublishesCommentaryBeforeFinal(t *testing.T) {
+	t.Parallel()
 	e, _ := sweepEngine(t)
 	path := filepath.Join(t.TempDir(), "shared.jsonl")
 	thread := base64.RawURLEncoding.EncodeToString([]byte(path + "\x00shared"))

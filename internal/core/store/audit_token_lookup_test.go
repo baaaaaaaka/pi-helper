@@ -9,6 +9,7 @@ import (
 // Audit probe: retained sent history must be distinguished from active work.
 // This records current query plans; it does not change the storage contract.
 func TestAuditTokenLookupPlan(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	_ = newWork(t, s, "audit")
 	rows, err := s.r.Query(`EXPLAIN QUERY PLAN SELECT ` + outboxCols + ` FROM outbox WHERE conv_id=1 AND attempt_token='missing' ORDER BY seq LIMIT 1`)

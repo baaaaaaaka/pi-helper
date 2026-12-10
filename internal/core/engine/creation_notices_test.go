@@ -15,6 +15,7 @@ import (
 // detected: sNNN." in its own chat and no notice in the control chat (only
 // the owner's notifications, see mirror_notify_test.go).
 func TestCreationNoticesAreV0120(t *testing.T) {
+	t.Parallel()
 	r, sessions := mirrorRig(t)
 	ctl := r.control()
 	r.mirrorInitialised() // a live session, not one found at start
@@ -83,6 +84,7 @@ func TestCreationNoticesAreV0120(t *testing.T) {
 }
 
 func TestProjectLabel(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"/home/baka":                    "baka",
 		"/home/baka/a:b":                "a-b",
@@ -101,6 +103,7 @@ func TestProjectLabel(t *testing.T) {
 // gets no chat (it used to get one at once, with only the notice in it, as
 // for s598). Its chat comes with its first record, the notice first.
 func TestEmptyDiscoveredSessionGetsNoChatUntilItsFirstRecord(t *testing.T) {
+	t.Parallel()
 	r, sessions := mirrorRig(t)
 	w, err := rollout.New(sessions, t.TempDir(), rollout.Options{})
 	if err != nil {

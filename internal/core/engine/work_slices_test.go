@@ -11,6 +11,7 @@ import (
 )
 
 func TestChatReadSliceCarriesDueReads(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1000, 0)
 	e, _ := quietReadEngine(&now)
 	jobs := make(chan int64, e.cfg.Readers)
@@ -33,6 +34,7 @@ func TestChatReadSliceCarriesDueReads(t *testing.T) {
 }
 
 func TestChatReadSliceLeavesTokenForWaitingReader(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1000, 0)
 	e, _ := quietReadEngine(&now)
 	for id := int64(1); id <= liveReadsInARow+1; id++ {
@@ -74,6 +76,7 @@ func TestChatReadSliceLeavesTokenForWaitingReader(t *testing.T) {
 }
 
 func TestCapacityWakeTracksChanges(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1000, 0)
 	e, _ := quietReadEngine(&now)
 	one, two := e.convs[1], e.convs[2]
@@ -91,6 +94,7 @@ func TestCapacityWakeTracksChanges(t *testing.T) {
 }
 
 func TestMirrorWorkBudgetCarriesDueSources(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1_000_000, 0)
 	e := &Engine{
 		now:    func() time.Time { return now },
@@ -121,6 +125,7 @@ func TestMirrorWorkBudgetCarriesDueSources(t *testing.T) {
 }
 
 func TestSenderWakeBeforeWriteToken(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1000, 0)
 	e := &Engine{now: func() time.Time { return now }, t: ProductionTiming()}
 	e.writeTokens = newPacer(4, e.t.PaceIncrease, e.now)

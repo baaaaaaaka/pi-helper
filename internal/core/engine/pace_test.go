@@ -39,6 +39,7 @@ func (c *testClock) add(d time.Duration) {
 // lower it again; the rate before it, minus one step, is the learned
 // ceiling, which is probed one step higher after a long quiet time.
 func TestPacerLoneThrottleStepsDownAdditively(t *testing.T) {
+	t.Parallel()
 	clk := &testClock{t: time.Unix(1000, 0)}
 	p := newPacer(4, 30*time.Second, clk.now)
 	inFlight := clk.now()
@@ -74,6 +75,7 @@ func TestPacerLoneThrottleStepsDownAdditively(t *testing.T) {
 // about 0.9× the rate before it; later ones add a step up to the learned
 // ceiling (the rate before the last cut minus one step).
 func TestPacerRepeatedThrottleHalvesAndRestoresFast(t *testing.T) {
+	t.Parallel()
 	clk := &testClock{t: time.Unix(1000, 0)}
 	p := newPacer(4, 30*time.Second, clk.now)
 	p.throttled(clk.now(), clk.now().Add(time.Second)) // 4 → 3.75
@@ -126,6 +128,7 @@ func TestPacerRepeatedThrottleHalvesAndRestoresFast(t *testing.T) {
 // After a cut the bucket holds one request for a quiet period: the requests
 // that waited for the Retry-After are released one at a time.
 func TestPacerBurstIsOneAfterACut(t *testing.T) {
+	t.Parallel()
 	clk := &testClock{t: time.Unix(1000, 0)}
 	p := newPacer(4, 30*time.Second, clk.now)
 	for i := 0; i < 4; i++ {
@@ -161,6 +164,7 @@ func TestPacerBurstIsOneAfterACut(t *testing.T) {
 // pause, and ends at the configured quiet-period boundary. No wall-clock
 // sleep or worker-start timestamp is needed to exercise either side.
 func TestPacerRecoveryWindowWithDelayedScheduler(t *testing.T) {
+	t.Parallel()
 	for _, quiet := range []time.Duration{600 * time.Millisecond, 30 * time.Second} {
 		t.Run(quiet.String(), func(t *testing.T) {
 			clk := &testClock{t: time.Unix(1000, 0)}
@@ -195,6 +199,7 @@ func TestPacerRecoveryWindowWithDelayedScheduler(t *testing.T) {
 // Keep coverage of the connection between the receiver and the pacer. A
 // correct pacer alone would not catch a receiver that stopped consulting it.
 func TestReadDispatchHonorsRecoveryBudget(t *testing.T) {
+	t.Parallel()
 	clk := &testClock{t: time.Unix(1000, 0)}
 	e := priorityEngine()
 	e.now = clk.now
@@ -240,6 +245,7 @@ func TestReadDispatchHonorsRecoveryBudget(t *testing.T) {
 // After a Retry-After the writes resume one at a time at the paced rate,
 // not as a burst of everything that waited.
 func TestPacerReleasesGraduallyAfterRetryAfter(t *testing.T) {
+	t.Parallel()
 	clk := &testClock{t: time.Unix(1000, 0)}
 	p := newPacer(4, 30*time.Second, clk.now)
 	started := clk.now()
@@ -275,6 +281,7 @@ func TestPacerReleasesGraduallyAfterRetryAfter(t *testing.T) {
 // A refused take (demand above the rate) marks the writes limited for one
 // quiet period.
 func TestPacerLimitedWhileDemandExceedsRate(t *testing.T) {
+	t.Parallel()
 	clk := &testClock{t: time.Unix(1000, 0)}
 	p := newPacer(2, 30*time.Second, clk.now)
 	for i := 0; i < 2; i++ {
@@ -397,6 +404,7 @@ func skipWallClockPacingUnderRace(t *testing.T) {
 // (Scaled: a 40/s budget with a 100 ms Retry-After grain stands for 4/s
 // with Graph's 1 s; the ceiling is twice the budget.)
 func TestWritesPacedUnderAccountBudget(t *testing.T) {
+	t.Parallel()
 	skipWallClockPacingUnderRace(t)
 	if runtime.GOOS == "windows" {
 		// The scaled 25 ms write interval is within the scheduling noise
@@ -438,6 +446,7 @@ func TestWritesPacedUnderAccountBudget(t *testing.T) {
 // When the write budget is short, ACKs, finals and notices go before
 // progress across conversations (round robin among each class).
 func TestRepliesBeforeProgressWhenWritesArePaced(t *testing.T) {
+	t.Parallel()
 	skipWallClockPacingUnderRace(t)
 	var (
 		mu    sync.Mutex
@@ -493,6 +502,7 @@ func TestRepliesBeforeProgressWhenWritesArePaced(t *testing.T) {
 // make a token available; this checks the admission decision independently
 // of the order in which concurrent channel workers happen to start.
 func TestWaitingWriterGetsNextWriteToken(t *testing.T) {
+	t.Parallel()
 	clk := &testClock{t: time.Unix(1000, 0)}
 	e := priorityEngine()
 	e.writeTokens = newPacer(1, time.Minute, clk.now)
@@ -547,12 +557,16 @@ func TestWaitingWriterGetsNextWriteToken(t *testing.T) {
 // a turn preserves all progress while combining adjacent records; its ACK
 // and final still go ahead of the progress backlog of other chats.
 func TestProgressCoalescedWhileWritesArePaced(t *testing.T) {
+	t.Parallel()
 	skipWallClockPacingUnderRace(t)
 	// Each backlog chat sends at most once per ChatRate (1 s): 12 chats
 	// ask for 12 writes/s against 4/s, so the writes are clearly paced.
 	// (4 chats asked for exactly the rate, and a slow runner fell just
 	// under it: nothing was refused and nothing coalesced.)
-	r, _ := backlogRig(t, func(c *Config) { c.WriteRate = 4 }, 12, 200, func(int) string { return store.OutProgress })
+	r, _ := backlogRig(t, func(c *Config) {
+		c.WriteRate = 4
+		c.Timing.ChatRate = ProductionTiming().ChatRate
+	}, 12, 200, func(int) string { return store.OutProgress })
 	r.ag.mu.Lock()
 	r.ag.notes = []string{"step A", "step B", "step C"}
 	r.ag.mu.Unlock()
@@ -599,6 +613,7 @@ func (b *fakeBudget) allow(now time.Time) bool {
 // so once one has been measured the window after each reopening is free
 // of 429s, and more requests get through than before.
 func TestPacerSettlesUnderABudgetFarBelowTheFloor(t *testing.T) {
+	t.Parallel()
 	const ra = 30 * time.Second
 	for _, scan := range []bool{false, true} { // reads: the activity scan borrows at each reopening
 		clk := &testClock{t: time.Unix(1000, 0)}

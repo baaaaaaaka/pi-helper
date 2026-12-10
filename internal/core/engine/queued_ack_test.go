@@ -13,6 +13,7 @@ import (
 // queued before it. `helper cancel running`, which the ACK names,
 // interrupts the running request and leaves the queued ones to run.
 func TestQueuedAckIsShortAndCancelRunningKeepsQueue(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	work := r.newWork(t.TempDir())
 	release := make(chan struct{})
@@ -59,6 +60,7 @@ func TestQueuedAckIsShortAndCancelRunningKeepsQueue(t *testing.T) {
 // The ACK's `helper cancel` cancels the newest queued request: the one it
 // acknowledged, while no other arrived after it.
 func TestQueuedAckCancelCancelsTheAcknowledgedRequest(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	work := r.newWork(t.TempDir())
 	release := make(chan struct{})
@@ -87,6 +89,7 @@ func TestQueuedAckCancelCancelsTheAcknowledgedRequest(t *testing.T) {
 // dead turn as running (it did, followed by the turn's "interrupted when
 // the helper stopped" notice), nor offer to interrupt it.
 func TestQueuedAckAfterRestartDoesNotListTheInterruptedTurn(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	work := r.newWork(t.TempDir())
 	release := make(chan struct{})

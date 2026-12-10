@@ -7,6 +7,7 @@ import (
 )
 
 func TestFreezeText(t *testing.T) {
+	t.Parallel()
 	got := freezeText("s004", "https://teams/x", 48*time.Hour)
 	for _, want := range []string{"🧊 This chat is paused", "read and run once it wakes", "Paused after 48h idle.",
 		"[Control chat](https://teams/x)", "Send: `r s004`"} {

@@ -22,6 +22,7 @@ import (
 // summary. Chats with any other title, chats the owner made, and chats
 // already announced are left alone; a restart repeats nothing.
 func TestStartupRepairsLabelTitlesAndAnnouncesUnannouncedChats(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	sessions := filepath.Join(home, "sessions")
 	if err := os.MkdirAll(sessions, 0o700); err != nil {
@@ -182,6 +183,7 @@ func convID(t *testing.T, r *rig, label string) int64 {
 // Many caught-up chats are announced in posts of announceBatch chats, the
 // owner mentioned on the first only.
 func TestManyUnannouncedChatsAnnouncedInBatches(t *testing.T) {
+	t.Parallel()
 	const n = 45
 	r := &rig{t: t, ch: channeltest.New(), ag: newAgent(), path: filepath.Join(t.TempDir(), "core.db"), log: &strings.Builder{}, logMu: &sync.Mutex{}}
 	r.tweak = func(*Config) {}
@@ -250,6 +252,7 @@ func TestManyUnannouncedChatsAnnouncedInBatches(t *testing.T) {
 // still reads sessions the summary waits (announceHold at most), then
 // lists every chat in one post.
 func TestSummaryWaitsWhileTheCatchUpStillReads(t *testing.T) {
+	t.Parallel()
 	r, e := caughtUpChatsRig(t, 3, "")
 	e.catchUpReading.Store(true)
 	ctl := r.startEngine(e)
@@ -269,6 +272,7 @@ func TestSummaryWaitsWhileTheCatchUpStillReads(t *testing.T) {
 // announcePass), so chats created by then went out in a summary of their
 // own. The catch-up counts as reading from the start.
 func TestSummaryWaitsForTheMirrorsFirstPass(t *testing.T) {
+	t.Parallel()
 	r, e := caughtUpChatsRig(t, 3, t.TempDir()) // the first pass never ends: MirrorStat is an hour
 	ctl := r.startEngine(e)
 	time.Sleep(time.Second)
@@ -311,7 +315,6 @@ func caughtUpChatsRig(t *testing.T, n int, sessions string) (*rig, *Engine) {
 		t.Fatal(err)
 	}
 	st.Close()
-	parallelRig(t)
 	if st, err = store.OpenWith(r.path, store.Options{Exclusive: true}); err != nil {
 		t.Fatal(err)
 	}

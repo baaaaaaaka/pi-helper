@@ -45,6 +45,7 @@ func (c *confirmationChannel) Annotate(_ context.Context, _, _ string, a channel
 func (c *confirmationChannel) count() int { c.mu.Lock(); defer c.mu.Unlock(); return len(c.applied) }
 
 func TestPromptConfirmationReadThrottleFallsBack(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, func(c *Config) {
 		c.Channel = &confirmationChannel{Fake: c.Channel.(*channeltest.Fake), applied: map[string]bool{}}
 	})
@@ -60,6 +61,7 @@ func TestPromptConfirmationReadThrottleFallsBack(t *testing.T) {
 }
 
 func TestPromptConfirmationExcludedFromCopyNotice(t *testing.T) {
+	t.Parallel()
 	want := textCopySkipped("other-host", []string{"original request"})
 	got := textCopySkipped("other-host", []string{labelUser + ":\noriginal request\n———\n" + labelHelper + ":\n" + textAccepted})
 	if got != want {
@@ -68,6 +70,7 @@ func TestPromptConfirmationExcludedFromCopyNotice(t *testing.T) {
 }
 
 func TestPromptConfirmationInitialOnlyAndUnknownRetry(t *testing.T) {
+	t.Parallel()
 	var ch *confirmationChannel
 	r := newRig(t, func(c *Config) {
 		ch = &confirmationChannel{Fake: c.Channel.(*channeltest.Fake), applied: map[string]bool{}, lost: true}
@@ -106,6 +109,7 @@ func TestPromptConfirmationInitialOnlyAndUnknownRetry(t *testing.T) {
 }
 
 func TestPromptConfirmationDurableFallback(t *testing.T) {
+	t.Parallel()
 	var ch *confirmationChannel
 	r := newRig(t, func(c *Config) {
 		ch = &confirmationChannel{Fake: c.Channel.(*channeltest.Fake), applied: map[string]bool{}, refuse: true}
@@ -130,6 +134,7 @@ func TestPromptConfirmationDurableFallback(t *testing.T) {
 }
 
 func TestPromptConfirmationScope(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	for _, text := range []string{textAccepted, textTryingToSteer, textQueuedAck("running", true, 1), textDuplicate, textHeld, textDeferredRestart, textDeferredUpgrade, textControlAck(12)} {
 		for _, sender := range []string{store.SenderOwner, store.SenderOther} {
@@ -150,6 +155,7 @@ func TestPromptConfirmationScope(t *testing.T) {
 }
 
 func TestPromptConfirmationRestartAfterAppliedPatch(t *testing.T) {
+	t.Parallel()
 	var ch *confirmationChannel
 	r := newRig(t, func(c *Config) {
 		if ch == nil {
@@ -229,6 +235,7 @@ func (c *mergedConfirmationChannel) Annotate(_ context.Context, _, id string, a 
 	return nil
 }
 func TestPromptConfirmationMergesLabelAndPersistsTime(t *testing.T) {
+	t.Parallel()
 	var ch *mergedConfirmationChannel
 	r := newRig(t, func(c *Config) {
 		ch = &mergedConfirmationChannel{Fake: c.Channel.(*channeltest.Fake), edits: map[string][]channel.Annotation{}}
@@ -254,9 +261,17 @@ func TestPromptConfirmationMergesLabelAndPersistsTime(t *testing.T) {
 }
 
 func TestPromptConfirmationLabelScope(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	work := r.newWork(t.TempDir())
 	conv := convIDForTest(r, work)
+	r.wait("initial membership read", func() bool {
+		r.e.mu.Lock()
+		defer r.e.mu.Unlock()
+		workState := r.e.convs[conv]
+		inboxState := r.e.convs[r.e.inboxID]
+		return workState != nil && workState.readOnce && (inboxState == nil || inboxState.readOnce)
+	})
 	if got, err := r.e.confirmationLabel(conv); err != nil || got != labelUser {
 		t.Fatal(got, err)
 	}

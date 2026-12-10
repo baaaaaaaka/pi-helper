@@ -11,6 +11,7 @@ import (
 )
 
 func TestMirrorWatchSchedulesOnlyChangedPath(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1_000_000, 0)
 	dir := t.TempDir()
 	paths := []string{filepath.Join(dir, "one.jsonl"), filepath.Join(dir, "two.jsonl")}
@@ -49,6 +50,7 @@ func TestMirrorWatchSchedulesOnlyChangedPath(t *testing.T) {
 }
 
 func TestMirrorWatchPrioritizesColdBaselineModification(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "old.jsonl")
 	if err := os.WriteFile(path, []byte("old\n"), 0600); err != nil {

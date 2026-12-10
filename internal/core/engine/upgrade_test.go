@@ -100,6 +100,7 @@ func (r *rig) logHas(sub string) bool {
 // ones) without interrupting it, installs, restarts, and the next process
 // announces it exactly once (R-16).
 func TestHelperUpdateDrainsInstallsRestartsAndAnnouncesOnce(t *testing.T) {
+	t.Parallel()
 	up := &fakeUpdater{}
 	var mu sync.Mutex
 	version := "v1.0.0"
@@ -178,6 +179,7 @@ func TestHelperUpdateDrainsInstallsRestartsAndAnnouncesOnce(t *testing.T) {
 // activation failure is reported once and automatic checks stop offering
 // that release.
 func TestHelperUpdateActivationFailureReportedOnce(t *testing.T) {
+	t.Parallel()
 	up := &fakeUpdater{tag: "v2.0.0"}
 	r := newRig(t, func(c *Config) {
 		c.Version = "v1.0.0"
@@ -215,6 +217,7 @@ func TestHelperUpdateActivationFailureReportedOnce(t *testing.T) {
 // bound is not interrupted, the update is not installed and the command
 // is told once; held turns then run.
 func TestManualHelperUpdateGivesUpAfterDrainBound(t *testing.T) {
+	t.Parallel()
 	up := &fakeUpdater{}
 	r := newRig(t, func(c *Config) {
 		c.Version = "v1.0.0"
@@ -254,6 +257,7 @@ const tooOld = "The 'gpt-9' model requires a newer version of Pi. Please upgrade
 // and the work chat, a restart, and `helper retry last` runs the request
 // again.
 func TestCodexUpdateCommand(t *testing.T) {
+	t.Parallel()
 	cu := &fakeCodexUpgrader{err: errors.New("npm failed in /usr/lib/node_modules/@openai/codex")}
 	r := newRig(t, func(c *Config) { c.CodexUpgrader = cu })
 	ctl := r.control()
@@ -283,6 +287,7 @@ func TestCodexUpdateCommand(t *testing.T) {
 }
 
 func TestSameVersionReadsBuildVersionStrings(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		a, b string
 		want bool

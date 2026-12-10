@@ -10,6 +10,7 @@ import (
 // TestRehashLegacy: imported legacy hashes never match an echo; RehashLegacy
 // replaces them with the adapter's hash of the kept body, once.
 func TestRehashLegacy(t *testing.T) {
+	t.Parallel()
 	c := newClock()
 	s := openAt(t, filepath.Join(t.TempDir(), "core.sqlite"), c)
 	legacy := sha256.Sum256([]byte("<p>answer</p>"))
@@ -74,6 +75,7 @@ func TestRehashLegacy(t *testing.T) {
 // conversation order; SetOutboxRendered replaces the legacy text with the
 // rendered payload once, so RehashLegacy leaves those rows alone.
 func TestLegacyUnsentOutboxRendered(t *testing.T) {
+	t.Parallel()
 	c := newClock()
 	s := openAt(t, filepath.Join(t.TempDir(), "core.sqlite"), c)
 	mustT(t, s.Import(func(im *Importer) error {

@@ -63,6 +63,7 @@ SELECT 'work-'||x, 'work', 'teams', CASE x%2 WHEN 0 THEN 'active' ELSE 'parked' 
 }
 
 func TestHotQueryPlans(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	c := newWork(t, s, "audit")
 	if e := s.Update(func(tx *Tx) error {
@@ -138,6 +139,7 @@ func BenchmarkHotOutboxCounts(b *testing.B) {
 	}
 }
 func TestHotNoopUpdatePublishesChange(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	for {
 		select {

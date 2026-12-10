@@ -14,11 +14,15 @@ import (
 )
 
 func TestParkPolicyCommandsPersistWithoutWaking(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	ctl := r.control()
 	work := r.newWork(t.TempDir())
 	r.ch.PostUser(work, "helper park off")
 	r.wait("work chat disables auto park", func() bool { return len(r.own(work, "s001: Auto park: off")) == 1 })
+	// The reply can be sent before cmdParkPolicy publishes the cached policy.
+	r.e.parkPolicyMu.Lock()
+	r.e.parkPolicyMu.Unlock()
 	if got := r.e.activeChatsText(); !strings.Contains(got, "**Auto park:** off") {
 		t.Fatalf("control status omitted policy: %s", got)
 	}
@@ -66,6 +70,7 @@ func TestParkPolicyCommandsPersistWithoutWaking(t *testing.T) {
 }
 
 func TestParkPolicyMaintenanceRechecksStore(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1_800_000_000, 0)
 	st, err := store.OpenWith(filepath.Join(t.TempDir(), "park.sqlite"), store.Options{Now: func() time.Time { return now }})
 	if err != nil {
@@ -143,6 +148,7 @@ func TestParkPolicyMaintenanceRechecksStore(t *testing.T) {
 }
 
 func TestParkPolicyTierBoundaries(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1_800_000_000, 0)
 	for _, scan := range []bool{false, true} {
 		for _, off := range []bool{false, true} {
@@ -189,6 +195,7 @@ func (a *parkForkAgent) Fork(context.Context, int64, string, string, string) (Fo
 }
 
 func TestParkPolicyRecreateAndForkDefaults(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, func(c *Config) { c.Agent = &parkForkAgent{c.Agent.(*fakeAgent)} })
 	work := r.newWork(t.TempDir())
 	r.ch.PostUser(work, "bind the parent")
@@ -231,6 +238,7 @@ func BenchmarkParkPolicyInterval10000Chats(b *testing.B) {
 }
 
 func TestParkPolicySlowerPollPreservesRetryBase(t *testing.T) {
+	t.Parallel()
 	e := priorityEngine()
 	if e.t.Hot != 2*time.Second || e.retryBase() != time.Second {
 		t.Fatalf("poll %s retry %s", e.t.Hot, e.retryBase())

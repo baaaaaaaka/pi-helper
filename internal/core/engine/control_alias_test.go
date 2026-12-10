@@ -9,6 +9,7 @@ import (
 // owner sent `st` routinely, and the live canary on the real account
 // answered it with "Unknown command".
 func TestControlChatAcceptsV0120Aliases(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	ctl := r.control()
 	for _, c := range []struct{ text, want string }{

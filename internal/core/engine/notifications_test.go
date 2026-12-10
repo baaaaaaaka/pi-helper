@@ -44,6 +44,7 @@ func (n *noticeRecorder) count(heading string) int {
 }
 
 func TestReadyCardDurableAndOrdered(t *testing.T) {
+	t.Parallel()
 	n := &noticeRecorder{}
 	r := newRig(t, func(c *Config) { c.Notifier = n })
 	n.mu.Lock()
@@ -69,6 +70,7 @@ func TestReadyCardDurableAndOrdered(t *testing.T) {
 }
 
 func TestReadyCardFailureIsNotRetried(t *testing.T) {
+	t.Parallel()
 	n := &noticeRecorder{err: errors.New("unknown delivery")}
 	r := newRig(t, func(c *Config) { c.Notifier = n })
 	r.newWork(t.TempDir())
@@ -82,6 +84,7 @@ func TestReadyCardFailureIsNotRetried(t *testing.T) {
 }
 
 func TestGeneratedTitleHonorsManualAndClosedChat(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, func(*Config) {})
 	work := r.newWork(t.TempDir())
 	var id int64
@@ -121,6 +124,7 @@ func TestGeneratedTitleHonorsManualAndClosedChat(t *testing.T) {
 }
 
 func TestGeneratedTitleSkipsBusyRename(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, func(*Config) {})
 	r.e.titles.run.Lock()
 	defer r.e.titles.run.Unlock()
@@ -131,6 +135,7 @@ func TestGeneratedTitleSkipsBusyRename(t *testing.T) {
 }
 
 func TestReadyMessageUsesSavedDefaults(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	if err := r.e.update(func(tx *store.Tx) error {
 		if err := tx.SetMeta(metaDefaultModel, "gpt-5-codex"); err != nil {
@@ -148,6 +153,7 @@ func TestReadyMessageUsesSavedDefaults(t *testing.T) {
 }
 
 func TestServiceNoticeCardUsesControlLink(t *testing.T) {
+	t.Parallel()
 	n := &noticeRecorder{}
 	r := newRig(t, func(c *Config) { c.Notifier = n; c.Version = "v2.0.0" })
 	ctl := r.control()
@@ -178,6 +184,7 @@ func TestServiceNoticeCardUsesControlLink(t *testing.T) {
 }
 
 func TestNoticeEventHeadingsAndActions(t *testing.T) {
+	t.Parallel()
 	n := &noticeRecorder{}
 	r := newRig(t, func(c *Config) { c.Notifier = n })
 	work := r.newWork(t.TempDir())
@@ -217,6 +224,7 @@ func TestNoticeEventHeadingsAndActions(t *testing.T) {
 }
 
 func TestGeneratedTitleSaveFailureLeavesTitle(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	work := r.newWork(t.TempDir())
 	convs, _ := r.st.Conversations()
@@ -253,6 +261,7 @@ func (c *renameCounter) RenameChat(ctx context.Context, chat, title string) erro
 }
 
 func TestGeneratedSameTitleDoesNotPatch(t *testing.T) {
+	t.Parallel()
 	var counter *renameCounter
 	r := newRig(t, func(c *Config) {
 		counter = &renameCounter{Channel: c.Channel}

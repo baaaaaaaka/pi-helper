@@ -103,6 +103,7 @@ func appendFile(t *testing.T, path string, data []byte) {
 // posted again even when their keys changed (id-less prompts after a line
 // shift); only what is new is posted.
 func TestMirrorRealignsRewrittenRolloutAcrossPasses(t *testing.T) {
+	t.Parallel()
 	r, sessions := mirrorRig(t)
 	cwd, stage := t.TempDir(), t.TempDir()
 	// Built outside the sessions directory, then moved in whole.
@@ -196,6 +197,7 @@ func (f *flakyRender) Render(ctx context.Context, doc channel.RichDoc) ([]channe
 // Review M7: records whose rendering failed are re-read and posted after a
 // backoff, not lost until a restart.
 func TestMirrorRenderFailureIsRetried(t *testing.T) {
+	t.Parallel()
 	r, sessions := mirrorRig(t, func(c *Config) {
 		c.Channel = &flakyRender{Fake: c.Channel.(*channeltest.Fake), fails: 3}
 	})
@@ -216,6 +218,7 @@ func TestMirrorRenderFailureIsRetried(t *testing.T) {
 // passes while unchanged (review L11), and still mirrored from where it
 // was once it grows.
 func TestBaselinedRolloutMirroredOnceItGrows(t *testing.T) {
+	t.Parallel()
 	sessions := t.TempDir()
 	w, err := rollout.New(sessions, t.TempDir(), rollout.Options{})
 	if err != nil {
@@ -248,6 +251,7 @@ func TestBaselinedRolloutMirroredOnceItGrows(t *testing.T) {
 // parked conversations every MirrorParkedStat, which bounds how late a
 // local session wakes its parked chat.
 func TestMirrorStatIsTiered(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1_000_000, 0)
 	tm := ProductionTiming()
 	stats := map[string][]time.Time{}
@@ -318,6 +322,7 @@ func TestMirrorStatIsTiered(t *testing.T) {
 // still pending there (baselined, unreadable). The test restores the
 // directory's mtime after adding a rollout to observe the skip.
 func TestRecentWalkSkipsAnUnchangedDayDirectory(t *testing.T) {
+	t.Parallel()
 	sessions := t.TempDir()
 	now := time.Now()
 	day := filepath.Join(sessions, now.UTC().Format("2006"), now.UTC().Format("01"), now.UTC().Format("02"))
@@ -444,6 +449,7 @@ func checkNewestFirst(t *testing.T, known map[string]string, newest []string) {
 // newest first, instead of reading every rollout's first record before the
 // mirror loop starts (1.1 s in one second on a fresh install of 7,500).
 func TestStartupWalkClassifiesABatchPerTick(t *testing.T) {
+	t.Parallel()
 	e, newest := startupRig(t, readRolloutFixtureMeta)
 	known := firstBatch(t, e)
 	if len(known) == 0 || len(known) > firstWalkFiles {
@@ -457,6 +463,7 @@ func TestStartupWalkClassifiesABatchPerTick(t *testing.T) {
 // or a discovery tick, which made two batches in the seconds where the
 // 10 s discovery tick met the 2 s stat tick.
 func TestStartupWalkBatchesOnlyOnTheStatTick(t *testing.T) {
+	t.Parallel()
 	var reads atomic.Int64
 	counted := func(p string) (transcript.SessionMeta, error) {
 		reads.Add(1)
@@ -514,6 +521,7 @@ func TestStartupWalkBatchesOnlyOnTheStatTick(t *testing.T) {
 // tick; classification stops at half of it, leaving the rest for the
 // batch's store write.
 func TestStartupWalkBatchStopsAtItsTimeBudget(t *testing.T) {
+	t.Parallel()
 	const perFile = time.Millisecond
 	e, newest := startupRig(t, func(p string) (transcript.SessionMeta, error) {
 		time.Sleep(perFile)
@@ -534,6 +542,7 @@ func TestStartupWalkBatchStopsAtItsTimeBudget(t *testing.T) {
 // considers what it listed for at most firstWalkClassify and leaves the
 // rest for the next tick, which lists nothing new before it is done.
 func TestOldWalkTickStopsAtItsTimeBudget(t *testing.T) {
+	t.Parallel()
 	const perFile = time.Millisecond
 	var reads atomic.Int64
 	e, newest := startupRig(t, func(p string) (transcript.SessionMeta, error) {
@@ -566,6 +575,7 @@ func TestOldWalkTickStopsAtItsTimeBudget(t *testing.T) {
 // session last updated 200 days ago, while the helper was down, is
 // discovered after a restart and its whole history is caught up.
 func TestSessionFrom200DaysAgoIsDiscoveredAndCaughtUp(t *testing.T) {
+	t.Parallel()
 	r, sessions := mirrorRig(t)
 	r.mirrorInitialised()
 	r.stop()
@@ -593,6 +603,7 @@ func TestSessionFrom200DaysAgoIsDiscoveredAndCaughtUp(t *testing.T) {
 // record. At the end of a rollout unchanged since before the start the turn
 // is decided: its prompt is caught up.
 func TestAbandonedTurnOfAnOlderCodexIsCaughtUp(t *testing.T) {
+	t.Parallel()
 	r, sessions := mirrorRig(t)
 	r.mirrorInitialised()
 	r.stop()
@@ -630,6 +641,7 @@ func TestAbandonedTurnOfAnOlderCodexIsCaughtUp(t *testing.T) {
 // Persisted millisecond times must compare equal to their corresponding
 // filesystem timestamps. Otherwise each startup reads and commits idle files.
 func TestRestoredRolloutWithMillisecondMTimeIsNotReadAgain(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1_000_000, 0)
 	e := &Engine{t: ProductionTiming(), now: func() time.Time { return now }, log: io.Discard, convs: map[int64]*convState{}}
 	e.mirror = &mirrorState{files: map[string]*mirrorFile{}, known: map[string]string{}, blocked: map[int64]map[string]blockedMirrorThread{}}

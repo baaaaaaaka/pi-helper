@@ -14,6 +14,7 @@ import (
 // of the writer connection, PRAGMA data_version seen from another
 // connection, and the WAL file size.
 func TestUnchangedPollAndScanWriteNothing(t *testing.T) {
+	t.Parallel()
 	s, c := openTest(t)
 	a := newWork(t, s, "a")
 	msgs := []InboundMsg{prompt("p1", 1), prompt("p2", 2), {ExtMsgID: "e", ExtTime: 3, Sender: SenderSelf, Kind: InEcho}}
@@ -43,7 +44,7 @@ func TestUnchangedPollAndScanWriteNothing(t *testing.T) {
 	_, err := s.w.Exec(`PRAGMA wal_checkpoint(PASSIVE)`)
 	mustT(t, err)
 
-	obs, err := sql.Open("sqlite", dsn(s.Path(), true))
+	obs, err := sql.Open("sqlite", dsn(s.Path(), true, busyTimeoutMS))
 	mustT(t, err)
 	defer obs.Close()
 	conn, err := obs.Conn(context.Background())

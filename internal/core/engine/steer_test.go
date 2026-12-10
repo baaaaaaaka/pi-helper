@@ -59,6 +59,7 @@ func (a *steerAgent) ApprovalWait(int64, string, string) (bool, bool) {
 func (a *steerAgent) count() int { a.smu.Lock(); defer a.smu.Unlock(); return len(a.inputs) }
 
 func TestOrdinaryInputSteersWithoutAnotherTurnSlot(t *testing.T) {
+	t.Parallel()
 	a := &steerAgent{fakeAgent: newAgent()}
 	release := make(chan struct{})
 	a.block["first work"] = release
@@ -103,6 +104,7 @@ func TestOrdinaryInputSteersWithoutAnotherTurnSlot(t *testing.T) {
 }
 
 func TestExpiredSteerBecomesNewTurnWithoutReplay(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, testExpiredSteerBecomesNewTurnWithoutReplay)
 }
 
@@ -140,6 +142,7 @@ func testExpiredSteerBecomesNewTurnWithoutReplay(t *testing.T) {
 }
 
 func TestExpiredSteerRetriesAtomicFallbackAfterOutboxWriteFailure(t *testing.T) {
+	t.Parallel()
 	a := &steerAgent{fakeAgent: newAgent(), reject: true}
 	release := make(chan struct{})
 	a.block["first work"] = release
@@ -183,6 +186,7 @@ BEGIN SELECT RAISE(ABORT, 'injected fallback notice failure'); END`); err != nil
 }
 
 func TestExplicitQueueKeepsCommandTextOpaque(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	work := r.newWork(t.TempDir())
 	r.ch.PostUser(work, "helper queue helper cancel all")
@@ -211,6 +215,7 @@ func (a *steerAgent) CurrentTurn(int64, string) string {
 // Neither external execution nor waiting for a native queued input should
 // consume an extra helper execution just to append an ordinary user message.
 func TestOrdinaryInputTargetsNativeTurnWithOrWithoutQueuedObserver(t *testing.T) {
+	t.Parallel()
 	for _, queue := range []bool{false, true} {
 		t.Run(map[bool]string{false: "external-only", true: "queue-awaiting-dispatch"}[queue], func(t *testing.T) {
 			a := &steerAgent{fakeAgent: newAgent()}
@@ -259,6 +264,7 @@ func TestOrdinaryInputTargetsNativeTurnWithOrWithoutQueuedObserver(t *testing.T)
 }
 
 func TestUncertainSteerRecoversWithoutReplay(t *testing.T) {
+	t.Parallel()
 	for _, delivered := range []bool{true, false} {
 		t.Run(map[bool]string{true: "confirmed", false: "unconfirmed"}[delivered], func(t *testing.T) {
 			a := &steerAgent{fakeAgent: newAgent(), failure: errors.New("connection lost after write")}
@@ -341,6 +347,7 @@ func (a *steerAgent) waitForSteerProbe(r *rig) {
 }
 
 func TestUncertainSteerRecoversAtStartup(t *testing.T) {
+	t.Parallel()
 	for _, legacy := range []bool{false, true} {
 		t.Run(map[bool]string{false: "target-persisted", true: "legacy-pause"}[legacy], func(t *testing.T) {
 			a := &steerAgent{fakeAgent: newAgent(), failure: errors.New("connection lost after write")}

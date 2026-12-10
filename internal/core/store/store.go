@@ -137,20 +137,20 @@ type Store struct {
 func Open(path string) (*Store, error) { return OpenWith(path, Options{}) }
 
 // busyTimeoutMS is how long a statement waits for a lock another
-// connection holds (tests shorten it).
-var busyTimeoutMS = 5000
+// connection holds.
+const busyTimeoutMS = 5000
 
 // pragmas are the connection settings. A network filesystem gets
 // synchronous=FULL: another host may have to take the store over after
 // this one dies, so every commit must be on the server (fsync is an NFS
 // COMMIT), not only in this host's page cache.
-func pragmas(path string, ro bool) []string {
+func pragmas(path string, ro bool, busyMS int) []string {
 	sync := "synchronous(NORMAL)"
 	if !ro && networkFS(filepath.Dir(path)) {
 		sync = "synchronous(FULL)"
 	}
 	return []string{
-		fmt.Sprintf("busy_timeout(%d)", busyTimeoutMS),
+		fmt.Sprintf("busy_timeout(%d)", busyMS),
 		"foreign_keys(ON)",
 		sync,
 		"temp_store(MEMORY)",
@@ -159,9 +159,9 @@ func pragmas(path string, ro bool) []string {
 	}
 }
 
-func dsn(path string, ro bool) string {
+func dsn(path string, ro bool, busyMS int) string {
 	q := url.Values{}
-	for _, p := range pragmas(path, ro) {
+	for _, p := range pragmas(path, ro, busyMS) {
 		q.Add("_pragma", p)
 	}
 	if ro {
@@ -199,16 +199,16 @@ func sqliteURI(path string, q url.Values) string {
 // a WAL database in exclusive mode takes a write lock on the file; and when
 // it closes, SQLite folds a WAL left by a crash into the database, as the
 // next owner would at its open.
-func openDB(path string, exclusive, readOnly bool) (*sql.DB, error) {
+func openDB(path string, exclusive, readOnly bool, busyMS int) (*sql.DB, error) {
 	if !exclusive {
-		return sql.Open("sqlite", dsn(path, readOnly))
+		return sql.Open("sqlite", dsn(path, readOnly, busyMS))
 	}
 	// The driver applies DSN pragmas in name order, and some of them read
 	// the database (cache_size, synchronous). The locking mode must come
 	// before that first read, so the DSN carries only it and the busy
 	// timeout, and the connector applies the rest.
 	q := url.Values{}
-	q.Add("_pragma", fmt.Sprintf("busy_timeout(%d)", busyTimeoutMS))
+	q.Add("_pragma", fmt.Sprintf("busy_timeout(%d)", busyMS))
 	q.Add("_pragma", "locking_mode(EXCLUSIVE)")
 	q.Set("_txlock", "immediate")
 	probe, err := sql.Open("sqlite", "")
@@ -218,7 +218,7 @@ func openDB(path string, exclusive, readOnly bool) (*sql.DB, error) {
 	drv := probe.Driver()
 	_ = probe.Close()
 	var after []string
-	for _, p := range pragmas(path, false) {
+	for _, p := range pragmas(path, false, busyMS) {
 		if !strings.HasPrefix(p, "busy_timeout") {
 			after = append(after, "PRAGMA "+p)
 		}
@@ -267,6 +267,10 @@ func (c exclusiveConnector) Driver() driver.Driver { return c.drv }
 // holds it (the lease) and closes it at once. A helper that starts
 // meanwhile waits for it (openLockWait).
 func OpenWith(path string, opt Options) (*Store, error) {
+	return openWith(path, opt, busyTimeoutMS, openRetry(openLockWait))
+}
+
+func openWith(path string, opt Options, busyMS int, retry func() bool) (*Store, error) {
 	s := &Store{path: path, now: opt.Now, pid: opt.PIDAlive, ls: opt.Lease, requireExisting: opt.RequireExisting, changed: make(chan struct{}, 1)}
 	if s.now == nil {
 		s.now = time.Now
@@ -281,30 +285,25 @@ func OpenWith(path string, opt Options) (*Store, error) {
 	}
 	exclusive := opt.Exclusive || networkFS(filepath.Dir(path))
 	if opt.ReadOnly {
-		return s.openReadOnly(exclusive)
+		return s.openReadOnly(exclusive, busyMS)
 	}
-	deadline := time.Now().Add(openLockWait)
 	for {
-		err := s.openWriter(fresh, exclusive)
+		err := s.openWriter(fresh, exclusive, busyMS)
 		if err == nil {
 			break
 		}
-		if !isBusy(err) || !time.Now().Before(deadline) {
-			if isBusy(err) {
-				err = fmt.Errorf("%w (%v)", ErrBusy, err)
-			}
+		if !isBusy(err) {
 			return nil, err
 		}
-		// Another process holds the file for a moment (a command reading
-		// it while no helper ran); each attempt already waited for the
-		// busy timeout.
-		time.Sleep(200 * time.Millisecond)
+		if !retry() {
+			return nil, fmt.Errorf("%w (%v)", ErrBusy, err)
+		}
 	}
 	if exclusive {
 		s.r = s.w
 		return s, nil
 	}
-	r, err := sql.Open("sqlite", dsn(path, true))
+	r, err := sql.Open("sqlite", dsn(path, true, busyMS))
 	if err != nil {
 		s.Close()
 		return nil, err
@@ -317,14 +316,27 @@ func OpenWith(path string, opt Options) (*Store, error) {
 // openLockWait bounds how long OpenWith waits for a file another process
 // holds in exclusive mode (a read-only command; each holds it for well
 // under a second).
-var openLockWait = 30 * time.Second
+const openLockWait = 30 * time.Second
+
+func openRetry(wait time.Duration) func() bool {
+	deadline := time.Now().Add(wait)
+	return func() bool {
+		if !time.Now().Before(deadline) {
+			return false
+		}
+		// This pause gives a read-only command a chance to release the file.
+		const openRetryInterval = 200 * time.Millisecond
+		time.Sleep(openRetryInterval)
+		return true
+	}
+}
 
 // ErrBusy means another process held the store file for longer than the
 // open waits.
 var ErrBusy = errors.New("store: the file is in use by another process")
 
-func (s *Store) openWriter(fresh, exclusive bool) error {
-	w, err := openDB(s.path, exclusive, false)
+func (s *Store) openWriter(fresh, exclusive bool, busyMS int) error {
+	w, err := openDB(s.path, exclusive, false, busyMS)
 	if err != nil {
 		return err
 	}
@@ -343,7 +355,7 @@ func (s *Store) openWriter(fresh, exclusive bool) error {
 // openReadOnly opens the file for reading: a pool of read-only
 // connections, or on a network filesystem the one exclusive connection
 // with query_only.
-func (s *Store) openReadOnly(exclusive bool) (*Store, error) {
+func (s *Store) openReadOnly(exclusive bool, busyMS int) (*Store, error) {
 	var r *sql.DB
 	var err error
 	if _, serr := os.Stat(s.path + "-wal"); !exclusive && errors.Is(serr, os.ErrNotExist) {
@@ -352,9 +364,9 @@ func (s *Store) openReadOnly(exclusive bool) (*Store, error) {
 		// create -wal and -shm files next to the store and leave them
 		// behind; read the file as immutable instead, so that status and
 		// doctor write nothing (R-46).
-		r, err = sql.Open("sqlite", dsn(s.path, true)+"&immutable=1")
+		r, err = sql.Open("sqlite", dsn(s.path, true, busyMS)+"&immutable=1")
 	} else {
-		r, err = openDB(s.path, exclusive, true)
+		r, err = openDB(s.path, exclusive, true, busyMS)
 	}
 	if err != nil {
 		return nil, err

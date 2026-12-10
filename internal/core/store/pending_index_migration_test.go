@@ -9,6 +9,7 @@ import (
 )
 
 func TestPendingIndexMigrationRollbackRetryAndCounts(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	c := newWork(t, s, "pending-migration")
 	for i, state := range []string{OutQueued, OutSending, OutUnknown, OutSent, OutDropped} {

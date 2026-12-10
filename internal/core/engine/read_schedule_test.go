@@ -23,6 +23,7 @@ func scheduledReadEngine(now time.Time, size int) *Engine {
 }
 
 func TestIndexedReadOrderMatchesFullOrder(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(10000, 0)
 	ref, indexed := scheduledReadEngine(now, 48), scheduledReadEngine(now, 48)
 	indexed.initReadSchedule()
