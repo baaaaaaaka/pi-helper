@@ -19,6 +19,7 @@ import (
 // wait to be mirrored gets its chat, its prompt and its answer ahead of
 // them (send class sendLive), as a Teams answer does (sendReply).
 func TestLiveMirrorNotHeldByCatchUpBacklog(t *testing.T) {
+	t.Parallel()
 	skipWallClockPacingUnderRace(t)
 	const backlogChats, backlogRows = 12, 40
 	var (

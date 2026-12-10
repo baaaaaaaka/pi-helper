@@ -38,6 +38,7 @@ func ourTexts(r *rig, chat string, n int) []string {
 // work chat. The first read after the start does not trip the breaker, every
 // queued prompt runs; the same copies arriving live afterwards still trip it.
 func TestBreakerIgnoresTheBacklogOfTheFirstRead(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	work := r.newWork(t.TempDir())
 	r.ch.PostUser(work, "first prompt")
@@ -78,6 +79,7 @@ func TestBreakerIgnoresTheBacklogOfTheFirstRead(t *testing.T) {
 // count at the times they were posted, as in v0.1.20: no three within the
 // window, no trip. Three copies posted together still trip it.
 func TestBreakerCountsEchoesAtTheirPostTimes(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	work := r.newWork(t.TempDir())
 	r.ch.PostUser(work, "first prompt")
@@ -117,6 +119,7 @@ func TestBreakerCountsEchoesAtTheirPostTimes(t *testing.T) {
 // breaker until the marker self-test passes). A marker whose message id is
 // not in the outbox stays a peer's.
 func TestPreviousHelperMarkerWithKnownIDIsOwn(t *testing.T) {
+	t.Parallel()
 	r := &rig{t: t, ch: channeltest.New(), ag: newAgent(), path: filepath.Join(t.TempDir(), "core.db"), log: &strings.Builder{}, logMu: &sync.Mutex{}}
 	r.tweak = func(*Config) {}
 	t.Cleanup(r.stop)

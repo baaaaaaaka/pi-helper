@@ -74,7 +74,11 @@ func TestRealModel(t *testing.T) {
 			mf.FFmpeg = add(ff, FormatTarGz)
 		} else {
 			cfg.FFmpegPath = filepath.Join(work, exeName("ffmpeg"))
-			if err := os.WriteFile(cfg.FFmpegPath, self(t), 0o755); err != nil {
+			bin, err := buildNativeFixture(t)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(cfg.FFmpegPath, bin, 0o755); err != nil {
 				t.Fatal(err)
 			}
 			t.Setenv("ASR_FAKE_FFMPEG", "copy")

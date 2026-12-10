@@ -60,6 +60,7 @@ func (r *rig) requireMirrorNoticeCount(want int) {
 // a live local session (turn_completed and local_session_started; here without a
 // Workflow card, so as control-chat @mentions), never in the work chat.
 func TestLiveMirroredFinalsNotifyTheOwner(t *testing.T) {
+	t.Parallel()
 	r, sessions := mirrorRig(t, func(c *Config) { c.Timing.ChatRate = c.Timing.Tick })
 	ctl := r.control()
 	r.mirrorInitialised() // a live session, not one found at start
@@ -156,6 +157,7 @@ func writeCatchUpTurns(t *testing.T, r *rig, sessions string) *rollout.Writer {
 // Catch-up mirrors records present when the source starts catching up.
 // Only finals appended after it reaches the end notify the owner.
 func TestCatchUpFinalsDoNotNotify(t *testing.T) {
+	t.Parallel()
 	r, sessions := mirrorRig(t, func(c *Config) { c.Timing.ChatRate = c.Timing.Tick })
 	ctl := r.control()
 	w := writeCatchUpTurns(t, r, sessions)

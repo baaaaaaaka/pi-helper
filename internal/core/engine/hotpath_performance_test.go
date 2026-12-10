@@ -23,6 +23,7 @@ func (c *hotReadBackCounter) ReadBack(context.Context, string, time.Time) ([]cha
 	return nil, nil
 }
 func TestHotResolverSharesSameChatWindow(t *testing.T) {
+	t.Parallel()
 	s, err := store.Open(filepath.Join(t.TempDir(), "core.db"))
 	if err != nil {
 		t.Fatal(err)

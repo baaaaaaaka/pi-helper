@@ -11,6 +11,7 @@ import (
 )
 
 func TestPromptConfirmationMigrationKeepsHistory(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "v6.sqlite")
 	db, err := sql.Open("sqlite", path)
 	mustT(t, err)
@@ -53,6 +54,7 @@ func TestPromptConfirmationMigrationKeepsHistory(t *testing.T) {
 }
 
 func TestPromptConfirmationTargetAndFallbackPersist(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	c := newWork(t, s, "confirmation")
 	mustT(t, s.Update(func(tx *Tx) error {
@@ -106,6 +108,7 @@ func TestPromptConfirmationTargetAndFallbackPersist(t *testing.T) {
 }
 
 func TestPendingQuestionMarkerTargetsAppendedUserReceipt(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	c := newWork(t, s, "receipt-marker")
 	mustT(t, s.Update(func(tx *Tx) error {

@@ -15,6 +15,7 @@ import (
 )
 
 func TestShutdownRecordFailureResumesWork(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() == 0 {
 		t.Skip("requires directory permissions to deny creation")
 	}
@@ -52,6 +53,7 @@ func testShutdownRecordFailureResumesWork(t *testing.T) {
 }
 
 func TestFailedShutdownWakesPausedReads(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() == 0 {
 		t.Skip("requires directory permissions to deny creation")
 	}

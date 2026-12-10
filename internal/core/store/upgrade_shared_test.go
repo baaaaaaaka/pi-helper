@@ -11,6 +11,7 @@ import (
 )
 
 func TestSharedSchemaUpgradeKeepsExistingQueuedRequests(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "v1.sqlite")
 	db, err := sql.Open("sqlite", path)
 	mustT(t, err)
@@ -47,6 +48,7 @@ func TestSharedSchemaUpgradeKeepsExistingQueuedRequests(t *testing.T) {
 // Check the migration's disk volume on a history-sized table. This catches
 // an accidental table rebuild, rather than relying on a machine-speed limit.
 func TestSharedSchemaMigrationDoesNotRewriteHistory(t *testing.T) {
+	t.Parallel()
 	empty := filepath.Join(t.TempDir(), "empty-v1.sqlite")
 	legacy, err := sql.Open("sqlite", empty)
 	mustT(t, err)

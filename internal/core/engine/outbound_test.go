@@ -10,6 +10,7 @@ import (
 )
 
 func TestManifestBlocksStripAndParse(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "sub"), 0o700); err != nil {
 		t.Fatal(err)
@@ -50,6 +51,7 @@ func TestManifestBlocksStripAndParse(t *testing.T) {
 }
 
 func TestCodexInputListsAttachments(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	voice := filepath.Join(dir, "v.ogg.txt")
 	if err := os.WriteFile(voice, []byte("hello from voice"), 0o600); err != nil {
@@ -73,6 +75,7 @@ func TestCodexInputListsAttachments(t *testing.T) {
 }
 
 func TestArtifactVersionsUseOnlyTheirOwnDirectory(t *testing.T) {
+	t.Parallel()
 	e := &Engine{cfg: Config{FilesDir: t.TempDir()}}
 	tr := store.Turn{ID: 42, ConvID: 1, TurnKey: "retry", OutputKey: "original"}
 	legacy := e.outboundDir(tr.OutputKey)

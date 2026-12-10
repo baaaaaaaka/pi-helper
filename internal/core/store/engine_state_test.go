@@ -37,11 +37,12 @@ func legacyMeta(t *testing.T, db *sql.DB, key, value string) {
 }
 
 func TestEngineWALRecoversAfterRetainedReader(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	mustT(t, s.Update(func(tx *Tx) error { return tx.SetCLIProgress("one", CLIProgress{Stage: "initial"}) }))
 	_, err := s.w.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
 	mustT(t, err)
-	observer, err := sql.Open("sqlite", dsn(s.Path(), true))
+	observer, err := sql.Open("sqlite", dsn(s.Path(), true, busyTimeoutMS))
 	mustT(t, err)
 	defer observer.Close()
 	read, err := observer.Begin()
@@ -80,6 +81,7 @@ func TestEngineWALRecoversAfterRetainedReader(t *testing.T) {
 }
 
 func TestEngineStateMigrationFrozenV5(t *testing.T) {
+	t.Parallel()
 	path, db := legacyEngineDB(t)
 	for key, value := range map[string]string{
 		"engine_notify":         `[{"turn":71,"conv":1,"request":"你好\nrequest","attempted":true},{"conv":1,"key":"mirror:thread:9007199254740993:","kind":"local","text":"notice"}]`,
@@ -215,6 +217,7 @@ func TestEngineStateMigrationFrozenV5(t *testing.T) {
 }
 
 func TestEngineManagementMigration(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ key, value, table, field, want string }{
 		{"engine_update_request", `{"tag":"v2","prerelease":true,"conv":1,"inbound":7,"quote":"q","from":"v1"}`, "update_requests", "tag", "v2"},
 		{"engine_update_pending", `{"tag":"v3","conv":1}`, "update_pending", "tag", "v3"},
@@ -246,6 +249,7 @@ func TestEngineManagementMigration(t *testing.T) {
 }
 
 func TestEngineStateMigrationRollsBack(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, key, value, trigger string }{
 		{name: "malformed", key: "engine_notify", value: `[{"conv":1,"key":"first"},{`},
 		{name: "duplicate", key: "engine_notify", value: `[{"conv":1,"key":"same"},{"conv":1,"key":"same"}]`},
@@ -282,6 +286,7 @@ func TestEngineStateMigrationRollsBack(t *testing.T) {
 }
 
 func TestEngineTypedStateUnchangedWritesNothing(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	save := func(tx *Tx) error {
 		if err := tx.SetCLIProgress("once", CLIProgress{Stage: "done", Result: &CLIResult{Lines: []string{"one", "two"}}}); err != nil {
@@ -298,7 +303,7 @@ func TestEngineTypedStateUnchangedWritesNothing(t *testing.T) {
 	mustT(t, s.Update(save))
 	_, err := s.w.Exec(`PRAGMA wal_checkpoint(PASSIVE)`)
 	mustT(t, err)
-	observer, err := sql.Open("sqlite", dsn(s.Path(), true))
+	observer, err := sql.Open("sqlite", dsn(s.Path(), true, busyTimeoutMS))
 	mustT(t, err)
 	defer observer.Close()
 	conn, err := observer.Conn(context.Background())
@@ -351,6 +356,7 @@ drained:
 }
 
 func TestEngineImportMigrationPreservesArrayOrder(t *testing.T) {
+	t.Parallel()
 	path, db := legacyEngineDB(t)
 	legacyMeta(t, db, "engine_imports", `[{"id":9,"conv":1},{"id":2,"conv":2}]`)
 	s, err := Open(path)
@@ -364,6 +370,7 @@ func TestEngineImportMigrationPreservesArrayOrder(t *testing.T) {
 }
 
 func TestNotificationUnknownBacklogDoesNotHideReady(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	conv := newWork(t, s, "backlog")
 	mustT(t, s.Update(func(tx *Tx) error {
@@ -396,6 +403,7 @@ INSERT INTO outbox(conv_id,delivery_key,seq,kind,body,state,created_at) SELECT ?
 }
 
 func TestEngineMetaRejectsFormerObjects(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	for _, key := range []string{"engine_notify", "engine_imports", "engine_deleg_threads", "legacy_final_checks", "legacy_history_checks", "engine_dashboard_view", "engine_update_request", "engine_update_pending", "engine_codex_upgrade", "engine_restart_request", "engine_usage:1", "engine_srcinfo:1", "engine_cli:once", "engine_model_fork_1"} {
 		if err := s.Update(func(tx *Tx) error { return tx.SetMeta(key, `{"unexpected":"old writer"}`) }); err == nil {
@@ -408,6 +416,7 @@ func TestEngineMetaRejectsFormerObjects(t *testing.T) {
 }
 
 func TestNotificationCardAttemptIsDurable(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	conv := newWork(t, s, "attempt")
 	mustT(t, s.Update(func(tx *Tx) error { return tx.AddNotification(PendingNotification{Conv: conv, Key: "once:"}) }))
@@ -438,6 +447,7 @@ func TestNotificationCardAttemptIsDurable(t *testing.T) {
 }
 
 func TestEngineMetaScalarBoundaryAndServiceEvidence(t *testing.T) {
+	t.Parallel()
 	path, db := legacyEngineDB(t)
 	legacyMeta(t, db, "engine_restart_confirm", "1:9007199254740993:quote:with:colons")
 	legacyMeta(t, db, "engine_freeze:1", "done:9007199254740995")
@@ -478,6 +488,7 @@ func TestEngineMetaScalarBoundaryAndServiceEvidence(t *testing.T) {
 }
 
 func TestEngineMetaUnmappedLegacyStateRollsBack(t *testing.T) {
+	t.Parallel()
 	path, db := legacyEngineDB(t)
 	legacyMeta(t, db, "engine_future_object", `{"queue":[1,2,3]}`)
 	if s, err := Open(path); err == nil {
@@ -497,6 +508,7 @@ func TestEngineMetaUnmappedLegacyStateRollsBack(t *testing.T) {
 }
 
 func TestEngineUploadedReferenceMigration(t *testing.T) {
+	t.Parallel()
 	const raw = `{"k":0,"n":"报告.pdf","s":9007199254740993,"r":"drive:{\"item\":\"item-中\",\"att\":\"guid-exact\",\"url\":\"https://tenant.sharepoint.com/file?q=one&k=two\",\"name\":\"报告.pdf\"}"}`
 	path, db := legacyEngineDB(t)
 	_, err := db.Exec(`INSERT INTO inbound_files(inbound_id,idx,name,ext_ref,kind,state) VALUES(1,0,'报告.pdf',?,'file','ready')`, raw)
@@ -543,6 +555,7 @@ func TestEngineUploadedReferenceMigration(t *testing.T) {
 }
 
 func TestEngineBadUploadedReferenceRollsBack(t *testing.T) {
+	t.Parallel()
 	path, db := legacyEngineDB(t)
 	const raw = `{"k":0,"r":"drive:{\"item\":\"retained\",\"att\":\"guid\"}"}`
 	_, err := db.Exec(`INSERT INTO outbox_files(outbox_id,local_path,size,uploaded_bytes,ext_item_id) VALUES(1,'/synthetic/report',17,17,?)`, raw)

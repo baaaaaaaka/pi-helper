@@ -11,6 +11,7 @@ import (
 )
 
 func TestPublishedCoreStoreNeverInitializesLostSchema(t *testing.T) {
+	t.Parallel()
 	for _, fixture := range []string{"missing", "empty", "short", "schema-zero"} {
 		t.Run(fixture, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "core.sqlite")

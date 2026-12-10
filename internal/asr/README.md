@@ -47,3 +47,7 @@ archives. Nightly jobs use the published pins and real speech in five media
 formats. The initial `llama-asr-b9437-r1` pins refer to the exact cxp bytes.
 Publish those bytes in pi-helper, or publish a new revision from the
 workflow and apply its generated pins before switching the default release.
+
+The offline tests build small native fixture binaries with the Go toolchain.
+Setup deadline and idle-unload tests use a manual clock. Event barriers
+hold downloads and synchronize process exit.

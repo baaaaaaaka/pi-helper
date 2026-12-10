@@ -12,6 +12,7 @@ import (
 )
 
 func TestEngineCatalogText(t *testing.T) {
+	t.Parallel()
 	c, err := catalog.New()
 	if err != nil {
 		t.Fatal(err)
@@ -52,6 +53,7 @@ func TestEngineCatalogText(t *testing.T) {
 }
 
 func TestEngineCatalogTemplates(t *testing.T) {
+	t.Parallel()
 	c, err := catalog.New()
 	if err != nil {
 		t.Fatal(err)
@@ -94,6 +96,7 @@ func TestEngineCatalogTemplates(t *testing.T) {
 }
 
 func TestReservedGoalReply(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	now := func() time.Time { return time.Unix(1_700_000_000, 0) }
 	db, err := store.OpenWith(filepath.Join(t.TempDir(), "core.db"), store.Options{Now: now})

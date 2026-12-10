@@ -13,6 +13,7 @@ import (
 // resume history check reads them: the kind from the label, the text
 // without labels, "[part i/n]" and the completion footer.
 func TestHistoryMessageLabels(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		text   string
 		prompt bool
@@ -45,6 +46,7 @@ func TestHistoryMessageLabels(t *testing.T) {
 // a short record anchors nothing and counts after the anchor only as an
 // equal text posted after the anchor's post.
 func TestHistoryResume(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("the answer goes on and on ", 20)
 	recs := []historyRec{
 		{prompt: true, text: letters("first prompt of the session"), end: 10},

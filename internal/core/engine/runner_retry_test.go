@@ -11,6 +11,7 @@ import (
 )
 
 func TestWriterWaitKeepsTurnQueuedAndEnqueuesOneNotice(t *testing.T) {
+	t.Parallel()
 	s, err := store.Open(filepath.Join(t.TempDir(), "core.db"))
 	if err != nil {
 		t.Fatal(err)

@@ -6,6 +6,7 @@ import (
 )
 
 func TestQuestionsDurabilityIdentityAndNoRewrite(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	conv := newWork(t, s, "questions")
 	g := QuestionGroup{Key: "rpc:backend:7", ConvID: conv, ThreadID: "thread", TurnID: "turn", Blocking: true, Questions: []Question{{NativeID: "native", Title: "Choose", Options: []QuestionOption{{Label: "A", Description: "First"}}}}}
@@ -63,6 +64,7 @@ func TestQuestionsDurabilityIdentityAndNoRewrite(t *testing.T) {
 }
 
 func TestQuestionsCrossChatAndBounds(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	conv := newWork(t, s, "one")
 	other := newWork(t, s, "two")
@@ -88,6 +90,7 @@ func TestQuestionsCrossChatAndBounds(t *testing.T) {
 }
 
 func TestQuestionsRetentionKeepsQueuedReplyProvenance(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	conv := newWork(t, s, "retention")
 	key := "async:retained"
@@ -144,6 +147,7 @@ func TestQuestionsRetentionKeepsQueuedReplyProvenance(t *testing.T) {
 }
 
 func TestPendingQuestionConversations(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	blocking, async, resolved := newWork(t, s, "blocking"), newWork(t, s, "async"), newWork(t, s, "resolved")
 	mustT(t, s.Update(func(tx *Tx) error {

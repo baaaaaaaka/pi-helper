@@ -11,6 +11,7 @@ import (
 )
 
 func TestProgressMigrationPreservesHistoryAndHasSmallDiskGrowth(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "v3.sqlite")
 	db, err := sql.Open("sqlite", path)
 	mustT(t, err)

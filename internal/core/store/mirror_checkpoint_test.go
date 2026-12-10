@@ -7,6 +7,7 @@ import (
 )
 
 func TestMirrorRecoveryUpgradePreservesUncertainBatches(t *testing.T) {
+	t.Parallel()
 	s, clock := openTest(t)
 	conv := newWork(t, s, "legacy")
 	var before []Outbox
@@ -113,6 +114,7 @@ func TestMirrorRecoveryUpgradePreservesUncertainBatches(t *testing.T) {
 }
 
 func TestFinishProgressWithGapKeepsOutputAndRequiresDurableOutcome(t *testing.T) {
+	t.Parallel()
 	s, clock := openTest(t)
 	conv := newWork(t, s, "gap")
 	var id int64

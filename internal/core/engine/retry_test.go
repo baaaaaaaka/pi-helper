@@ -20,6 +20,7 @@ import (
 // process exits and its supervisor restarts it); nothing keeps retrying
 // against a store another process owns.
 func TestOwnershipLossStopsEngine(t *testing.T) {
+	t.Parallel()
 	r := newSharedRig(t, func(c *Config) { c.Timing.Heartbeat = 50 * time.Millisecond })
 	r.control()
 
@@ -53,6 +54,7 @@ func TestOwnershipLossStopsEngine(t *testing.T) {
 // store.ErrDisabled (decision: "新增停用开关文件"; the owner asked that the
 // service stop as soon as it sees the file, not only refuse the next start).
 func TestKillSwitchStopsRunningEngine(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, func(c *Config) { c.Timing.Heartbeat = 50 * time.Millisecond })
 	r.control()
 	if err := os.WriteFile(filepath.Join(filepath.Dir(r.path), store.DisabledFile), nil, 0o600); err != nil {
@@ -76,6 +78,7 @@ func TestKillSwitchStopsRunningEngine(t *testing.T) {
 // stream and each outgoing message is tried a bounded number of times, the
 // gaps grow, and no log line repeats more than a few times.
 func TestRepeatedFailuresBackOff(t *testing.T) {
+	t.Parallel()
 	var mu sync.Mutex
 	var on atomic.Bool
 	reads := map[string][]time.Time{}

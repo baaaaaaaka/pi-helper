@@ -53,6 +53,7 @@ func (n *probeNotifier) Notify(context.Context, channel.OwnerNotice) error {
 }
 
 func TestNotifierAvailabilityIsCheckedOutsideTheWriteTransaction(t *testing.T) {
+	t.Parallel()
 	// Run the notification pump alone. This checks the transaction boundary
 	// without starting receivers, senders or unrelated startup notifications.
 	st, err := store.Open(filepath.Join(t.TempDir(), "core.sqlite"))

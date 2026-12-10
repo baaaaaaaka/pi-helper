@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -27,6 +28,7 @@ func openExclusive(t *testing.T, path string) *Store {
 // No -shm file, the locking mode is exclusive, and reads from several
 // goroutines interleave with writes on the one connection.
 func TestExclusiveModeHasNoSharedMemory(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "core.sqlite")
 	s := openExclusive(t, path)
 	if s.r != s.w {
@@ -84,7 +86,7 @@ func TestExclusiveModeHasNoSharedMemory(t *testing.T) {
 // it: a read-only Store opened meanwhile gets ErrBusy (a command then
 // reads what the helper publishes instead).
 func TestExclusiveModeReadOnlyIsRefusedWhileTheOwnerHasIt(t *testing.T) {
-	short(t, 200)
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "core.sqlite")
 	s := openExclusive(t, path)
 	_, err := s.Acquire(testIdent(1))
@@ -98,7 +100,7 @@ func TestExclusiveModeReadOnlyIsRefusedWhileTheOwnerHasIt(t *testing.T) {
 	if err := other.QueryRow("SELECT count(*) FROM meta").Scan(&n); !isBusy(err) {
 		t.Fatalf("another connection read the store in exclusive mode: %v", err)
 	}
-	if ro, err := OpenWith(path, Options{ReadOnly: true, Exclusive: true}); !errors.Is(err, ErrBusy) {
+	if ro, err := openWith(path, Options{ReadOnly: true, Exclusive: true}, 0, openRetry(0)); !errors.Is(err, ErrBusy) {
 		if ro != nil {
 			ro.Close()
 		}
@@ -114,7 +116,7 @@ func TestExclusiveModeReadOnlyIsRefusedWhileTheOwnerHasIt(t *testing.T) {
 // and holds the file until Close. A helper that starts meanwhile waits for
 // it instead of failing, and opens the store once the command closes it.
 func TestExclusiveModeReadOnlyOpensDirectlyAndTheOwnerWaits(t *testing.T) {
-	short(t, 200)
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "core.sqlite")
 	s := openExclusive(t, path)
 	_, err := s.Acquire(testIdent(1))
@@ -138,30 +140,7 @@ func TestExclusiveModeReadOnlyOpensDirectlyAndTheOwnerWaits(t *testing.T) {
 		t.Fatal("a read-only open in exclusive mode created a -shm file")
 	}
 
-	type opened struct {
-		s   *Store
-		err error
-		at  time.Time
-	}
-	done := make(chan opened, 1)
-	go func() {
-		w, err := OpenWith(path, Options{Now: newClock().now, PIDAlive: alwaysAlive, Exclusive: true})
-		done <- opened{w, err, time.Now()}
-	}()
-	time.Sleep(600 * time.Millisecond) // three busy timeouts: the owner retries
-	select {
-	case o := <-done:
-		t.Fatalf("the owner opened the store while a command held it: %v", o.err)
-	default:
-	}
-	closed := time.Now()
-	mustT(t, ro.Close())
-	var o opened
-	select {
-	case o = <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the owner did not open the store after the command closed it")
-	}
+	o, closed := openWhenReaderCloses(t, path, ro)
 	mustT(t, o.err)
 	defer o.s.Close()
 	if o.at.Before(closed) {
@@ -173,20 +152,64 @@ func TestExclusiveModeReadOnlyOpensDirectlyAndTheOwnerWaits(t *testing.T) {
 	mustT(t, o.s.Update(func(tx *Tx) error { return tx.SetMeta("machine_label", "3") }))
 }
 
+type exclusiveOpen struct {
+	s   *Store
+	err error
+	at  time.Time
+}
+
+func openWhenReaderCloses(t *testing.T, path string, ro *Store) (exclusiveOpen, time.Time) {
+	t.Helper()
+	done := make(chan exclusiveOpen, 1)
+	busy, released := make(chan struct{}), make(chan struct{})
+	release := sync.OnceFunc(func() { close(released) })
+	defer release()
+	go func() {
+		retried := false
+		retry := func() bool {
+			if retried {
+				return false
+			}
+			retried = true
+			close(busy)
+			<-released
+			return true
+		}
+		s, err := openWith(path, Options{Now: newClock().now, PIDAlive: alwaysAlive, Exclusive: true}, 0, retry)
+		done <- exclusiveOpen{s, err, time.Now()}
+	}()
+	select {
+	case o := <-done:
+		t.Fatalf("the owner opened the store while a command held it: %v", o.err)
+	case <-busy:
+	}
+	closed := time.Now()
+	mustT(t, ro.Close())
+	release()
+	select {
+	case o := <-done:
+		return o, closed
+	case <-t.Context().Done():
+		t.Fatal("the owner did not open the store after the command closed it")
+		return exclusiveOpen{}, time.Time{}
+	}
+}
+
 // A command that keeps the file longer than openLockWait makes the owner's
 // open fail with ErrBusy (the service starts it again later), never hang.
 func TestExclusiveModeOwnerOpenGivesUpOnAHeldFile(t *testing.T) {
-	short(t, 100)
-	wait := openLockWait
-	openLockWait = 500 * time.Millisecond
-	t.Cleanup(func() { openLockWait = wait })
+	t.Parallel()
+	synctest.Test(t, testExclusiveModeOwnerOpenGivesUpOnAHeldFile)
+}
+
+func testExclusiveModeOwnerOpenGivesUpOnAHeldFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "core.sqlite")
 	s := openExclusive(t, path)
 	mustT(t, s.Close())
 	ro, err := OpenWith(path, Options{ReadOnly: true, Exclusive: true})
 	mustT(t, err)
 	defer ro.Close()
-	if w, err := OpenWith(path, Options{Exclusive: true}); !errors.Is(err, ErrBusy) {
+	if w, err := openWith(path, Options{Exclusive: true}, 0, openRetry(500*time.Millisecond)); !errors.Is(err, ErrBusy) {
 		if w != nil {
 			w.Close()
 		}
@@ -197,6 +220,7 @@ func TestExclusiveModeOwnerOpenGivesUpOnAHeldFile(t *testing.T) {
 // Changes signals after a commit, coalesced, and not for a rolled-back
 // transaction.
 func TestChangesSignalsCommits(t *testing.T) {
+	t.Parallel()
 	for _, excl := range []bool{false, true} {
 		path := filepath.Join(t.TempDir(), "core.sqlite")
 		s, err := OpenWith(path, Options{Now: newClock().now, PIDAlive: alwaysAlive, Exclusive: excl})
@@ -229,13 +253,6 @@ func TestChangesSignalsCommits(t *testing.T) {
 		}
 		mustT(t, s.Close())
 	}
-}
-
-// short sets the busy timeout to ms for one test.
-func short(t *testing.T, ms int) {
-	old := busyTimeoutMS
-	busyTimeoutMS = ms
-	t.Cleanup(func() { busyTimeoutMS = old })
 }
 
 // A process that dies with the store open in exclusive mode leaves the

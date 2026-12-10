@@ -1,10 +1,9 @@
 # Engine
 
-The engine handles receive, admission, commands, turns, sends, notifications,
-maintenance and updates. The store owns admission, outbox state and recovery.
+The engine handles receive, admission, commands, turns, sends, notifications, maintenance and updates.
+The store owns admission, outbox state and recovery.
 
-Use `New(Config)` with a store, a channel and an `Agent`. `QuestionAgent`
-adds interactive questions. The engine uses the M06 command grammar and
+Use `New(Config)` with a store, a channel and an `Agent`. `QuestionAgent` adds interactive questions. The engine uses the M06 command grammar and
 message catalog. `Config.SessionsDir` points to the Pi session root.
 
 ## Pi sessions
@@ -54,7 +53,8 @@ message catalog. `Config.SessionsDir` points to the Pi session root.
 
 ```sh
 go test -race -count=1 ./internal/core/engine/...
+go test -race -count=5 -parallel=8 ./internal/core/engine/...
 go test -run '^$' -bench 'BenchmarkHotMirrorNotDue|BenchmarkPi|BenchmarkQuietBindingsDispatch' -benchmem ./internal/core/engine/...
 ./scripts/check.sh
 ```
-The [offline scenarios](../../../e2e/scenarios/README.md) use fake Graph and real Pi.
+Tests with elapsed-time limits run serially. The [offline scenarios](../../../e2e/scenarios/README.md) use fake Graph and real Pi.

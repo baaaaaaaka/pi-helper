@@ -16,7 +16,6 @@ import (
 // cliRig starts the rig's engine itself to reach CLIRequest (gap batch
 // G: the `pih teams` commands that act through the running helper).
 func cliRig(t *testing.T, tweak ...func(*Config)) (*rig, *Engine) {
-	parallelRig(t)
 	r := &rig{t: t, ch: channeltest.New(), ag: newAgent(), path: filepath.Join(t.TempDir(), "core.db"),
 		log: &strings.Builder{}, logMu: &sync.Mutex{}}
 	st, err := store.OpenWith(r.path, store.Options{Exclusive: true})
@@ -68,6 +67,7 @@ func cliRun(t *testing.T, e *Engine, req CLIRequest) CLIResult {
 }
 
 func TestCLIRequestRefusals(t *testing.T) {
+	t.Parallel()
 	r, e := cliRig(t)
 	r.control()
 	for _, c := range []struct {
@@ -93,6 +93,7 @@ func TestCLIRequestRefusals(t *testing.T) {
 // gets the moved link, the session answers in the new one, and the same
 // request handed in again returns the saved result without a second chat.
 func TestCLIRecreateWorkChatOnceByChatID(t *testing.T) {
+	t.Parallel()
 	r, e := cliRig(t, func(c *Config) { c.FilesDir = t.TempDir() })
 	old := r.newWork(t.TempDir())
 	r.ch.PostUser(old, "before recreate")
@@ -145,6 +146,7 @@ func TestCLIRecreateWorkChatOnceByChatID(t *testing.T) {
 }
 
 func TestCLISendFileToSession(t *testing.T) {
+	t.Parallel()
 	files := t.TempDir()
 	r, e := cliRig(t, func(c *Config) { c.FilesDir = files })
 	work := r.newWork(t.TempDir())
@@ -176,6 +178,7 @@ func TestCLISendFileToSession(t *testing.T) {
 // reads happen outside its transaction, so it completes instead of
 // waiting forever on the one connection.
 func TestCLIRecreateWithHistorySingleConnection(t *testing.T) {
+	t.Parallel()
 	sessions := t.TempDir()
 	r, e := cliRig(t, func(c *Config) { c.SessionsDir = sessions })
 	r.control()

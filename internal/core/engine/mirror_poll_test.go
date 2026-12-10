@@ -12,6 +12,7 @@ import (
 )
 
 func TestMirrorPollBoundsDueChecksAndTracksCatchUp(t *testing.T) {
+	t.Parallel()
 	const files = mirrorTickStats * 3
 	now := time.Unix(1_000_000, 0)
 	info := transcript.FileInfo{Size: 10, MTime: now.Add(-time.Hour), Inode: 1}

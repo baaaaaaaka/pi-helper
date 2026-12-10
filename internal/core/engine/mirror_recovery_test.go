@@ -15,6 +15,7 @@ import (
 )
 
 func TestMirrorUnprovedReplacementPreservesCursor(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []string{"no checkpoint", "lost anchor", "interrupted legacy recovery"} {
 		t.Run(tc, func(t *testing.T) {
 			ctx := context.Background()
@@ -250,6 +251,7 @@ func TestMirrorUnprovedReplacementPreservesCursor(t *testing.T) {
 }
 
 func TestMirrorRebindRequiresUniqueRelocatedAnchor(t *testing.T) {
+	t.Parallel()
 	w, err := rollout.New(t.TempDir(), t.TempDir(), rollout.Options{})
 	if err != nil {
 		t.Fatal(err)

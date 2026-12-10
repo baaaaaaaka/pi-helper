@@ -69,6 +69,7 @@ func questionGroup(async bool, n int) store.QuestionGroup {
 }
 
 func TestQuestionFormattingAndOperations(t *testing.T) {
+	t.Parallel()
 	for _, async := range []bool{false, true} {
 		t.Run(fmt.Sprint(async), func(t *testing.T) {
 			g := questionGroup(async, 1)
@@ -102,6 +103,7 @@ func TestQuestionFormattingAndOperations(t *testing.T) {
 }
 
 func TestQuestionResolvedElsewhereDoesNotPresentDraftAsPendingOrSubmitted(t *testing.T) {
+	t.Parallel()
 	g := questionGroup(false, 2)
 	g.State = "resolved"
 	q := g.Questions[0]
@@ -115,6 +117,7 @@ func TestQuestionResolvedElsewhereDoesNotPresentDraftAsPendingOrSubmitted(t *tes
 }
 
 func TestQuestionSyncCollectsAndSubmitsOnce(t *testing.T) {
+	t.Parallel()
 	r, a, work := questionRig(t)
 	g := questionGroup(false, 2)
 	if err := a.emit(g); err != nil {
@@ -143,6 +146,7 @@ func TestQuestionSyncCollectsAndSubmitsOnce(t *testing.T) {
 }
 
 func TestPendingQuestionMarkerTracksLatestMessageAndRecovers(t *testing.T) {
+	t.Parallel()
 	if !isQuestionMarkerMessage(store.Outbox{Kind: store.OutMirror, Part: 1, Parts: 1, Body: `<strong>🤖 ✅ Pi answer:</strong>`}) ||
 		!isQuestionMarkerMessage(store.Outbox{Kind: store.OutMirror, Part: 1, Parts: 1, Body: `<strong>🧑‍💻 User:</strong>`}) {
 		t.Fatal("all visible mirror output should qualify")
@@ -247,6 +251,7 @@ func pendingQuestionTexts(r *rig, chat string) []string {
 }
 
 func TestQuestionAsyncUsesNativeReplyAndSteer(t *testing.T) {
+	t.Parallel()
 	r, a, work := questionRig(t)
 	a.smu.Lock()
 	a.current = "external-turn"
@@ -276,6 +281,7 @@ func TestQuestionAsyncUsesNativeReplyAndSteer(t *testing.T) {
 }
 
 func TestQuestionAsyncIdleAndSkip(t *testing.T) {
+	t.Parallel()
 	for _, skip := range []bool{false, true} {
 		t.Run(fmt.Sprint(skip), func(t *testing.T) {
 			r, a, work := questionRig(t)
@@ -305,6 +311,7 @@ func TestQuestionAsyncIdleAndSkip(t *testing.T) {
 }
 
 func TestQuestionFullConcurrencyDoesNotBlockAnswers(t *testing.T) {
+	t.Parallel()
 	a := newQuestionAgent()
 	release := make(chan struct{})
 	a.block["blocked task"] = release
@@ -329,6 +336,7 @@ func TestQuestionFullConcurrencyDoesNotBlockAnswers(t *testing.T) {
 }
 
 func TestQuestionUnknownDeliveryNeverReplays(t *testing.T) {
+	t.Parallel()
 	r, a, work := questionRig(t)
 	a.failure = errors.New("connection lost after write")
 	if err := a.emit(questionGroup(false, 1)); err != nil {
@@ -349,6 +357,7 @@ func TestQuestionUnknownDeliveryNeverReplays(t *testing.T) {
 }
 
 func TestQuestionDeadlineAndResolvedReplay(t *testing.T) {
+	t.Parallel()
 	r, a, work := questionRig(t)
 	g := questionGroup(false, 1)
 	g.Blocking = false

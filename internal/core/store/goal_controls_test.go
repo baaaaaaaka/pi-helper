@@ -3,6 +3,7 @@ package store
 import "testing"
 
 func TestGoalControlsWatermarkAndRecovery(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	var conv int64
 	mustT(t, s.Update(func(tx *Tx) error {
@@ -41,6 +42,7 @@ func TestGoalControlsWatermarkAndRecovery(t *testing.T) {
 // One retained watermark per conversation; repeated reads and no-op controls
 // must not amplify writes as ordinary chat history grows.
 func TestGoalControlsNoOpWritesAndBoundedRows(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	conv := newWork(t, s, "goal-controls")
 	g := GoalControl{Conv: conv, Inbound: 1, Thread: "native", NativeTurn: "selected", Pending: true}

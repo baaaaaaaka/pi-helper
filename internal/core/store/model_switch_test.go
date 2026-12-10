@@ -9,6 +9,7 @@ import (
 )
 
 func TestModelSwitchAtomicReservationAndInputOwnership(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	conv := newWork(t, s, "switch")
 	var original Turn
@@ -113,6 +114,7 @@ func TestModelSwitchAtomicReservationAndInputOwnership(t *testing.T) {
 }
 
 func TestModelSwitchReadsDoNotWriteOrScanHistory(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	conv := newWork(t, s, "history")
 	mustT(t, s.Update(func(tx *Tx) error {
@@ -145,6 +147,7 @@ func TestModelSwitchReadsDoNotWriteOrScanHistory(t *testing.T) {
 }
 
 func TestModelSwitchMigrationPreservesExistingWork(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "v8.sqlite")
 	db, err := sql.Open("sqlite", path)
 	mustT(t, err)
@@ -233,6 +236,7 @@ func BenchmarkModelSwitchIdleReads(b *testing.B) {
 // while an earlier accepted attempt still gives the execution a native id.
 // Switching during that retry must move only its unaccepted input ownership.
 func TestModelSwitchTransfersUnacceptedContinuationInputs(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	conv := newWork(t, s, "transfer")
 	mustT(t, s.Update(func(tx *Tx) error {

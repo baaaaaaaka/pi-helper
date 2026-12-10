@@ -25,6 +25,7 @@ const (
 // table) and that a hot-path cycle is not materially slower than on an
 // empty store.
 func TestPaddedHistoryKeepsHotPathsFlat(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("padded history test skipped in -short mode")
 	}

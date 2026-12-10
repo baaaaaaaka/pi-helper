@@ -7,6 +7,7 @@ import (
 )
 
 func TestNotificationEventQueriesUsePointIndexes(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	for _, scope := range []NotificationScope{{ID: "turn:42"}, {ID: "mirror:thread:record:"}, {Conv: 1, Questions: true}, {Conv: 1}} {
 		q, args := notificationPageQuery(scope)
@@ -32,6 +33,7 @@ func TestNotificationEventQueriesUsePointIndexes(t *testing.T) {
 }
 
 func TestNotificationDeliveryScopes(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ key, want string }{{"turn:42:final:0", "turn:42"}, {"mirror:thread:record:part:0", "mirror:thread:record:"}, {"ready:work:text", "ready:work:"}} {
 		found := false
 		for _, s := range DeliveryNotificationScopes(1, tc.key) {
@@ -51,6 +53,7 @@ func TestNotificationDeliveryScopes(t *testing.T) {
 }
 
 func TestNotificationAddedHintsAreBoundedAndNotPersisted(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	mustT(t, s.Update(func(tx *Tx) error {
 		for i := 0; i < 300; i++ {

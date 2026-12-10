@@ -8,6 +8,7 @@ import (
 )
 
 func TestUpstreamSchemaUpgradePreservesGoalsAndOutbox(t *testing.T) {
+	t.Parallel()
 	for _, initial := range []int{10, 11} {
 		t.Run(fmt.Sprint(initial), func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "upstream.sqlite")

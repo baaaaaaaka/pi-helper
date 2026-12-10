@@ -6,6 +6,7 @@ import (
 )
 
 func TestPiModelEffortAndDefaultCopy(t *testing.T) {
+	t.Parallel()
 	model := Model{ID: "example/quick", DisplayName: "Quick", Default: true, Efforts: []string{"off", "high"}, Effort: "high"}
 	c := modelChat{kind: "Work", running: true, models: []Model{model}}
 	for _, test := range []struct{ name, got, want string }{

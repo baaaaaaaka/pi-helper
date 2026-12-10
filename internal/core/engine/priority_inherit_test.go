@@ -22,6 +22,7 @@ import (
 // progress posts test that inheritance changes the rank, not just the order
 // relative to lower-priority mirrored backlog.
 func TestAnswerBehindProgressNotHeldByMirrorBacklog(t *testing.T) {
+	t.Parallel()
 	skipWallClockPacingUnderRace(t)
 	const backlogChats, backlogRows = 12, 40
 	var (

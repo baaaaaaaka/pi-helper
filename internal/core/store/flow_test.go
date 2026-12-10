@@ -7,6 +7,7 @@ import (
 )
 
 func TestAdmitWindowOrderAndCursor(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	a := newWork(t, s, "a")
 	msgs := []InboundMsg{
@@ -93,6 +94,7 @@ func join(v []string) string {
 }
 
 func TestOutboxOrderAndPerConversationBlocking(t *testing.T) {
+	t.Parallel()
 	s, c := openTest(t)
 	a := newWork(t, s, "a")
 	b := newWork(t, s, "b")
@@ -178,6 +180,7 @@ func TestOutboxOrderAndPerConversationBlocking(t *testing.T) {
 }
 
 func TestUnknownIsNeverResent(t *testing.T) {
+	t.Parallel()
 	s, c := openTest(t)
 	a := newWork(t, s, "a")
 	mustT(t, s.Update(func(tx *Tx) error {
@@ -222,6 +225,7 @@ func TestUnknownIsNeverResent(t *testing.T) {
 }
 
 func TestFinishTurnAtomic(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	a := newWork(t, s, "a")
 	mustT(t, s.Update(func(tx *Tx) error {
@@ -277,6 +281,7 @@ func TestFinishTurnAtomic(t *testing.T) {
 }
 
 func TestAdvanceSourceAtomic(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	a := newWork(t, s, "a")
 	var id int64
@@ -326,6 +331,7 @@ func TestAdvanceSourceAtomic(t *testing.T) {
 }
 
 func TestPausedHoldsPrompts(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	a := newWork(t, s, "a")
 	mustT(t, s.Update(func(tx *Tx) error { return tx.Pause(a, "breaker") }))
@@ -388,6 +394,7 @@ func TestPausedHoldsPrompts(t *testing.T) {
 }
 
 func TestNextRunnableBlocking(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	a := newWork(t, s, "a")
 	f := InboundMsg{ExtMsgID: "p1", ExtTime: 1, Sender: SenderOwner, Kind: InPrompt,
@@ -474,6 +481,7 @@ func TestNextRunnableBlocking(t *testing.T) {
 // (reminders, the start notice) do not (benchmark F4: 72 s of dead time
 // waiting for ACKs of later prompts under paced writes).
 func TestNextRunnableBlocksOnlyOnEarlierTurnRows(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	a := newWork(t, s, "a")
 	mustT(t, s.Update(func(tx *Tx) error {
@@ -563,6 +571,7 @@ func TestNextRunnableBlocksOnlyOnEarlierTurnRows(t *testing.T) {
 }
 
 func TestGatesAndMeta(t *testing.T) {
+	t.Parallel()
 	s, c := openTest(t)
 	now := c.now().UnixMilli()
 	mustT(t, s.Update(func(tx *Tx) error {
@@ -595,6 +604,7 @@ func TestGatesAndMeta(t *testing.T) {
 }
 
 func TestDeliveryWaitNoticeUsesOnlyLocalBackoff(t *testing.T) {
+	t.Parallel()
 	for _, local := range []bool{true, false} {
 		t.Run(map[bool]string{true: "local-rejection", false: "service-backoff"}[local], func(t *testing.T) {
 			s, clock := openTest(t)

@@ -12,6 +12,7 @@ import (
 // the completion footer, and no @mention in the work chat (the owner is
 // notified in the control chat).
 func TestTeamsRunTurnPostsV0120StatusAndAnswer(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	r.ag.mu.Lock()
 	r.ag.notes = []string{"step A"}
@@ -47,6 +48,7 @@ func TestTeamsRunTurnPostsV0120StatusAndAnswer(t *testing.T) {
 // as v0.1.20's Pi status, at most once per RetryStatus per turn; a
 // delegated turn posts none.
 func TestRetryingPostsV0120ReconnectStatusRateLimited(t *testing.T) {
+	t.Parallel()
 	var frozen atomic.Int64
 	r := newRig(t, func(c *Config) {
 		c.Timing.RetryStatus = 300 * time.Millisecond
@@ -91,6 +93,7 @@ func TestRetryingPostsV0120ReconnectStatusRateLimited(t *testing.T) {
 }
 
 func TestTextReconnectingMatchesV0120(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ message, code, want string }{
 		{"", "", "Connection dropped. Pi is reconnecting.\n\nReconnecting..."},
 		{"Connection dropped. Pi is reconnecting.", "", "Connection dropped. Pi is reconnecting."},

@@ -18,6 +18,7 @@ import (
 )
 
 func TestWorkCommandsReportRunningRequestActivity(t *testing.T) {
+	t.Parallel()
 	st, err := store.Open(filepath.Join(t.TempDir(), "core.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -73,6 +74,7 @@ func TestWorkCommandsReportRunningRequestActivity(t *testing.T) {
 }
 
 func TestScheduledPresentationLeavesOrdinaryMessagesUnchanged(t *testing.T) {
+	t.Parallel()
 	for _, doc := range []channel.RichDoc{answerDoc("中文回答"), statusDoc("progress"), userDoc("question")} {
 		got := scheduledDoc(doc, transcript.Output{})
 		if got.Label != doc.Label || got.Markdown != doc.Markdown || got.Footer != doc.Footer || got.FooterLabel != doc.FooterLabel {
@@ -102,6 +104,7 @@ func TestScheduledPresentationLeavesOrdinaryMessagesUnchanged(t *testing.T) {
 }
 
 func TestScheduledNativeWaitSuppressesHintsAndClearsOnCompletion(t *testing.T) {
+	t.Parallel()
 	var h TurnHooks
 	ready := make(chan struct{})
 	r := newRig(t, func(c *Config) {
@@ -199,6 +202,7 @@ func TestScheduledNativeWaitSuppressesHintsAndClearsOnCompletion(t *testing.T) {
 }
 
 func TestScheduledWaitRejectsStaleSilenceDecision(t *testing.T) {
+	t.Parallel()
 	// Use the delegation inbox so a successful notice does not need a store;
 	// the return value still tells us whether the decision was accepted.
 	const conv, turn = 1, 2
@@ -228,6 +232,7 @@ func TestScheduledWaitRejectsStaleSilenceDecision(t *testing.T) {
 }
 
 func TestScheduledWaitNoticesRequireMoreThanOneMinute(t *testing.T) {
+	t.Parallel()
 	ready := make(chan TurnHooks, 1)
 	r := newRig(t, func(c *Config) {
 		c.Timing.SilenceHint, c.Timing.SilenceStuck = 0, 0
@@ -286,6 +291,7 @@ func TestScheduledWaitNoticesRequireMoreThanOneMinute(t *testing.T) {
 }
 
 func TestScheduledQuietWaitReplayWindowIsBounded(t *testing.T) {
+	t.Parallel()
 	const conv, turn = 1, 2
 	rs := &runState{turnID: turn}
 	e := &Engine{convs: map[int64]*convState{conv: {running: rs}}, inboxID: conv, now: time.Now}
@@ -304,6 +310,7 @@ func TestScheduledQuietWaitReplayWindowIsBounded(t *testing.T) {
 }
 
 func TestScheduledWaitResultAndNotificationKeepOrdinaryTurnsUnchanged(t *testing.T) {
+	t.Parallel()
 	for _, failCard := range []bool{false, true} {
 		t.Run(map[bool]string{false: "workflow", true: "mention-fallback"}[failCard], func(t *testing.T) {
 			n := &noticeRecorder{}
@@ -354,6 +361,7 @@ func TestScheduledWaitResultAndNotificationKeepOrdinaryTurnsUnchanged(t *testing
 }
 
 func TestScheduledNativeWaitExpiryRestoresAttention(t *testing.T) {
+	t.Parallel()
 	// A slow agent can emit a normal hint before it reports the wait.
 	// Record committed hints after the wait starts, including queued ones.
 	type hintCount struct {
@@ -417,6 +425,7 @@ func TestScheduledNativeWaitExpiryRestoresAttention(t *testing.T) {
 }
 
 func TestScheduledNativeWaitRejectsInvalidEvidence(t *testing.T) {
+	t.Parallel()
 	e := &Engine{}
 	rs := &runState{}
 	for _, tc := range []struct {
@@ -436,6 +445,7 @@ func TestScheduledNativeWaitRejectsInvalidEvidence(t *testing.T) {
 }
 
 func TestScheduledMirrorNotificationAndRestartIsolation(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"mention", "workflow", "workflow-fallback"} {
 		t.Run(mode, func(t *testing.T) { scheduledMirrorScenario(t, mode) })
 	}
@@ -560,6 +570,7 @@ func scheduledMirrorScenario(t *testing.T, mode string) {
 
 // A completion received without a start must not fabricate event messages.
 func TestScheduledWaitCompletionBeforeStart(t *testing.T) {
+	t.Parallel()
 	rs := &runState{turnID: 1}
 	e := &Engine{convs: map[int64]*convState{1: {running: rs}}}
 	e.nativeWait(1, 1, rs, "early", time.Second, false)
@@ -571,6 +582,7 @@ func TestScheduledWaitCompletionBeforeStart(t *testing.T) {
 
 // These kinds are no longer written, but an upgrade can leave pending rows.
 func TestScheduledLegacyPendingNotificationsStillDeliver(t *testing.T) {
+	t.Parallel()
 	for _, failCard := range []bool{false, true} {
 		t.Run(map[bool]string{false: "workflow", true: "fallback"}[failCard], func(t *testing.T) {
 			n := &noticeRecorder{}
@@ -608,6 +620,7 @@ func (c rejectWaitStartChannel) Render(ctx context.Context, doc channel.RichDoc)
 }
 
 func TestScheduledWaitRenderFailurePreservesSilenceState(t *testing.T) {
+	t.Parallel()
 	var hooks TurnHooks
 	ready := make(chan struct{})
 	r := newRig(t, func(c *Config) {

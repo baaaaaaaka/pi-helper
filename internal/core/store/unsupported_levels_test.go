@@ -9,6 +9,7 @@ import (
 )
 
 func TestUnsupportedLevelsUpgradeFromV14(t *testing.T) {
+	t.Parallel()
 	const previousVersion = 14
 	path := filepath.Join(t.TempDir(), "core.sqlite")
 	db, err := sql.Open("sqlite", path)
@@ -50,6 +51,7 @@ VALUES(1,'existing','work','teams','active',1,1)`)
 }
 
 func TestUnsupportedLevelsDuplicateIsNoOp(t *testing.T) {
+	t.Parallel()
 	s, c := openTest(t)
 	record := func(tx *Tx) error {
 		return tx.RecordUnsupportedLevel("provider/model", "1", "high")

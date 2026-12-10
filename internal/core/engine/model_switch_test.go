@@ -76,6 +76,7 @@ var switchModels = []Model{
 }
 
 func TestModelAndEffortParsing(t *testing.T) {
+	t.Parallel()
 	c := modelChat{models: switchModels}
 	for _, tc := range []struct {
 		input, model, effort string
@@ -90,6 +91,7 @@ func TestModelAndEffortParsing(t *testing.T) {
 	}
 }
 func TestBusyModelSwitchAutomaticallyContinues(t *testing.T) {
+	t.Parallel()
 	a := &switchTestAgent{fakeAgent: newAgent()}
 	a.block["original task"] = make(chan struct{})
 	r := newRig(t, func(c *Config) { c.Agent = a; c.FilesDir = t.TempDir() })
@@ -129,6 +131,7 @@ func TestBusyModelSwitchAutomaticallyContinues(t *testing.T) {
 	}
 }
 func TestSwitchCoalescesAndUsesPendingInput(t *testing.T) {
+	t.Parallel()
 	gate := make(chan struct{})
 	release := sync.OnceFunc(func() { close(gate) })
 	defer release()
@@ -182,6 +185,7 @@ func TestSwitchCoalescesAndUsesPendingInput(t *testing.T) {
 }
 
 func TestSwitchInvalidCombinedEffortDoesNotInterrupt(t *testing.T) {
+	t.Parallel()
 	a := &switchTestAgent{fakeAgent: newAgent(), interruptSeen: make(chan struct{})}
 	a.block["original task"] = make(chan struct{})
 	r := newRig(t, func(c *Config) { c.Agent = a })
@@ -216,6 +220,7 @@ func TestSwitchInvalidCombinedEffortDoesNotInterrupt(t *testing.T) {
 }
 
 func TestSwitchCancelWhileStoppingDoesNotResume(t *testing.T) {
+	t.Parallel()
 	gate := make(chan struct{})
 	a := &switchTestAgent{fakeAgent: newAgent(), interruptGate: gate, interruptSeen: make(chan struct{})}
 	a.block["original task"] = make(chan struct{})
@@ -272,6 +277,7 @@ func (a *switchSteerTestAgent) steerCount() int {
 }
 
 func TestSwitchValidationBlocksLaterSteerAndInvalidReleasesIt(t *testing.T) {
+	t.Parallel()
 	gate := make(chan struct{})
 	a := &switchSteerTestAgent{switchTestAgent: &switchTestAgent{fakeAgent: newAgent(), modelsGate: gate}}
 	a.block["original task"] = make(chan struct{})
@@ -295,6 +301,7 @@ func TestSwitchValidationBlocksLaterSteerAndInvalidReleasesIt(t *testing.T) {
 }
 
 func TestSwitchUnretainedSteerPauses(t *testing.T) {
+	t.Parallel()
 	a := &switchSteerTestAgent{switchTestAgent: &switchTestAgent{fakeAgent: newAgent()}}
 	a.block["original task"] = make(chan struct{})
 	r := newRig(t, func(c *Config) { c.Agent = a })
@@ -312,6 +319,7 @@ func TestSwitchUnretainedSteerPauses(t *testing.T) {
 }
 
 func TestSwitchRetainedSteerContinuesWithoutReplayingInput(t *testing.T) {
+	t.Parallel()
 	a := &switchSteerTestAgent{switchTestAgent: &switchTestAgent{fakeAgent: newAgent()}, retain: true}
 	a.block["original task"] = make(chan struct{})
 	r := newRig(t, func(c *Config) { c.Agent = a })
@@ -344,6 +352,7 @@ func (a *unconfirmedInterruptAgent) InterruptExecution(context.Context, int64, s
 func (a *unconfirmedInterruptAgent) Kill(int64) { a.kills.Add(1) }
 
 func TestSwitchUnconfirmedStopPausesWithoutKillOrContinuation(t *testing.T) {
+	t.Parallel()
 	for _, reject := range []bool{true, false} {
 		t.Run(fmt.Sprint(reject), func(t *testing.T) {
 			a := &unconfirmedInterruptAgent{switchTestAgent: &switchTestAgent{fakeAgent: newAgent()}, reject: reject}
@@ -379,6 +388,7 @@ func (a *switchTestAgent) Lookup(ctx context.Context, conv int64, thread, key st
 }
 
 func TestSwitchCommandsCoalesceBeforeAdmission(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name          string
 		commands      []string
@@ -428,6 +438,7 @@ func TestSwitchCommandsCoalesceBeforeAdmission(t *testing.T) {
 }
 
 func TestSwitchWaitsForVoiceAndCancellationCanStopWaitingTask(t *testing.T) {
+	t.Parallel()
 	for _, cancelTask := range []bool{false, true} {
 		t.Run(fmt.Sprint(cancelTask), func(t *testing.T) {
 			irqGate := make(chan struct{})
@@ -481,6 +492,7 @@ func TestSwitchWaitsForVoiceAndCancellationCanStopWaitingTask(t *testing.T) {
 }
 
 func TestSwitchContinuationCapacityRetryDoesNotReplayInput(t *testing.T) {
+	t.Parallel()
 	gate := make(chan struct{})
 	a := &switchTestAgent{fakeAgent: newAgent(), interruptGate: gate, interruptSeen: make(chan struct{})}
 	a.block["original task"] = make(chan struct{})
@@ -513,6 +525,7 @@ func TestSwitchContinuationCapacityRetryDoesNotReplayInput(t *testing.T) {
 }
 
 func TestSwitchNaturalCompletionDoesNotReviveTask(t *testing.T) {
+	t.Parallel()
 	gate, completed := make(chan struct{}), make(chan struct{})
 	a := &switchTestAgent{fakeAgent: newAgent(), interruptGate: gate, interruptSeen: make(chan struct{})}
 	a.block["original task"] = completed
@@ -542,6 +555,7 @@ func TestSwitchNaturalCompletionDoesNotReviveTask(t *testing.T) {
 }
 
 func TestSwitchRestartBeforeContinuationUsesSavedTarget(t *testing.T) {
+	t.Parallel()
 	a := &switchTestAgent{fakeAgent: newAgent()}
 	r := newRig(t, func(c *Config) { c.Agent = a })
 	r.ag = a.fakeAgent
@@ -600,6 +614,7 @@ func TestSwitchRestartBeforeContinuationUsesSavedTarget(t *testing.T) {
 }
 
 func TestSwitchAfterAdmissionCreatesNextHandoff(t *testing.T) {
+	t.Parallel()
 	a := &switchTestAgent{fakeAgent: newAgent()}
 	a.block["original task"] = make(chan struct{})
 	a.block[continueText] = make(chan struct{})
@@ -619,6 +634,7 @@ func TestSwitchAfterAdmissionCreatesNextHandoff(t *testing.T) {
 }
 
 func TestSwitchRecoveryAfterSubmissionDoesNotReplay(t *testing.T) {
+	t.Parallel()
 	for _, known := range []bool{false, true} {
 		t.Run(fmt.Sprint(known), func(t *testing.T) {
 			a := &switchTestAgent{fakeAgent: newAgent()}
@@ -708,6 +724,7 @@ func TestSwitchRecoveryAfterSubmissionDoesNotReplay(t *testing.T) {
 }
 
 func TestSwitchCancelDuringValidationDoesNotRunSupplements(t *testing.T) {
+	t.Parallel()
 	gate := make(chan struct{})
 	a := &switchSteerTestAgent{switchTestAgent: &switchTestAgent{fakeAgent: newAgent(), modelsGate: gate}}
 	a.block["original task"] = make(chan struct{})
@@ -729,6 +746,7 @@ func TestSwitchCancelDuringValidationDoesNotRunSupplements(t *testing.T) {
 }
 
 func TestSwitchRetryPreservesInitialBackoff(t *testing.T) {
+	t.Parallel()
 	s, err := store.Open(filepath.Join(t.TempDir(), "retry.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -810,6 +828,7 @@ func (a *uncertainSwitchAgent) Lookup(context.Context, int64, string, string) (T
 	return TurnOutcome{}, false, nil
 }
 func TestSwitchUnknownStartDoesNotResubmitOriginal(t *testing.T) {
+	t.Parallel()
 	a := &uncertainSwitchAgent{switchTestAgent: &switchTestAgent{fakeAgent: newAgent()}, release: make(chan struct{})}
 	r := newRig(t, func(c *Config) { c.Agent = a })
 	r.ag = a.fakeAgent
@@ -824,6 +843,7 @@ func TestSwitchUnknownStartDoesNotResubmitOriginal(t *testing.T) {
 }
 
 func TestSwitchControlBeforeFirstQuestionCreatesBinding(t *testing.T) {
+	t.Parallel()
 	a := &switchTestAgent{fakeAgent: newAgent()}
 	r := newRig(t, func(c *Config) { c.Agent = a })
 	r.ag = a.fakeAgent
@@ -839,6 +859,7 @@ func TestSwitchControlBeforeFirstQuestionCreatesBinding(t *testing.T) {
 }
 
 func TestSwitchControlKeepsNewQuestionsSeparate(t *testing.T) {
+	t.Parallel()
 	gate := make(chan struct{})
 	a := &switchTestAgent{fakeAgent: newAgent(), interruptGate: gate, interruptSeen: make(chan struct{})}
 	a.block[userMessageLead+"\nfirst-control-active"] = make(chan struct{})
@@ -864,6 +885,7 @@ func TestSwitchControlKeepsNewQuestionsSeparate(t *testing.T) {
 }
 
 func TestSwitchDuringCapacityRetryTransfersUnsubmittedInput(t *testing.T) {
+	t.Parallel()
 	a := &switchTestAgent{fakeAgent: newAgent()}
 	a.block["original task"] = make(chan struct{})
 	a.outcome = func(req TurnRequest) (TurnOutcome, error) {
@@ -909,6 +931,7 @@ func TestSwitchDuringCapacityRetryTransfersUnsubmittedInput(t *testing.T) {
 }
 
 func TestSwitchDuplicateTargetDoesNotBypassRetryBackoff(t *testing.T) {
+	t.Parallel()
 	a := &switchTestAgent{fakeAgent: newAgent()}
 	a.outcome = func(req TurnRequest) (TurnOutcome, error) {
 		return TurnOutcome{Status: StatusFailed, Capacity: true, CodexTurnID: "turn-1"}, nil
@@ -936,6 +959,7 @@ func TestSwitchDuplicateTargetDoesNotBypassRetryBackoff(t *testing.T) {
 }
 
 func TestSwitchCancelledAfterAdmissionBeforeRunDoesNotStart(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	r.newWork(t.TempDir())
 	cs := r.e.findLabel("s001")

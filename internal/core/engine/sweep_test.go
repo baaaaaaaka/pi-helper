@@ -55,6 +55,7 @@ func sweepTurn(tx *store.Tx, conv int64, key string) (store.Turn, error) {
 }
 
 func TestCancelBetweenStartingAndRegistration(t *testing.T) {
+	t.Parallel()
 	e, ag := sweepEngine(t)
 	cs := &convState{kind: store.KindWork}
 	var tr store.Turn
@@ -100,6 +101,7 @@ func TestCancelBetweenStartingAndRegistration(t *testing.T) {
 }
 
 func TestForkCutoffSkipsDeliveredSteeringInput(t *testing.T) {
+	t.Parallel()
 	e, _ := sweepEngine(t)
 	var conv int64
 	if err := e.update(func(tx *store.Tx) (err error) {
@@ -137,6 +139,7 @@ func TestForkCutoffSkipsDeliveredSteeringInput(t *testing.T) {
 }
 
 func TestRejectedForkMarkerDoesNotReleaseParentLink(t *testing.T) {
+	t.Parallel()
 	e, _ := sweepEngine(t)
 	fake := e.cfg.Channel.(*channeltest.Fake)
 	fake.SendFault = func(string, channel.Part) (bool, error) {
@@ -193,6 +196,7 @@ func TestRejectedForkMarkerDoesNotReleaseParentLink(t *testing.T) {
 }
 
 func TestForkSnapshotCopyFailureHasNoCompletion(t *testing.T) {
+	t.Parallel()
 	e, _ := sweepEngine(t)
 	e.cfg.FilesDir, e.cfg.SessionsDir = t.TempDir(), t.TempDir()
 	if err := os.WriteFile(e.forkDir(), []byte("blocks snapshot directory"), 0600); err != nil {
@@ -216,6 +220,7 @@ func TestForkSnapshotCopyFailureHasNoCompletion(t *testing.T) {
 }
 
 func TestUnknownOutboxReloadsAfterReadFailure(t *testing.T) {
+	t.Parallel()
 	e, _ := sweepEngine(t)
 	if err := e.update(func(tx *store.Tx) error {
 		conv, err := sweepConversation(tx, "work")
@@ -264,6 +269,7 @@ func (a *liveSettingsAgent) ApplyLiveSettings(_ context.Context, _, model, effor
 }
 
 func TestModelChangeReachesLivePiBeforeCommit(t *testing.T) {
+	t.Parallel()
 	e, fake := sweepEngine(t)
 	a := &liveSettingsAgent{fakeAgent: fake}
 	e.ag = a
@@ -298,6 +304,7 @@ func TestModelChangeReachesLivePiBeforeCommit(t *testing.T) {
 }
 
 func TestFullHostPoolPersistsQueueRetry(t *testing.T) {
+	t.Parallel()
 	e, _ := sweepEngine(t)
 	cs := &convState{kind: store.KindWork}
 	var tr store.Turn

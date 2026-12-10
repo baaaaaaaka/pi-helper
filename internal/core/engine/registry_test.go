@@ -38,6 +38,7 @@ func (f *fakeRegistrar) all() []RegistryCard {
 // heartbeat (also after a failed publish) and says "draining" when the
 // helper stops.
 func TestRegistryCardHeartbeatAndDrainingOnStop(t *testing.T) {
+	t.Parallel()
 	reg := &fakeRegistrar{fail: &channel.Throttled{RetryAfter: 50 * time.Millisecond, Err: errors.New("429")}}
 	r := newRig(t, func(c *Config) { c.Registry, c.Registrar = true, reg })
 	r.control()

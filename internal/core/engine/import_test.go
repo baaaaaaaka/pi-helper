@@ -28,6 +28,7 @@ func importRig(t *testing.T, write func(sessions string), tweak ...func(*Config)
 // the restart from the persisted cursor: every record is posted exactly
 // once, and "Import complete" and the control result once.
 func TestImportStoppedMidwayFinishesOnceAfterRestart(t *testing.T) {
+	t.Parallel()
 	var path, thread string
 	r := importRig(t, func(sessions string) {
 		w, err := rollout.New(sessions, t.TempDir(), rollout.Options{Start: time.Now().Add(-48 * time.Hour)})
@@ -106,6 +107,7 @@ func TestImportStoppedMidwayFinishesOnceAfterRestart(t *testing.T) {
 // F-CTL-3: the numbered list is state with an expiry, not a timer: a
 // number sent after 10 minutes gets v0.1.20's expiry answer.
 func TestDashboardNumberExpires(t *testing.T) {
+	t.Parallel()
 	var shift atomic.Int64
 	r := importRig(t, func(sessions string) {
 		w, err := rollout.New(sessions, t.TempDir(), rollout.Options{Start: time.Now().Add(-48 * time.Hour)})
@@ -127,12 +129,14 @@ func TestDashboardNumberExpires(t *testing.T) {
 }
 
 func TestResolveUserPath(t *testing.T) {
+	t.Parallel()
 	home, err := os.UserHomeDir()
 	if err != nil {
 		t.Skip("no home")
 	}
 	wd, _ := os.Getwd()
-	t.Setenv("CXP_TEST_DIR_VAR", "/var/x")
+	env := map[string]string{"CXP_TEST_DIR_VAR": "/var/x"}
+	getenv := func(name string) string { return env[name] }
 	abs := func(p string) string { // a rooted path on Windows takes the current drive
 		a, _ := filepath.Abs(filepath.FromSlash(p))
 		return a
@@ -146,17 +150,18 @@ func TestResolveUserPath(t *testing.T) {
 		"`./a/../b`":           filepath.Join(wd, "b"),
 		"$CXP_TEST_DIR_VAR/ok": abs("/var/x/ok"),
 	} {
-		got, err := resolveUserPath(in)
+		got, err := resolveUserPathWithEnv(in, getenv)
 		if err != nil || got != want {
 			t.Errorf("resolveUserPath(%q) = %q, %v; want %q", in, got, err, want)
 		}
 	}
-	if _, err := resolveUserPath("  "); err == nil {
+	if _, err := resolveUserPathWithEnv("  ", getenv); err == nil {
 		t.Error("an empty path resolved")
 	}
 }
 
 func TestPathHintText(t *testing.T) {
+	t.Parallel()
 	got := pathHintText("./my project")
 	want := "📁 Detected path: `./my project`\n\nChoose one:\n\n- `new \"./my project\"` - create a 💬 Work chat there\n- `mkdir \"./my project\"` - only create the directory"
 	if got != want {
@@ -168,6 +173,7 @@ func TestPathHintText(t *testing.T) {
 // the work chat keep answering (`st`, `s`, `o <n>`, `continue` again, a
 // prompt in the imported chat).
 func TestDashboardAfterContinueKeepsAnswering(t *testing.T) {
+	t.Parallel()
 	var thread string
 	r := importRig(t, func(sessions string) {
 		w, err := rollout.New(sessions, t.TempDir(), rollout.Options{Start: time.Now().Add(-48 * time.Hour)})

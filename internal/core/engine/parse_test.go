@@ -5,6 +5,7 @@ import "testing"
 // The chat command grammar follows v0.1.20 dashboard_commands.go
 // (F-TRN-7, F-TRN-8, F-CTL-9).
 func TestParseWork(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		text string
 		form cmdForm
@@ -70,6 +71,7 @@ func TestParseWork(t *testing.T) {
 }
 
 func TestParseControl(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		text string
 		form cmdForm
@@ -132,6 +134,7 @@ func TestParseControl(t *testing.T) {
 }
 
 func TestStripCodexMention(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		in, out   string
 		mentioned bool

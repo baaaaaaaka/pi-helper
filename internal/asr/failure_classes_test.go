@@ -111,7 +111,7 @@ func TestFailureClassCleanHost(t *testing.T) {
 }
 
 // prewarm installs everything but the model, so a test that measures setup
-// progress is not timing the (race-instrumented) fake binaries' validation.
+// progress starts after the fake binaries have been validated.
 func (f *fixture) prewarm(t *testing.T) {
 	t.Helper()
 	f.srv.set(func(s *assetServer) { s.missing["model.gguf"] = true })
@@ -224,9 +224,108 @@ func TestFailureClassNativeIncompatibility(t *testing.T) {
 // the background; nobody waits on anybody else; setup is bounded; a stalled
 // download is cut and retried.
 func TestFailureClassSlowSetup(t *testing.T) {
+	checkConcurrentSlowSetup(t)
+
+	t.Run("setup timeout is bounded and recoverable", checkSetupTimeout)
+
+	t.Run("setup failure is delivered to a pending message once", checkPendingSetupFailure)
+
+	t.Run("stalled download is retried", checkStalledDownloadRetry)
+}
+
+func checkSetupTimeout(t *testing.T) {
+	t.Helper()
+	g := newFixture(t, nil)
+	g.prewarm(t)
+	clock := newManualClock()
+	const total = 20 * time.Minute
+	entered := g.blockModel(t, make(chan struct{}))
+	m := g.managed(t, func(c *ManagedConfig) {
+		c.SetupTimeout = total
+		c.SetupIdleTimeout = 30 * time.Minute
+		c.StallTimeout = 30 * time.Minute
+		c.now, c.afterFunc = clock.now, clock.afterFunc
+	})
+	voice := voiceFile(t, g.dir, "v.ogg", "late")
+	run, _, _ := m.beginSetup(voice)
+	<-entered
+	clock.advance(total)
+	<-run.done
+	mustKind(t, run.err, KindTimeout)
+
+	g.srv.set(func(s *assetServer) { delete(s.before, "model.gguf") })
+	if res, err := transcribe(t, m, voice, nil, time.Minute); err != nil || res.Text != "late part 1" {
+		t.Fatalf("after timeout: %+v %v", res, err)
+	}
+}
+
+func checkPendingSetupFailure(t *testing.T) {
+	t.Helper()
+	g := newFixture(t, nil)
+	g.prewarm(t)
+	gate := make(chan struct{})
+	g.blockModel(t, gate)
+	g.srv.set(func(s *assetServer) { s.down["model.gguf"] = true })
+	m := g.managed(t)
+	voice := voiceFile(t, g.dir, "v.ogg", "stuck")
+	rec := &recorder{}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	_, err := m.Transcribe(ctx, Request{Path: voice, Notify: func(e Event) { rec.notify(e); cancel() }})
+	mustKind(t, err, KindPreparing)
+	run, _, _ := m.beginSetup(voice)
+	close(gate)
+	<-run.done
+	if g.hitCount("model.gguf") != 3 {
+		t.Fatalf("model requests = %d; want three M13 attempts", g.hitCount("model.gguf"))
+	}
+	_, err = transcribe(t, m, voice, rec, time.Minute)
+	e := mustKind(t, err, KindDownload)
+	if Retryable(err) || !strings.Contains(e.Error(), "HTTP 503") {
+		t.Fatalf("err = %v", err)
+	}
+	if msg := UserMessage(err); !strings.HasPrefix(msg, "Voice transcription failed:") || !strings.Contains(msg, "resend") {
+		t.Fatalf("message: %s", msg)
+	}
+	g.srv.set(func(s *assetServer) { delete(s.down, "model.gguf") })
+	if res, err := transcribe(t, m, voice, rec, time.Minute); err != nil || res.Text != "stuck part 1" {
+		t.Fatalf("resend: %+v %v", res, err)
+	}
+	if rec.count() != 2 {
+		t.Fatalf("notices = %d; want one per setup", rec.count())
+	}
+}
+
+func checkStalledDownloadRetry(t *testing.T) {
+	t.Helper()
+	g := newFixture(t, nil)
+	g.prewarm(t)
+	clock := newManualClock()
+	const stall = time.Minute
+	entered := g.blockModel(t, nil)
+	g.srv.set(func(s *assetServer) { s.stall["model.gguf"] = 1 })
+	m := g.managed(t, func(c *ManagedConfig) {
+		c.StallTimeout = stall
+		c.now, c.afterFunc = clock.now, clock.afterFunc
+	})
+	voice := voiceFile(t, g.dir, "v.ogg", "x")
+	run, _, _ := m.beginSetup(voice)
+	<-entered
+	clock.advance(stall)
+	<-run.done
+	if _, err := transcribe(t, m, voice, nil, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if n := g.hitCount("model.gguf"); n != 2 {
+		t.Fatalf("model requests = %d, want 2 (stalled + retry)", n)
+	}
+}
+
+func checkConcurrentSlowSetup(t *testing.T) {
+	t.Helper()
 	f := newFixture(t, nil)
 	gate := make(chan struct{})
-	f.srv.set(func(s *assetServer) { s.hold["model.gguf"] = gate })
+	entered := f.blockModel(t, gate)
 	m := f.managed(t)
 
 	// Three chats send voice messages while setup is downloading.
@@ -252,6 +351,7 @@ func TestFailureClassSlowSetup(t *testing.T) {
 		}(i)
 	}
 	wg.Wait()
+	<-entered
 	// The core retries the first chat's message: no second notice.
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -265,7 +365,7 @@ func TestFailureClassSlowSetup(t *testing.T) {
 			t.Fatalf("chat %d got %d notices, want 1", i, r.count())
 		}
 	}
-	f.srv.set(func(s *assetServer) { delete(s.hold, "model.gguf") })
+	f.srv.set(func(s *assetServer) { delete(s.before, "model.gguf") })
 	close(gate)
 	for i, v := range voices {
 		res, err := transcribe(t, m, v, recs[i], time.Minute)
@@ -279,91 +379,6 @@ func TestFailureClassSlowSetup(t *testing.T) {
 	if n := f.hitCount("model.gguf"); n != 1 {
 		t.Fatalf("model downloaded %d times; setup must be shared", n)
 	}
-
-	t.Run("setup timeout is bounded and recoverable", func(t *testing.T) {
-		g := newFixture(t, nil)
-		g.prewarm(t)
-		clock := newManualClock()
-		const total = 20 * time.Minute
-		entered := g.blockModel(t, make(chan struct{}))
-		m := g.managed(t, func(c *ManagedConfig) {
-			c.SetupTimeout = total
-			c.SetupIdleTimeout = 30 * time.Minute
-			c.StallTimeout = 30 * time.Minute
-			c.now, c.afterFunc = clock.now, clock.afterFunc
-		})
-		voice := voiceFile(t, g.dir, "v.ogg", "late")
-		run, _, _ := m.beginSetup(voice)
-		<-entered
-		clock.advance(total)
-		<-run.done
-		mustKind(t, run.err, KindTimeout)
-
-		g.srv.set(func(s *assetServer) { delete(s.before, "model.gguf") })
-		if res, err := transcribe(t, m, voice, nil, time.Minute); err != nil || res.Text != "late part 1" {
-			t.Fatalf("after timeout: %+v %v", res, err)
-		}
-	})
-
-	t.Run("setup failure is delivered to a pending message once", func(t *testing.T) {
-		g := newFixture(t, nil)
-		g.prewarm(t)
-		gate := make(chan struct{})
-		g.blockModel(t, gate)
-		g.srv.set(func(s *assetServer) { s.down["model.gguf"] = true })
-		m := g.managed(t)
-		voice := voiceFile(t, g.dir, "v.ogg", "stuck")
-		rec := &recorder{}
-		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
-		_, err := m.Transcribe(ctx, Request{Path: voice, Notify: func(e Event) { rec.notify(e); cancel() }})
-		mustKind(t, err, KindPreparing)
-		run, _, _ := m.beginSetup(voice)
-		close(gate)
-		<-run.done
-		if g.hitCount("model.gguf") != 3 {
-			t.Fatalf("model requests = %d; want three M13 attempts", g.hitCount("model.gguf"))
-		}
-		_, err = transcribe(t, m, voice, rec, time.Minute)
-		e := mustKind(t, err, KindDownload)
-		if Retryable(err) || !strings.Contains(e.Error(), "HTTP 503") {
-			t.Fatalf("err = %v", err)
-		}
-		if msg := UserMessage(err); !strings.HasPrefix(msg, "Voice transcription failed:") || !strings.Contains(msg, "resend") {
-			t.Fatalf("message: %s", msg)
-		}
-		g.srv.set(func(s *assetServer) { delete(s.down, "model.gguf") })
-		if res, err := transcribe(t, m, voice, rec, time.Minute); err != nil || res.Text != "stuck part 1" {
-			t.Fatalf("resend: %+v %v", res, err)
-		}
-		if rec.count() != 2 {
-			t.Fatalf("notices = %d; want one per setup", rec.count())
-		}
-	})
-
-	t.Run("stalled download is retried", func(t *testing.T) {
-		g := newFixture(t, nil)
-		g.prewarm(t)
-		clock := newManualClock()
-		const stall = time.Minute
-		entered := g.blockModel(t, nil)
-		g.srv.set(func(s *assetServer) { s.stall["model.gguf"] = 1 })
-		m := g.managed(t, func(c *ManagedConfig) {
-			c.StallTimeout = stall
-			c.now, c.afterFunc = clock.now, clock.afterFunc
-		})
-		voice := voiceFile(t, g.dir, "v.ogg", "x")
-		run, _, _ := m.beginSetup(voice)
-		<-entered
-		clock.advance(stall)
-		<-run.done
-		if _, err := transcribe(t, m, voice, nil, time.Minute); err != nil {
-			t.Fatal(err)
-		}
-		if n := g.hitCount("model.gguf"); n != 2 {
-			t.Fatalf("model requests = %d, want 2 (stalled + retry)", n)
-		}
-	})
 }
 
 func (f *fixture) blockModel(t *testing.T, gate chan struct{}) <-chan struct{} {

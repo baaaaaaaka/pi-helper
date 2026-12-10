@@ -14,6 +14,7 @@ import (
 )
 
 func TestS2APublishHistoryUsesRelocatedSource(t *testing.T) {
+	t.Parallel()
 	e, _ := sweepEngine(t)
 	old := filepath.Join(t.TempDir(), "old.jsonl")
 	path := filepath.Join(t.TempDir(), "new.jsonl")
@@ -38,6 +39,7 @@ func TestS2APublishHistoryUsesRelocatedSource(t *testing.T) {
 }
 
 func TestS2AImportReadsAgainAfterTemporaryDatabaseError(t *testing.T) {
+	t.Parallel()
 	e, _ := sweepEngine(t)
 	path := filepath.Join(t.TempDir(), "session.jsonl")
 	if err := os.WriteFile(path, []byte("history\n"), 0600); err != nil {
@@ -85,6 +87,7 @@ func TestS2AImportReadsAgainAfterTemporaryDatabaseError(t *testing.T) {
 }
 
 func TestS2APiForkLetsHostSelectLastCompletedInteraction(t *testing.T) {
+	t.Parallel()
 	e, fake := sweepEngine(t)
 	ag := &s2aForkAgent{fakeAgent: fake}
 	e.ag = ag
@@ -127,6 +130,7 @@ func (a *s2aForkAgent) ForkForCommand(_ context.Context, _, cutoff, _, _ string)
 }
 
 func TestS2ASnapshotInventoryRechecksConcurrentFork(t *testing.T) {
+	t.Parallel()
 	e, _ := sweepEngine(t)
 	e.cfg.FilesDir, e.cfg.SessionsDir = t.TempDir(), t.TempDir()
 	if err := e.mirrorInit(); err != nil {

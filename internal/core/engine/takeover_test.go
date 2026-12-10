@@ -16,6 +16,7 @@ import (
 // A takeover by another host of a shared home is announced once in the
 // control chat; the first run and restarts on the same host say nothing.
 func TestTakeoverNoticeOncePerHostChange(t *testing.T) {
+	t.Parallel()
 	host, why := "host-a", "cold"
 	r := newRig(t, func(c *Config) { c.Host, c.TakeoverWhy = host, why })
 	ctl := r.control()
@@ -64,6 +65,7 @@ func (r *rig) siblingMarkers() func(tok string) string {
 // the notice already read does not stop it again. A copy that was not
 // running when the notice was posted stands down when it starts.
 func TestMoveGuardOlderCopyStandsDown(t *testing.T) {
+	t.Parallel()
 	host := "host-a"
 	r := newRig(t, func(c *Config) { c.Host = host })
 	ctl := r.control()
@@ -120,6 +122,7 @@ func TestMoveGuardOlderCopyStandsDown(t *testing.T) {
 // owns), and when that read finds the other copy's takeover notice it
 // stands down having posted nothing (the MOVED-LIVE-STOPPED scenario).
 func TestMoveGuardOlderCopySendsNothingBeforeItsControlRead(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, func(c *Config) { c.Host = "host-a" })
 	ctl := r.control()
 	work := r.newWork(t.TempDir())
@@ -164,6 +167,7 @@ func TestMoveGuardOlderCopySendsNothingBeforeItsControlRead(t *testing.T) {
 // a chat it never posted in, are answered normally, and later reads change
 // nothing.
 func TestMoveGuardNewCopySkipsTakenRequests(t *testing.T) {
+	t.Parallel()
 	host := "host-a"
 	r := newRig(t, func(c *Config) { c.Host, c.TakeoverWhy = host, "stale" })
 	ctl := r.control()
@@ -226,6 +230,7 @@ func TestMoveGuardNewCopySkipsTakenRequests(t *testing.T) {
 // neither runs nor settles them; elsewhere they are settled as after any
 // restart.
 func TestMoveGuardNewCopyLeavesTurnsTheCopyLeftOpen(t *testing.T) {
+	t.Parallel()
 	host := "host-a"
 	r := newRig(t, func(c *Config) { c.Host, c.TakeoverWhy = host, "stale" })
 	work := r.newWork(t.TempDir())
@@ -295,6 +300,7 @@ func TestMoveGuardNewCopyLeavesTurnsTheCopyLeftOpen(t *testing.T) {
 // first read left both waiting for each other: nothing was read or sent
 // again.
 func TestControlFirstReadAfterAThrottleWithTheScanWaiting(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, func(c *Config) {
 		c.Channel = &lagScanner{Fake: c.Channel.(*channeltest.Fake)}
 		c.ActivityScan, c.Timing.ScanInterval = true, 50*time.Millisecond

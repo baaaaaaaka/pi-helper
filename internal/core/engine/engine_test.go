@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -220,7 +221,9 @@ func newRigWith(t *testing.T, shared bool, tweak ...func(*Config)) *rig {
 }
 
 func newUnstartedRig(t *testing.T, tweak ...func(*Config)) *rig {
-	r := &rig{t: t, ch: channeltest.New(), ag: newAgent(), path: filepath.Join(t.TempDir(), "core.db"), log: &strings.Builder{}, logMu: &sync.Mutex{}}
+	path := filepath.Join(t.TempDir(), "core.db")
+	copyRigStore(t, path)
+	r := &rig{t: t, ch: channeltest.New(), ag: newAgent(), path: path, log: &strings.Builder{}, logMu: &sync.Mutex{}}
 	r.tweak = func(c *Config) {
 		for _, f := range tweak {
 			f(c)
@@ -263,28 +266,18 @@ func newUnstartedRig(t *testing.T, tweak ...func(*Config)) *rig {
 	return r
 }
 
-// parallelRigs records the tests that already called t.Parallel through
-// parallelRig (a test may start its rig more than once).
-var parallelRigs sync.Map // *testing.T -> struct{}
-
-// parallelRig runs the test in parallel with the other rig tests. Each rig
-// owns its store file, fake channel, fake agent and engine, so rig tests
-// share nothing but the process; most of their time is spent waiting on the
-// per-chat send pace (Timing.ChatRate), not on the CPU. It is called before
-// the first engine of the test starts.
-func parallelRig(t *testing.T) {
+func copyRigStore(t *testing.T, path string) {
 	t.Helper()
-	if _, dup := parallelRigs.LoadOrStore(t, struct{}{}); !dup {
-		t.Parallel()
+	data, err := os.ReadFile("../store/testdata/empty.sqlite")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
 
 func (r *rig) start() {
-	parallelRig(r.t)
-	r.openAndRun()
-}
-
-func (r *rig) openAndRun() {
 	st, err := store.OpenWith(r.path, store.Options{Exclusive: !r.shared})
 	if err != nil {
 		r.t.Fatal(err)
@@ -295,6 +288,10 @@ func (r *rig) openAndRun() {
 	r.st = st
 	cfg := Config{Store: st, Channel: r.ch, Agent: r.ag, Timing: FastTiming(20 * time.Millisecond),
 		Machine: "m", Log: lockedWriter{r.logMu, r.log}}
+	// Pacing tests supply their own rates. Other rigs need ordered sends
+	// without waiting for production account and chat limits.
+	cfg.WriteRate = 20
+	cfg.Timing.ChatRate = 50 * time.Millisecond
 	r.tweak(&cfg)
 	e, err := New(cfg)
 	if err != nil {
@@ -363,6 +360,7 @@ func (r *rig) newWork(dir string) string {
 }
 
 func TestPromptIsAckedAnsweredOnceAndControlMentioned(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	work := r.newWork(t.TempDir())
 	r.ch.PostUser(work, "hello one")
@@ -423,6 +421,7 @@ func TestPromptIsAckedAnsweredOnceAndControlMentioned(t *testing.T) {
 }
 
 func TestDuplicatePromptIgnoredAndRetry(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	work := r.newWork(t.TempDir())
 	r.ch.PostUser(work, "same thing")
@@ -440,6 +439,7 @@ func TestDuplicatePromptIgnoredAndRetry(t *testing.T) {
 // failed runs again, and the same caption with an attachment is never a
 // duplicate.
 func TestDuplicateGuardSkipsFailedAndAttachments(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	work := r.newWork(t.TempDir())
 	var failed atomic.Bool
@@ -470,6 +470,7 @@ func TestDuplicateGuardSkipsFailedAndAttachments(t *testing.T) {
 // The control chat wakes a parked session with `r`, `resume`, `wake` or
 // `unpark` (v0.1.20 aliases), by id or bare number.
 func TestWakeAliases(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	ctl := r.control()
 	workIDs := make([]string, 0, 2)
@@ -501,6 +502,7 @@ func TestWakeAliases(t *testing.T) {
 }
 
 func TestCancelRunningTurn(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	work := r.newWork(t.TempDir())
 	release := make(chan struct{})
@@ -523,14 +525,17 @@ func TestCancelRunningTurn(t *testing.T) {
 // request canceled." even when the interrupt ends the turn at once: the agent
 // here returns from Interrupt only after the turn's notice is committed.
 func TestCancelReplyPrecedesTheCancelledNotice(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	work := r.newWork(t.TempDir())
 	release := make(chan struct{})
+	interruptDone := make(chan struct{})
 	defer close(release)
 	r.ag.mu.Lock()
 	r.ag.block["slow"] = release
 	deadline := testDeadline(t)
 	r.ag.interrupted = func() {
+		defer close(interruptDone)
 		if !waitUntil(deadline, func() bool {
 			n := 0
 			err := r.st.View(func(q store.Querier) error {
@@ -548,11 +553,20 @@ func TestCancelReplyPrecedesTheCancelledNotice(t *testing.T) {
 	}
 	r.ag.mu.Unlock()
 	r.ch.PostUser(work, "slow job")
-	r.wait("running", func() bool { return r.ag.calls("slow") == 1 })
+	r.wait("running", func() bool {
+		turns, err := r.st.OpenTurns()
+		return err == nil && len(turns) == 1 && turns[0].State == store.TurnRunning
+	})
 	r.ch.PostUser(work, "helper cancel last")
 	r.wait("reply and notice", func() bool {
 		return len(r.own(work, "cancel requested for running turn")) == 1 && len(r.own(work, "Pi request canceled.")) == 1
 	})
+	// The channel can show both posts before Interrupt's read has returned.
+	select {
+	case <-interruptDone:
+	case <-deadline:
+		t.Fatal("interrupt did not finish")
+	}
 	reply, notice := -1, -1
 	for i, m := range r.ch.Messages(work) {
 		switch {
@@ -569,6 +583,7 @@ func TestCancelReplyPrecedesTheCancelledNotice(t *testing.T) {
 }
 
 func TestRestartReconcilesInterruptedTurnWithOneNotice(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	work := r.newWork(t.TempDir())
 	release := make(chan struct{})
@@ -614,6 +629,7 @@ func TestRestartReconcilesInterruptedTurnWithOneNotice(t *testing.T) {
 }
 
 func TestBreakerHoldsPromptsAndUnpauseDoesNotRunThem(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	work := r.newWork(t.TempDir())
 	// Marker-less copies of our own messages (a bridge or another tool
@@ -657,6 +673,7 @@ func TestBreakerHoldsPromptsAndUnpauseDoesNotRunThem(t *testing.T) {
 }
 
 func TestUnknownSendResolvedByReadBack(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	work := r.newWork(t.TempDir())
 	var once sync.Once
@@ -714,6 +731,7 @@ func quickResolve(c *Config) {
 }
 
 func TestAbsentAckIsNotResent(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, quickResolve)
 	work := r.newWork(t.TempDir())
 	attempts := absentSends(r, "Request accepted", 1)
@@ -735,6 +753,7 @@ func TestAbsentAckIsNotResent(t *testing.T) {
 }
 
 func TestUserErrorHidesInternalIDs(t *testing.T) {
+	t.Parallel()
 	in := "thread 019e2e00-1234-7abc-8def-0123456789ab already has an active writer at /home/u/.codex/sessions/2026/x.jsonl in 19:meeting_abc@thread.v2"
 	got := userError(in)
 	for _, bad := range []string{"019e2e00", ".codex", "19:meeting"} {
@@ -748,6 +767,7 @@ func TestUserErrorHidesInternalIDs(t *testing.T) {
 }
 
 func TestRegistryInboxCreatedOnceSilentAndNeverRuns(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, func(c *Config) { c.Registry = true })
 	r.control()
 	var inbox string
@@ -806,6 +826,7 @@ func (a *fakeASR) Transcribe(ctx context.Context, path string) (string, error) {
 }
 
 func TestVoiceTurnWaitsForTranscript(t *testing.T) {
+	t.Parallel()
 	asr := &fakeASR{release: make(chan struct{})}
 	files := t.TempDir()
 	r := newRig(t, func(c *Config) { c.Transcriber = asr; c.FilesDir = files })
@@ -829,6 +850,7 @@ func TestVoiceTurnWaitsForTranscript(t *testing.T) {
 }
 
 func TestVoiceTranscriptionFailureStillRunsWithoutLeaks(t *testing.T) {
+	t.Parallel()
 	asr := &fakeASR{release: make(chan struct{}), fail: true}
 	close(asr.release)
 	r := newRig(t, func(c *Config) { c.Transcriber = asr; c.FilesDir = t.TempDir() })
@@ -849,6 +871,7 @@ func TestVoiceTranscriptionFailureStillRunsWithoutLeaks(t *testing.T) {
 // answered with the reason and does not start a Pi turn (v0.1.20); the
 // next prompt in the chat still runs.
 func TestVoiceOnlyTranscriptionFailureIsAnsweredWithoutTurn(t *testing.T) {
+	t.Parallel()
 	asr := &fakeASR{release: make(chan struct{}), fail: true}
 	close(asr.release)
 	r := newRig(t, func(c *Config) { c.Transcriber = asr; c.FilesDir = t.TempDir() })
@@ -905,6 +928,7 @@ func (a *laterASR) Transcribe(ctx context.Context, path string) (string, error) 
 }
 
 func TestVoiceWaitsForRecognizerSetupWithOneNotice(t *testing.T) {
+	t.Parallel()
 	asr := &laterASR{ready: 2}
 	r := newRig(t, func(c *Config) {
 		c.Transcriber = asr
@@ -928,6 +952,7 @@ func TestVoiceWaitsForRecognizerSetupWithOneNotice(t *testing.T) {
 }
 
 func TestProgressPostedInOrderBeforeFinal(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	r.ag.mu.Lock()
 	r.ag.notes = []string{"step A", "step B", "step C"}
@@ -949,6 +974,7 @@ func TestProgressPostedInOrderBeforeFinal(t *testing.T) {
 }
 
 func TestProgressCoalescedWhenTurnsWaitBehind(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	r.ag.mu.Lock()
 	r.ag.notes = []string{"step A", "step B", "step C"}
@@ -978,6 +1004,7 @@ func TestProgressCoalescedWhenTurnsWaitBehind(t *testing.T) {
 // notice that says what was skipped; the chat is not left deaf and the
 // too-large walk is not repeated.
 func TestTooLargeBacklogSkippedWithOneNotice(t *testing.T) {
+	t.Parallel()
 	var paused atomic.Value
 	paused.Store("")
 	r := newRig(t, func(c *Config) {
@@ -1031,8 +1058,16 @@ func TestTooLargeBacklogSkippedWithOneNotice(t *testing.T) {
 // Review H4: twelve chats with an outbox backlog share the write budget
 // round robin; a backlog in low-id chats does not starve the others.
 func TestSenderServesChatsRoundRobin(t *testing.T) {
-	r := &rig{t: t, ch: channeltest.New(), ag: newAgent(), path: filepath.Join(t.TempDir(), "core.db"), log: &strings.Builder{}, logMu: &sync.Mutex{}}
-	r.tweak = func(*Config) {}
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "core.db")
+	copyRigStore(t, path)
+	r := &rig{t: t, ch: channeltest.New(), ag: newAgent(), path: path, log: &strings.Builder{}, logMu: &sync.Mutex{}}
+	r.tweak = func(c *Config) {
+		c.WriteRate = DefaultWriteRate
+		c.Timing.ChatRate = ProductionTiming().ChatRate
+		// Observe the scheduler's admission order at the fake channel.
+		c.Senders = 1
+	}
 	t.Cleanup(r.stop)
 	ctx := context.Background()
 	ctl, _ := r.ch.CreateChat(ctx, "control", "c")
@@ -1106,6 +1141,7 @@ func (a slowModels) Models(ctx context.Context) ([]Model, error) {
 // Review M2: a slow command does not delay `helper cancel` in the same chat
 // nor prompts and commands elsewhere.
 func TestSlowCommandDoesNotBlockCancelOrOtherChats(t *testing.T) {
+	t.Parallel()
 	release := make(chan struct{})
 	r := newRig(t, func(c *Config) { c.Agent = slowModels{c.Agent.(*fakeAgent), release} })
 	defer close(release)
@@ -1127,6 +1163,7 @@ func TestSlowCommandDoesNotBlockCancelOrOtherChats(t *testing.T) {
 // R-19 / F-TRN-18: the recurring status changes to stuck wording at the
 // first scheduled send after the threshold, and never stops the turn.
 func TestSilentTurnHintsAndIsNeverStopped(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, func(c *Config) {
 		c.Timing.SilenceHint, c.Timing.SilenceRepeat, c.Timing.SilenceStuck = 400*time.Millisecond, 2*time.Second, 900*time.Millisecond
 	})
@@ -1165,6 +1202,7 @@ func TestSilentTurnHintsAndIsNeverStopped(t *testing.T) {
 }
 
 func TestSilenceMessageStages(t *testing.T) {
+	t.Parallel()
 	const cancelAt, stuckAt = 7 * time.Minute, 15 * time.Minute
 	for _, tc := range []struct {
 		name, want, absent string
@@ -1190,6 +1228,7 @@ func TestSilenceMessageStages(t *testing.T) {
 // while it waits and one "starting" notice; a request that did not wait
 // gets neither.
 func TestQueuedTurnRemindedAndAnnouncedWhenStarting(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, func(c *Config) {
 		c.Timing.QueueReminder, c.Timing.Maintenance = 500*time.Millisecond, 100*time.Millisecond
 	})
@@ -1229,6 +1268,7 @@ func TestQueuedTurnRemindedAndAnnouncedWhenStarting(t *testing.T) {
 // Benchmark F5: a backlog starts with one notice that separates the next
 // request from the prompts still queued; answers keep their normal format.
 func TestQueuedBacklogStartsWithOneNotice(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	release := make(chan struct{})
 	r.ag.mu.Lock()
@@ -1375,6 +1415,7 @@ func TestScanMarkedChatReadWithoutWaitingForTheReceiverSleep(t *testing.T) {
 // Review M6: a chat whose preview shows up in the scan behind a newer
 // preview of another chat is still read at once, not at the safety read.
 func TestActivityScanCatchesLaggingPreview(t *testing.T) {
+	t.Parallel()
 	var sc *lagScanner
 	r := newRig(t, func(c *Config) {
 		sc = &lagScanner{Fake: c.Channel.(*channeltest.Fake)}
@@ -1445,6 +1486,7 @@ func (s *stormScanner) Receive(ctx context.Context, stream, cursor string) (chan
 // a permitted read past the next token grant, so channel-call timestamps are
 // not an accurate observation of token spacing.
 func TestReadThrottleResumesWithActivityScan(t *testing.T) {
+	t.Parallel()
 	var sc *stormScanner
 	r := newRig(t, func(c *Config) {
 		sc = &stormScanner{Fake: c.Channel.(*channeltest.Fake)}
@@ -1527,6 +1569,7 @@ func TestReadThrottleResumesWithActivityScan(t *testing.T) {
 // overdue timed polls (control chat, hot chats): under a short read budget
 // the read that carries a new prompt must not be the one left over.
 func TestScanFlaggedChatReadBeforeOverduePolls(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	e := &Engine{convs: map[int64]*convState{
 		1: {id: 1, chat: "ctl", kind: store.KindControl, nextRead: now.Add(-3 * time.Second)},
@@ -1626,6 +1669,7 @@ func TestScanMarkDuringReadIsNotLostWhenTheReadCompletes(t *testing.T) {
 // ticker does not add a second scan in the same interval (each spends a
 // read of the scarce budget on the same change list).
 func TestScanRunsOncePerIntervalAfterTheGateReopens(t *testing.T) {
+	t.Parallel()
 	var sc *stormScanner
 	const every = 2 * time.Second
 	r := newRig(t, func(c *Config) {
@@ -1700,6 +1744,7 @@ func TestScanRunsOncePerIntervalAfterTheGateReopens(t *testing.T) {
 // borrows only to go first after a throttle), so a scan interval shorter
 // than the read budget does not spend the whole budget on scans.
 func TestScanStaysWithinTheReadBudget(t *testing.T) {
+	t.Parallel()
 	var sc *lagScanner
 	r := newRig(t, func(c *Config) {
 		sc = &lagScanner{Fake: c.Channel.(*channeltest.Fake)}
@@ -1724,6 +1769,7 @@ func TestScanStaysWithinTheReadBudget(t *testing.T) {
 // control chat); the next poll is pulled to one poll interval at most. A
 // chat that is not polled is marked as before.
 func TestScanSkipsTheHelpersOwnPostOnlyInAPolledChat(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(10_000, 0)
 	e := &Engine{t: ProductionTiming(), gRead: "read", gates: map[string]time.Time{},
 		convs: map[int64]*convState{}, byChat: map[string]int64{}, scanner: &lagScanner{}}
@@ -1771,6 +1817,7 @@ func TestScanSkipsTheHelpersOwnPostOnlyInAPolledChat(t *testing.T) {
 // is earlier, do not overtake it; a later scan of the same chat does not
 // renew its flag time.
 func TestFlaggedChatsReadOldestFlagFirst(t *testing.T) {
+	t.Parallel()
 	t0 := time.Unix(10_000, 0)
 	e := &Engine{t: ProductionTiming(), gRead: "read", gates: map[string]time.Time{},
 		convs: map[int64]*convState{}, byChat: map[string]int64{}, scanner: &lagScanner{}}
@@ -1843,6 +1890,7 @@ func TestScanReadsAUserPostJustBeforeTheHelpersOwnPostInAnIdleChat(t *testing.T)
 // five minutes, the control chat and hot chats are polled four times less
 // often.
 func TestReadIntervalsStretchedAfterReadThrottle(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(10_000, 0)
 	e := &Engine{t: ProductionTiming(), gRead: "read", gates: map[string]time.Time{}}
 	ctl := &convState{kind: store.KindControl}
@@ -1870,6 +1918,7 @@ func TestReadIntervalsStretchedAfterReadThrottle(t *testing.T) {
 // R-27: the control chat and the inbox ignore non-owners, even when they
 // mention Pi (review L5).
 func TestCoworkerMentionInControlChatAndInboxIgnored(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, func(c *Config) { c.Registry = true })
 	ctl := r.control()
 	var inbox string
@@ -1897,6 +1946,7 @@ func TestCoworkerMentionInControlChatAndInboxIgnored(t *testing.T) {
 // F-WRK-12: in a chat with other members an owner voice clip is a request
 // without @pi (review L6).
 func TestOwnerVoiceInGroupChatIsARequest(t *testing.T) {
+	t.Parallel()
 	asr := &fakeASR{release: make(chan struct{})}
 	close(asr.release)
 	r := newRig(t, func(c *Config) { c.Transcriber = asr; c.FilesDir = t.TempDir() })
@@ -1916,6 +1966,7 @@ func TestOwnerVoiceInGroupChatIsARequest(t *testing.T) {
 
 // Windows paths are internal too (review L7).
 func TestUserErrorHidesWindowsPaths(t *testing.T) {
+	t.Parallel()
 	for _, in := range []string{
 		`open C:\Users\alice\.codex\sessions\x.jsonl: access denied`,
 		`spawn d:\tools\codex.exe failed: access denied`,
@@ -1966,11 +2017,10 @@ func (a concurrentProgress) Run(ctx context.Context, req TurnRequest, h TurnHook
 
 // Concurrent progress callbacks each post their own message (review L3).
 func TestConcurrentProgressCallbacksAllPosted(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, func(c *Config) { c.Agent = concurrentProgress{c.Agent.(*fakeAgent)} })
 	work := r.newWork(t.TempDir())
 	r.ch.PostUser(work, "parallel please")
-	// Twelve posts to one chat at ChatRate (1 s): the two creation
-	// notices, the ACK, eight steps and the answer.
 	r.wait("answer", func() bool { return len(r.own(work, "ANSWER parallel")) == 1 })
 	for g := 'a'; g <= 'b'; g++ {
 		for i := 0; i < 4; i++ {
@@ -2007,6 +2057,7 @@ func (f *flakyAck) Render(ctx context.Context, doc channel.RichDoc) ([]channel.P
 // A failed admit transaction leaves no in-memory trace: on the retry the
 // first prompt is not taken for a duplicate of itself (review L2).
 func TestFailedAdmitDoesNotMarkPromptsAsDuplicates(t *testing.T) {
+	t.Parallel()
 	var paused atomic.Value
 	paused.Store("")
 	r := newRig(t, func(c *Config) {
@@ -2035,6 +2086,7 @@ func TestFailedAdmitDoesNotMarkPromptsAsDuplicates(t *testing.T) {
 // A throttle response without Retry-After is not retried every tick
 // (review L9): sends wait at least ThrottleFloor.
 func TestThrottleWithoutRetryAfterWaitsTheFloor(t *testing.T) {
+	t.Parallel()
 	var (
 		mu       sync.Mutex
 		attempts []time.Time
@@ -2083,6 +2135,7 @@ func TestThrottleWithoutRetryAfterWaitsTheFloor(t *testing.T) {
 // Commands left unfinished at a stop are all re-run after the restart,
 // however many, and keep their group-chat quote (review L9).
 func TestRequeuedCommandsNotDroppedAndKeepQuote(t *testing.T) {
+	t.Parallel()
 	var (
 		mu      sync.Mutex
 		replies []string // ReplyTo of every "unknown work chat command" reply sent
@@ -2169,6 +2222,7 @@ func TestRequeuedCommandsNotDroppedAndKeepQuote(t *testing.T) {
 // A failed finish transaction is retried; the chat is not left with an
 // open turn (review L1).
 func TestFailedTurnFinishIsRetried(t *testing.T) {
+	t.Parallel()
 	var fails atomic.Int32
 	fails.Store(3)
 	r := newRig(t, func(c *Config) {
@@ -2191,6 +2245,7 @@ func TestFailedTurnFinishIsRetried(t *testing.T) {
 // is merged with another (benchmark F2's batching is gone). The text is
 // v0.1.20's control-chat turn_completed notification.
 func TestOwnerMentionedOncePerFinal(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	ctl := r.control()
 	chats := []string{r.newWork(t.TempDir()), r.newWork(t.TempDir()), r.newWork(t.TempDir())}
@@ -2241,6 +2296,7 @@ func TestOwnerMentionedOncePerFinal(t *testing.T) {
 // The notification's request line is v0.1.20's: one line of at most 120
 // runes, left out when the chat title already says it.
 func TestFinalMentionRequestLine(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("word ", 40)
 	if got := requestSummary("  two\n lines  "); got != "two lines" {
 		t.Fatalf("summary %q", got)
@@ -2298,6 +2354,7 @@ func (n *cardNotifier) Notify(_ context.Context, notice channel.OwnerNotice) err
 // The owner card is sent once the final is in the chat, and survives a
 // restart between the turn's end and the final's delivery (review L8).
 func TestOwnerCardFollowsTheFinalAcrossRestart(t *testing.T) {
+	t.Parallel()
 	var hold atomic.Bool
 	hold.Store(true)
 	n := &cardNotifier{answer: "ANSWER to card me"}
@@ -2347,6 +2404,7 @@ func TestOwnerCardFollowsTheFinalAcrossRestart(t *testing.T) {
 // window measured from the original start): the turn is retried, not
 // failed with "did not run within 5 minutes".
 func TestCapacityWindowRestartsAfterProgress(t *testing.T) {
+	t.Parallel()
 	window := 400 * time.Millisecond
 	r := newRig(t, func(c *Config) {
 		c.Timing.CapacityRetry = window
@@ -2387,6 +2445,7 @@ func TestCapacityWindowRestartsAfterProgress(t *testing.T) {
 
 // Without progress the window still runs from the first capacity error.
 func TestCapacityWindowBoundsWaitingWithoutProgress(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, func(c *Config) {
 		c.Timing.CapacityRetry = 300 * time.Millisecond
 		c.Timing.CapacityBackoff = 10 * time.Millisecond
@@ -2412,6 +2471,7 @@ func TestCapacityWindowBoundsWaitingWithoutProgress(t *testing.T) {
 // prompt is part of the thread and every later retry sends `continue` in
 // that thread, with the turn's own client id (owner ruling 2026-11-05).
 func TestCapacityRetrySendsContinueOnceCodexRecordedThePrompt(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, func(c *Config) {
 		c.Timing.CapacityRetry = 5 * time.Second
 		c.Timing.CapacityBackoff = 10 * time.Millisecond
@@ -2476,6 +2536,7 @@ func TestCapacityRetrySendsContinueOnceCodexRecordedThePrompt(t *testing.T) {
 }
 
 func TestReconnectFailureRetriesWithContinue(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, func(c *Config) {
 		c.Timing.CapacityRetry = 5 * time.Second
 		c.Timing.CapacityBackoff = 10 * time.Millisecond

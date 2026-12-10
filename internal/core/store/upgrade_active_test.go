@@ -8,6 +8,7 @@ import (
 )
 
 func TestActiveIndexMigrationPreservesUnconfirmedEvidence(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "v4.sqlite")
 	db, err := sql.Open("sqlite", path)
 	mustT(t, err)

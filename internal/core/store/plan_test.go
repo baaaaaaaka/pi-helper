@@ -142,6 +142,7 @@ var (
 // TestHotQueriesUseIndexes runs EXPLAIN QUERY PLAN on every SQL statement of
 // the runtime API and fails on a full scan of a history-sized table.
 func TestHotQueriesUseIndexes(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	checkHotPlans(t, s)
 }

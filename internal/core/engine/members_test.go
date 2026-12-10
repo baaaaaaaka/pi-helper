@@ -40,6 +40,7 @@ func (c *memberTestChannel) Annotate(_ context.Context, chat, id string, a chann
 }
 
 func TestMembershipRestoresSingleUserVoiceAnnotations(t *testing.T) {
+	t.Parallel()
 	asr := &fakeASR{release: make(chan struct{})}
 	close(asr.release)
 	var ch *memberTestChannel
@@ -91,6 +92,7 @@ func TestMembershipRestoresSingleUserVoiceAnnotations(t *testing.T) {
 }
 
 func TestApplicationAndMissingSenderAreNotMembershipEvidence(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	work := r.newWork(t.TempDir())
 	conv := convIDForTest(r, work)
@@ -119,6 +121,7 @@ func TestApplicationAndMissingSenderAreNotMembershipEvidence(t *testing.T) {
 }
 
 func TestMembershipRefreshIsBoundedAndReversible(t *testing.T) {
+	t.Parallel()
 	var ch *memberTestChannel
 	r := newRig(t, func(c *Config) {
 		ch = &memberTestChannel{Fake: c.Channel.(*channeltest.Fake), annotations: map[string]channel.Annotation{}}
@@ -194,6 +197,7 @@ func TestMembershipRefreshIsBoundedAndReversible(t *testing.T) {
 }
 
 func TestMembershipConfirmationWaitsForFirstRead(t *testing.T) {
+	t.Parallel()
 	ch := &memberTestChannel{Fake: channeltest.New(), annotations: map[string]channel.Annotation{}}
 	e := &Engine{
 		cfg: Config{Channel: ch}, ch: timedChannel{ch}, now: time.Now,
@@ -222,6 +226,7 @@ func TestMembershipConfirmationWaitsForFirstRead(t *testing.T) {
 }
 
 func TestMembershipVoiceEditWaitsForFirstReadAndChecksCurrentGroup(t *testing.T) {
+	t.Parallel()
 	ch := &memberTestChannel{Fake: channeltest.New(), annotations: map[string]channel.Annotation{}}
 	e := &Engine{
 		cfg: Config{Channel: ch}, ch: timedChannel{ch}, now: time.Now,

@@ -12,6 +12,7 @@ import (
 )
 
 func TestNotificationReadBackWakesOnlyAffectedNotices(t *testing.T) {
+	t.Parallel()
 	s, err := store.Open(filepath.Join(t.TempDir(), "core.sqlite"))
 	if err != nil {
 		t.Fatal(err)
@@ -65,6 +66,7 @@ func TestNotificationReadBackWakesOnlyAffectedNotices(t *testing.T) {
 }
 
 func TestNotificationWakeIsAfterCommit(t *testing.T) {
+	t.Parallel()
 	s, err := store.Open(filepath.Join(t.TempDir(), "core.sqlite"))
 	if err != nil {
 		t.Fatal(err)
@@ -123,6 +125,7 @@ func TestNotificationWakeIsAfterCommit(t *testing.T) {
 }
 
 func TestNotificationWakeCoalescesWithinBound(t *testing.T) {
+	t.Parallel()
 	e := &Engine{notifyWake: make(chan struct{}, 1)}
 	for range 500 {
 		e.wakeNotify(store.NotificationScope{ID: "one"})
@@ -149,6 +152,7 @@ func (n *noticeAvailabilityCounter) Available() bool {
 }
 
 func TestNotificationBatchSkipsEmptyQueue(t *testing.T) {
+	t.Parallel()
 	st, err := store.Open(filepath.Join(t.TempDir(), "core.sqlite"))
 	if err != nil {
 		t.Fatal(err)

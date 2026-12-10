@@ -8,6 +8,7 @@ import (
 )
 
 func TestTokenIndexConversionRollbackAndRetryPreservesDelivery(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	conv := newWork(t, s, "old")
 	for i, state := range []string{OutQueued, OutSending, OutUnknown, OutSent, OutDropped} {

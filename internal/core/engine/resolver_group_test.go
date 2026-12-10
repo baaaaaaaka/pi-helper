@@ -82,6 +82,7 @@ func resolverGroupFixture(t *testing.T, chats int) (*Engine, *store.Store, []sto
 }
 
 func TestHotResolverGroupingRespectsGatesAndCancellation(t *testing.T) {
+	t.Parallel()
 	for _, scope := range []channel.ThrottleScope{channel.ScopeChat, channel.ScopeAccount} {
 		t.Run(scope.String(), func(t *testing.T) {
 			e, _, _, ch := resolverGroupFixture(t, 2)
@@ -132,6 +133,7 @@ func TestHotResolverGroupingRespectsGatesAndCancellation(t *testing.T) {
 }
 
 func TestHotResolverDoesNotSettleNewAttemptFromStaleReadback(t *testing.T) {
+	t.Parallel()
 	e, s, rows, ch := resolverGroupFixture(t, 1)
 	r := rows[0]
 	ch.read = func(context.Context, string, time.Time) ([]channel.InboundMsg, error) {
@@ -159,6 +161,7 @@ func TestHotResolverDoesNotSettleNewAttemptFromStaleReadback(t *testing.T) {
 }
 
 func TestHotResolverSharedWindowKeepsRowTimeBoundary(t *testing.T) {
+	t.Parallel()
 	e, s, rows, ch := resolverGroupFixture(t, 1)
 	// A late-created row cannot match a marker outside its own read window,
 	// even though an earlier row caused the shared request to include it.

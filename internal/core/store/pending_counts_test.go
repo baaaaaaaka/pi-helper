@@ -8,6 +8,7 @@ import (
 )
 
 func TestPendingCountsAgreeAcrossStatesAndRollback(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	c := newWork(t, s, "counts")
 	check := func() {

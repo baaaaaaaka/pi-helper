@@ -18,6 +18,7 @@ func (l *fakeLease) Check() error  { l.checks++; return l.check }
 func (l *fakeLease) Verify() error { l.verifys++; return l.verify }
 
 func TestLeaseGatesWrites(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "core.sqlite")
 	l := &fakeLease{}
 	s, err := OpenWith(path, Options{Now: newClock().now, Lease: l})
@@ -68,6 +69,7 @@ func TestLeaseGatesWrites(t *testing.T) {
 // A frozen owner's store, copied raw while it still has it open with
 // committed transactions only in the WAL: the copy has every commit.
 func TestCopySnapshotOfAnOpenStore(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	src := filepath.Join(dir, "core.sqlite")
 	s, err := OpenWith(src, Options{Now: newClock().now})
@@ -101,6 +103,7 @@ func TestCopySnapshotOfAnOpenStore(t *testing.T) {
 // keeps the commits before the damage and drops the rest, and is a valid
 // store.
 func TestCopySnapshotOfATornWAL(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	live := filepath.Join(dir, "live.sqlite")
 	s, err := OpenWith(live, Options{Now: newClock().now})
@@ -136,6 +139,7 @@ func TestCopySnapshotOfATornWAL(t *testing.T) {
 }
 
 func TestCopySnapshotRefusesAMissingSource(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	err := CopySnapshot(filepath.Join(dir, "core.sqlite"), filepath.Join(dir, "core.g2.sqlite"))
 	if !errors.Is(err, os.ErrNotExist) {

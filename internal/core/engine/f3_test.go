@@ -11,6 +11,7 @@ import (
 )
 
 func TestPagedReadBudgetHoldsAfterActivityScan(t *testing.T) {
+	t.Parallel()
 	e := priorityEngine()
 	now := time.Unix(10_000, 0)
 	chat := e.addConv(1, &convState{
@@ -33,6 +34,7 @@ func TestPagedReadBudgetHoldsAfterActivityScan(t *testing.T) {
 }
 
 func TestModelCommandSyntaxBeforeCatalog(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		kind, arg, text string
 		action          modelAction

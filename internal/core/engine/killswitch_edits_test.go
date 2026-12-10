@@ -17,6 +17,7 @@ import (
 // answer was lost when the stop came first, and the next process named the
 // chat by its old title in the following notification (STOP-RESTART).
 func TestTheKillSwitchStopMakesTheQueuedEdits(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, func(c *Config) { c.Timing.Heartbeat = 50 * time.Millisecond })
 	work := r.newWork(t.TempDir())
 	var conv int64

@@ -32,6 +32,7 @@ func (w shutdownBarrierLog) Write(p []byte) (int, error) {
 // Pause the command after publishing DISABLED, exactly where the heartbeat
 // used to mistake this process's shutdown for an external stop.
 func TestShutdownIntentPrecedesPublishedStop(t *testing.T) {
+	t.Parallel()
 	published, resume := make(chan struct{}), make(chan struct{})
 	r := newRig(t, func(c *Config) {
 		c.Timing.Heartbeat = 5 * time.Millisecond
@@ -82,6 +83,7 @@ func TestShutdownIntentPrecedesPublishedStop(t *testing.T) {
 // but the reply is sent: a turn that ends meanwhile keeps its answer queued
 // and a message posted meanwhile is not run.
 func TestShutdownStopsEverywhereAfterItsReply(t *testing.T) {
+	t.Parallel()
 	var (
 		holdCtl  atomic.Bool // fail the control chat's sends
 		mu       sync.Mutex

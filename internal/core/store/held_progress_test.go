@@ -26,6 +26,7 @@ func nativeProgressTurn(t *testing.T, s *Store, conv int64) int64 {
 }
 
 func TestHeldFinalReleasesAtomicallyAtSourcePosition(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	conv := newWork(t, s, "held")
 	turn := nativeProgressTurn(t, s, conv)
@@ -100,6 +101,7 @@ func TestHeldFinalReleasesAtomicallyAtSourcePosition(t *testing.T) {
 }
 
 func TestNativeTerminalWaitsForDurableOutcome(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	conv := newWork(t, s, "hold-retry")
 	turn := nativeProgressTurn(t, s, conv)
@@ -130,6 +132,7 @@ func TestNativeTerminalWaitsForDurableOutcome(t *testing.T) {
 }
 
 func TestCapacityAttemptTerminalCannotReleaseSuccessor(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	conv := newWork(t, s, "capacity")
 	turn := nativeProgressTurn(t, s, conv)

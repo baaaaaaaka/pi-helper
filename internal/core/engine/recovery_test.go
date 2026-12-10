@@ -11,6 +11,7 @@ import (
 )
 
 func TestRecoveryCancelDuringLookupIsRetained(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	work := r.newWork(t.TempDir())
 	r.ag.mu.Lock()
@@ -54,6 +55,7 @@ func TestRecoveryCancelDuringLookupIsRetained(t *testing.T) {
 }
 
 func TestRecoveryCodexOwnsRetryUntilTerminal(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	work := r.newWork(t.TempDir())
 	entered, release := make(chan struct{}), make(chan struct{})
@@ -92,6 +94,7 @@ func TestRecoveryCodexOwnsRetryUntilTerminal(t *testing.T) {
 }
 
 func TestRecoveryRestartRetainsRejectedBackoff(t *testing.T) {
+	t.Parallel()
 	var frozen, offset atomic.Int64
 	r := newRig(t, func(c *Config) {
 		c.Timing.CapacityBackoff = 2 * time.Second
@@ -153,6 +156,7 @@ func TestRecoveryRestartRetainsRejectedBackoff(t *testing.T) {
 }
 
 func TestRecoveryRestartSettlesByEvidence(t *testing.T) {
+	t.Parallel()
 	for _, status := range []string{StatusFailed, StatusCompleted, StatusInProgress, "not_found"} {
 		t.Run(status, func(t *testing.T) {
 			r := newRig(t)
@@ -212,6 +216,7 @@ func TestRecoveryRestartSettlesByEvidence(t *testing.T) {
 }
 
 func TestRecoveryUnconfirmedNeverRetries(t *testing.T) {
+	t.Parallel()
 	for _, out := range []TurnOutcome{
 		{NotStarted: true, Unconfirmed: true, Capacity: true, Status: StatusFailed},
 		{NotStarted: true, ActiveWriter: true, Capacity: true, Status: StatusFailed},

@@ -12,6 +12,7 @@ import (
 )
 
 func TestOpenCreatesSchemaAndRefusesForeignVersions(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "core.sqlite")
 	c := newClock()
@@ -81,6 +82,7 @@ func TestOpenCreatesSchemaAndRefusesForeignVersions(t *testing.T) {
 }
 
 func TestOwnerAcquireRules(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "core.sqlite")
 	c := newClock()
@@ -155,6 +157,7 @@ func TestOwnerAcquireRules(t *testing.T) {
 // TestFenceAcrossProcesses: a second OS process acquires the store; every
 // write of the first one then fails with ErrFenced.
 func TestFenceAcrossProcesses(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("CXP_STORE_HELPER") != "" {
 		return
 	}
@@ -248,6 +251,7 @@ func runHelperErr(t *testing.T, path, _ string, skew string) string {
 }
 
 func TestDeliveryKeyIdempotency(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	a := newWork(t, s, "a")
 	var n1, n2 int
@@ -294,6 +298,7 @@ func TestDeliveryKeyIdempotency(t *testing.T) {
 // next to it and reads its data; with a helper running it reads live data
 // (R-46).
 func TestReadOnlyOpenCreatesNothing(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "core.sqlite")
 	s, err := Open(path)

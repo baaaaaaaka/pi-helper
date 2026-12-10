@@ -18,6 +18,7 @@ import (
 // outbound root replaced by <ROOT>). Apply the documented safety updates
 // and version 2 attachment contract before comparing the rest byte for byte.
 func TestCodexInputMatchesV0120(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile(filepath.Join("testdata", "v0120_envelope.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -95,6 +96,7 @@ func TestCodexInputMatchesV0120(t *testing.T) {
 }
 
 func TestCodexInputWithoutRootIsUserSectionOnly(t *testing.T) {
+	t.Parallel()
 	got, _ := codexInput("hello", nil, "", teamsRequestSafety)
 	if got != "User message:\nhello" {
 		t.Fatalf("got %q", got)
@@ -108,6 +110,7 @@ func TestCodexInputWithoutRootIsUserSectionOnly(t *testing.T) {
 }
 
 func TestCodexInputListsUnusableAttachmentsAndFailedQuotes(t *testing.T) {
+	t.Parallel()
 	files := []store.InboundFile{
 		{Idx: 0, Name: "gone.pdf", Kind: "file", State: "failed", Error: "the attachment could not be downloaded"},
 		{Idx: 1, Name: "referenced message 1", Kind: "file", State: "failed", Quote: &store.QuoteReference{N: 1, ID: "m1", From: "Ann", Text: "preview text"}},
@@ -132,6 +135,7 @@ func TestCodexInputListsUnusableAttachmentsAndFailedQuotes(t *testing.T) {
 }
 
 func TestAdmittedFilesAppendsQuotes(t *testing.T) {
+	t.Parallel()
 	m := channel.InboundMsg{
 		Files:  []channel.FileRef{{Kind: channel.FileDoc, Name: "a.txt", Ref: "share:x"}},
 		Quotes: []channel.Quote{{ID: "m1", FromName: "Ann", Text: "hi", Time: "2026-01-01T00:00:00Z"}, {ID: "m2", Forwarded: true}},
@@ -154,6 +158,7 @@ func TestAdmittedFilesAppendsQuotes(t *testing.T) {
 
 // Ported from v0.1.20 TestModelAPIKeyPreflightRejectsRawKeysButAllowsRefs.
 func TestContainsRawAPIKey(t *testing.T) {
+	t.Parallel()
 	for _, text := range []string{
 		"model setup mimo --api-key sk-test",
 		"model setup mimo api_key=sk-test",
@@ -179,6 +184,7 @@ func TestContainsRawAPIKey(t *testing.T) {
 }
 
 func TestScreen(t *testing.T) {
+	t.Parallel()
 	files := func(kind channel.FileKind, n int) []channel.FileRef {
 		out := make([]channel.FileRef, n)
 		for i := range out {

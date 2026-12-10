@@ -8,6 +8,7 @@ import (
 )
 
 func TestStorePathsWithURICharacters(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name      string
 		exclusive bool
@@ -38,6 +39,7 @@ func TestStorePathsWithURICharacters(t *testing.T) {
 }
 
 func TestParkRejectsTurnStartingAfterIdleCheck(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t)
 	conv := newWork(t, s, "work")
 	mustT(t, s.Update(func(tx *Tx) error {

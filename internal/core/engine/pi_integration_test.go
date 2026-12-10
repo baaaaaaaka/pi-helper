@@ -39,6 +39,7 @@ func writeLocalPiSession(t *testing.T, root string, at time.Time) {
 }
 
 func TestPiPublishHistoryCLIRequest(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	r, e := cliRig(t, func(c *Config) { c.SessionsDir = root })
 	r.control()

@@ -9,6 +9,7 @@ import (
 )
 
 func TestNamedLinksAdmission(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	r.control()
 	links := []channel.Link{{Text: "任务说明", URL: "https://example.com/task"}}
@@ -54,6 +55,7 @@ func TestNamedLinksAdmission(t *testing.T) {
 }
 
 func TestNamedLinksKeepCommandsAndScreenSecrets(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, body, command string
 		kind                string

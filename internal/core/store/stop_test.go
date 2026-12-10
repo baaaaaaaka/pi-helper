@@ -12,6 +12,7 @@ import (
 // record, starting removes it, and a file made by hand still stops the
 // helper and is described by its path.
 func TestStopRecordRoundTripAndHandMadeFile(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	at := time.Date(2026, 11, 5, 9, 30, 0, 0, time.UTC)
 	created, err := WriteStop(dir, StopRecord{Source: StopByCLI, Host: "host-a\nx", At: at})
