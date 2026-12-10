@@ -192,3 +192,4 @@
 - 05:02 v0.0.1-rc.6 已发布并在本机用 release install.sh 安装；pih secret get 正常；daemon 重启（/tmp/pih-research/live-daemon6.log）。开始 Teams 回归（work3 = s003）
 - 05:05 rc.6 Teams 回归通过：从 rc.3 数据升级后 key 可用；提问+工具、运行中 steer、公式图片、文件附件回传（📎 notes.txt）、fork 后父子 chat 都立即处理新消息
 - 10:14 用户批准：量化随机失败、提速、release 不重跑 CI，并确保随机失败不再出现。ci.yml 加 workflow_dispatch（每次 dispatch 独立并发组），用于同一提交重复跑
+- 10:15 在提交 743814c 上触发 6 次 CI（1 push + 5 dispatch，id 在 /tmp/pih-research/flake-runs-743814c.txt）测随机失败率。派发 V1（engine/store 并行化、asr 注入时钟）与 V2（CI 分片、release 复用已通过的 CI）。之后：F11 本机负载下全量 -count=N 找漏网随机失败，再在新提交上重复跑 CI 5 次确认 0 随机失败
