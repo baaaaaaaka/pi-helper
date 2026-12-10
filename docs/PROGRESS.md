@@ -191,3 +191,4 @@
 - 04:31 CI 48392834106 全绿（Windows 安装修复路径这次也通过）。打 v0.0.1-rc.6
 - 05:02 v0.0.1-rc.6 已发布并在本机用 release install.sh 安装；pih secret get 正常；daemon 重启（/tmp/pih-research/live-daemon6.log）。开始 Teams 回归（work3 = s003）
 - 05:05 rc.6 Teams 回归通过：从 rc.3 数据升级后 key 可用；提问+工具、运行中 steer、公式图片、文件附件回传（📎 notes.txt）、fork 后父子 chat 都立即处理新消息
+- 10:14 用户批准：量化随机失败、提速、release 不重跑 CI，并确保随机失败不再出现。ci.yml 加 workflow_dispatch（每次 dispatch 独立并发组），用于同一提交重复跑
