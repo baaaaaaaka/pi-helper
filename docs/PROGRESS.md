@@ -202,3 +202,4 @@
 - 12:19 V1 合并（4 核下 engine 466→161 s、store 216→57 s、asr 169→46 s，合计降 69%；负载下 -count=10 全过）。推送，并在新提交上跑 6 次 CI 验证 0 随机失败
 - 12:41 7ccf92c 的 6 次 CI：已出 1 次失败——E2E TestSilenceHintsAndNoStallKill（静默提示次数依赖墙钟）。等其余结果后一起派 F12
 - 12:56 7ccf92c 的 6 次 CI：4 成功 2 失败。新随机失败：TestSilenceHintsAndNoStallKill（墙钟）、TestPendingQuestionLinksLargeHistoryReadOnly（V1 并行化后包级注入泄漏）、TestHelperRestartDrain（CPU 预算余量不足）→ F12
+- 12:56 V1 后 CI 墙钟：原生最慢 7.2 分钟（Windows engine，原 17 分钟），瓶颈变为 E2E 场景分片 2（11 分钟，分片不均）。待 F12 后顺带让场景分片按历史耗时均衡
