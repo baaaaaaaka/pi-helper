@@ -212,3 +212,4 @@
 - 14:41 cxp 模型网关对所有模型返回 codex_failure: HTML response omitted（外部故障），执行者无法启动。owner 先自己排查 F13，并定时重试网关
 - 14:51 网关仍故障（codex_failure: HTML response omitted）；本机 E2E 压力轮已 270 次通过、0 失败
 - 15:11 本机 E2E 压力轮完成：537 次 0 失败。网关仍故障；owner 本机复现 F13：GOAL-ARTIFACTS 场景 4 核负载 -count=30（/tmp/pih-research/e2e-goal.jsonl）
+- 15:34 网关仍故障（codex 显示已登录 ChatGPT，cxp run 下所有模型返回 HTML response omitted）。F13 在本机已复现 1/30，复现方法写进 tasks/F13.md；网关恢复后重派 F13
