@@ -208,3 +208,4 @@
 - 14:12 546b31b：已完成 3 次全部成功，其余 3 次运行中
 - 14:29 546b31b 的 6 次 CI：5 成功 1 失败——TestGoalArtifactsUnavailable 的 fork 子 chat 标题被同值重复设置两次（产品时序不确定）→ F13
 - 14:29 本机另起 E2E 压力轮：4 核限制、-count=3（输出 /tmp/pih-research/e2e-stress1.jsonl），提前发现剩余随机失败
+- 14:40 F13 执行者因网关错误（codex_failure: HTML response omitted）退出，无改动，已重派
