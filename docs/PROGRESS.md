@@ -215,3 +215,4 @@
 - 15:34 网关仍故障（codex 显示已登录 ChatGPT，cxp run 下所有模型返回 HTML response omitted）。F13 在本机已复现 1/30，复现方法写进 tasks/F13.md；网关恢复后重派 F13
 - 15:56 owner 自己修 F13（网关仍故障）：根因是测试在重启前只等 outbox，没等标题写回 store；改名已到 Teams、未写 store 时 SUT 被停，重启后同值改名再发一次。waitOutboxSettled 增加 titlesSettled（32 个重启场景受益）。修复后 4 核负载 24/24 通过（修复前 1/30 失败）
 - 16:10 F13 修复验证：GOAL 场景负载下累计 50/50；全量离线 E2E 183 全过。推送，在新提交上跑 6 次 CI
+- 16:49 716c4e5 上 6 次 CI 全部成功（0 随机失败）。按计划再跑 6 次确认（累计 12 次）
