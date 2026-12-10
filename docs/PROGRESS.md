@@ -203,3 +203,4 @@
 - 12:41 7ccf92c 的 6 次 CI：已出 1 次失败——E2E TestSilenceHintsAndNoStallKill（静默提示次数依赖墙钟）。等其余结果后一起派 F12
 - 12:56 7ccf92c 的 6 次 CI：4 成功 2 失败。新随机失败：TestSilenceHintsAndNoStallKill（墙钟）、TestPendingQuestionLinksLargeHistoryReadOnly（V1 并行化后包级注入泄漏）、TestHelperRestartDrain（CPU 预算余量不足）→ F12
 - 12:56 V1 后 CI 墙钟：原生最慢 7.2 分钟（Windows engine，原 17 分钟），瓶颈变为 E2E 场景分片 2（11 分钟，分片不均）。待 F12 后顺带让场景分片按历史耗时均衡
+- 13:39 F12 在运行。恢复要点：F12 完成→accept→推送→新提交上 6 次 CI（1 push + 5 dispatch）→flake-report 汇总；0 失败则再跑一轮 6 次确认（共 12 次 0 失败才算稳定）；然后均衡场景分片、打 rc.7
