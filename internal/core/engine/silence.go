@@ -11,6 +11,28 @@ import (
 	"github.com/baaaaaaaka/pi-helper/internal/core/store"
 )
 
+func (e *Engine) silenceNow() time.Time {
+	if e.cfg.SilenceClock == nil {
+		return e.now()
+	}
+	at, err := e.cfg.SilenceClock()
+	if err != nil {
+		e.fail(fmt.Errorf("read silence clock: %w", err))
+	}
+	return at
+}
+
+func (e *Engine) silenceInputDelivered() func() {
+	if e.cfg.SilenceInputDelivered == nil {
+		return nil
+	}
+	return func() {
+		if err := e.cfg.SilenceInputDelivered(); err != nil {
+			e.fail(fmt.Errorf("signal silence clock: %w", err))
+		}
+	}
+}
+
 // runActivityLocked describes the current helper-owned turn using the same
 // clock and thresholds as its silence notices. The caller holds e.mu.
 func (e *Engine) runActivityLocked(cs *convState) string {
@@ -21,7 +43,7 @@ func (e *Engine) runActivityLocked(cs *convState) string {
 	if e.questionWaiting[cs.id] {
 		return catalogText("silence.run-activity-locked.waiting-for-your-response")
 	}
-	now := e.now()
+	now := e.silenceNow()
 	if now.Before(rs.waitUntil) {
 		return catalogText("silence.run-activity-locked.waiting-for-a-scheduled-tool")
 	}
@@ -80,7 +102,7 @@ func (e *Engine) watchSilence(ctx context.Context, cs *convState, tr store.Turn,
 				return
 			case <-tick.C:
 			}
-			now := e.now()
+			now := e.silenceNow()
 			e.mu.Lock()
 			waiting := e.questionWaiting[cs.id]
 			waitUntil, waitID := rs.waitUntil, rs.waitID

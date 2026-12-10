@@ -371,10 +371,12 @@ func (r teamsRuntime) engineConfig(st *store.Store, ch *chteams.Adapter, ag engi
 	if r.log.ticks {
 		observe = r.log.observeTick
 	}
+	clock, delivered := r.seam.SilenceClock(r.home)
 	return engine.Config{Store: st, Channel: ch, ChannelName: "teams", Agent: ag, Transcriber: tr,
 		ObserveTick:    observe,
 		ReadDiagnostic: r.log.limitedEvent,
-		Now:            r.now, Timing: timing, ReadRate: readRate, Machine: r.cfg.Machine, Host: r.self.Host,
+		SilenceClock:   clock, SilenceInputDelivered: delivered,
+		Now: r.now, Timing: timing, ReadRate: readRate, Machine: r.cfg.Machine, Host: r.self.Host,
 		Version: r.version, TakeoverWhy: plan.Why, SessionsDir: r.sessions,
 		FilesDir: r.filesDir(), ActivityScan: true,
 		CodexUpgrader: r.piUpgrader, Updater: r.updater, Defaults: setup.PiDefaults{AgentDir: filepath.Dir(r.sessions)}}

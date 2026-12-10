@@ -89,6 +89,8 @@ type Options struct {
 	// so a store read made inside a transaction (which waits forever on
 	// the single connection) fails there instead of only on NFS.
 	Exclusive bool
+
+	migrations [][]string
 }
 
 // Lease is the owner lease that gates writes (internal/core/lease.Holder).
@@ -287,8 +289,12 @@ func openWith(path string, opt Options, busyMS int, retry func() bool) (*Store, 
 	if opt.ReadOnly {
 		return s.openReadOnly(exclusive, busyMS)
 	}
+	schema := opt.migrations
+	if schema == nil {
+		schema = migrations
+	}
 	for {
-		err := s.openWriter(fresh, exclusive, busyMS)
+		err := s.openWriter(fresh, exclusive, busyMS, schema)
 		if err == nil {
 			break
 		}
@@ -335,7 +341,7 @@ func openRetry(wait time.Duration) func() bool {
 // open waits.
 var ErrBusy = errors.New("store: the file is in use by another process")
 
-func (s *Store) openWriter(fresh, exclusive bool, busyMS int) error {
+func (s *Store) openWriter(fresh, exclusive bool, busyMS int, schema [][]string) error {
 	w, err := openDB(s.path, exclusive, false, busyMS)
 	if err != nil {
 		return err
@@ -344,7 +350,7 @@ func (s *Store) openWriter(fresh, exclusive bool, busyMS int) error {
 	w.SetMaxIdleConns(1)
 	w.SetConnMaxLifetime(0)
 	s.w = w
-	if err := s.prepare(fresh, exclusive); err != nil {
+	if err := s.prepare(fresh, exclusive, schema); err != nil {
 		w.Close()
 		s.w = nil
 		return err
@@ -389,7 +395,7 @@ func (s *Store) openReadOnly(exclusive bool, busyMS int) (*Store, error) {
 	return s, nil
 }
 
-func (s *Store) prepare(fresh, exclusive bool) error {
+func (s *Store) prepare(fresh, exclusive bool, schema [][]string) error {
 	ctx := context.Background()
 	if s.requireExisting {
 		// Check before enabling WAL or running any schema initialization. A
@@ -430,7 +436,7 @@ func (s *Store) prepare(fresh, exclusive bool) error {
 	if _, err := s.w.ExecContext(ctx, "PRAGMA wal_autocheckpoint = 1000"); err != nil {
 		return err
 	}
-	return s.migrate(ctx)
+	return s.migrate(ctx, schema)
 }
 
 func checkVersion(db *sql.DB, allowOlder bool) error {
@@ -450,7 +456,7 @@ func checkVersion(db *sql.DB, allowOlder bool) error {
 	return nil
 }
 
-func (s *Store) migrate(ctx context.Context) error {
+func (s *Store) migrate(ctx context.Context, schema [][]string) error {
 	var app, ver int64
 	if err := s.w.QueryRowContext(ctx, "PRAGMA application_id").Scan(&app); err != nil {
 		return err
@@ -484,7 +490,7 @@ func (s *Store) migrate(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		for _, stmt := range migrations[v] {
+		for _, stmt := range schema[v] {
 			if _, err := tx.ExecContext(ctx, stmt); err != nil {
 				tx.Rollback()
 				return fmt.Errorf("store: migration %d: %w", v+1, err)

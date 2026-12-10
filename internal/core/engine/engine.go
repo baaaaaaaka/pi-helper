@@ -204,6 +204,10 @@ type Config struct {
 	ObserveTick func(loop string, sample TickSample)
 	// ReadDiagnostic receives fixed messages with no Graph IDs or content.
 	ReadDiagnostic func(message string)
+	// SilenceClock overrides the clock for turn activity and silence notices.
+	SilenceClock func() (time.Time, error)
+	// SilenceInputDelivered signals when the silence clock can start advancing.
+	SilenceInputDelivered func() error
 
 	finishFault func() error // tests: fails the turn-finish transaction
 }

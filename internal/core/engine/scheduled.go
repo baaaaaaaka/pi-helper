@@ -35,7 +35,7 @@ func (e *Engine) nativeWait(conv, turn int64, rs *runState, id string, duration 
 		announced := rs.waitAnnounced
 		if ended {
 			rs.waitUntil = time.Time{}
-			rs.lastEvent.Store(ms(e.now()))
+			rs.lastEvent.Store(ms(e.silenceNow()))
 		}
 		e.mu.Unlock()
 		if ended && announced {
@@ -75,7 +75,7 @@ func (e *Engine) nativeWait(conv, turn int64, rs *runState, id string, duration 
 			}
 			rs.quietWaitIDs[id] = struct{}{}
 		}
-		now := e.now()
+		now := e.silenceNow()
 		rs.waitID, rs.waitUntil = id, now.Add(duration)
 		rs.waitAnnounced = announced
 		rs.lastEvent.Store(ms(now))

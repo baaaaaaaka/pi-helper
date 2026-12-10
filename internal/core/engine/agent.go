@@ -99,6 +99,8 @@ type TurnHooks struct {
 	// Activity is called on any Pi event of the running turn (silence
 	// hints and the stall bound, R-19). It must not block.
 	Activity func()
+	// InputDelivered follows the local adapter's activity callback for the initial input receipt.
+	InputDelivered func()
 	// Waiting reports a native in-session wait, not a persisted schedule.
 	Waiting func(itemID string, duration time.Duration, started bool)
 	// Retrying is called when Pi reports an error it retries by itself

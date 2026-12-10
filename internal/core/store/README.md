@@ -30,7 +30,9 @@ History relocation updates both tracked sources and queued imports.
 Mirror ownership and progress use indexed point lookups.
 
 Tests copy an empty database for routine setup. Migration tests build their
-own databases. Each of the 12 model seeds has a private store and clock.
+own databases. A fault-injected migration is supplied to one OpenWith call,
+so concurrent opens still use the default migrations. Each of the 12 model
+seeds has a private store and clock.
 The large-history test copies a read-only fixture with 100,000 unknown
 rows and uses production queries and indexes on the copy.
 Regenerate the fixtures from the repository root.

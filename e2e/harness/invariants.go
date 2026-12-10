@@ -139,6 +139,9 @@ type Invariants struct {
 	Except []Exception
 	// CPUBudget overrides DefaultCPUBudget in reference seconds.
 	CPUBudget time.Duration
+	// GenerationCPUBudgets declares one reference CPU budget per expected
+	// instance in a scenario with a single restarting SUT.
+	GenerationCPUBudgets []time.Duration
 }
 
 // Exception is an expected, narrow breach of an invariant.
@@ -149,6 +152,9 @@ type Exception struct {
 }
 
 func (iv Invariants) validate() error {
+	if err := iv.validateCPUBudget(); err != nil {
+		return err
+	}
 	known := map[string]bool{}
 	for _, n := range AllInvariants() {
 		known[n] = true
@@ -205,7 +211,7 @@ func (s *Scenario) teardown() {
 	s.checkHistory(res)
 	invariants := s.reportInvariants(res)
 	golden := "error"
-	defer func() { s.emitVerdict(invariants, golden, cpu) }()
+	defer func() { s.emitVerdict(invariants, golden, cpu, instances) }()
 	if s.Opts.CheckModel != nil {
 		s.Opts.CheckModel()
 	}
@@ -256,25 +262,6 @@ func (s *Scenario) checkLeaks(res *invResults) {
 		s.killScenarioProcesses()
 	}
 
-}
-
-func (s *Scenario) checkCPU(res *invResults, instances []InstanceRecord) time.Duration {
-	// 4. CPU budget.
-	var cpu time.Duration
-	for _, in := range instances {
-		cpu += in.CPU
-	}
-	budget := s.Opts.Invariants.CPUBudget
-	if budget <= 0 {
-		budget = DefaultCPUBudget
-	}
-	scale := s.Opts.CPUScale
-	if cpu.Seconds() > budget.Seconds()*scale {
-		res.add(InvCPUBudget, "helpers used %.3fs CPU (scale %.6f, %.3fs reference CPU, budget %v reference CPU)",
-			cpu.Seconds(), scale, cpu.Seconds()/scale, budget)
-	}
-
-	return cpu
 }
 
 func (s *Scenario) checkRequests(res *invResults, instances []InstanceRecord) {

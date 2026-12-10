@@ -28,11 +28,14 @@ type Seam struct {
 	// Hostname makes the helper believe it runs on this host (two helpers
 	// sharing one home act as two hosts).
 	Hostname string
+	// ManualSilenceClock uses the scenario clock file for turn silence timing.
+	ManualSilenceClock bool
 }
 
 // With returns s with the fields of o that are set.
 func (s Seam) With(o Seam) Seam {
-	out := Seam{ProductionTiming: s.ProductionTiming || o.ProductionTiming, Hostname: s.Hostname, Knobs: map[string]string{}}
+	out := Seam{ProductionTiming: s.ProductionTiming || o.ProductionTiming, Hostname: s.Hostname, Knobs: map[string]string{},
+		ManualSilenceClock: s.ManualSilenceClock || o.ManualSilenceClock}
 	for k, v := range s.Knobs {
 		out.Knobs[k] = v
 	}
@@ -52,6 +55,9 @@ func (s Seam) Value(endpoint, instance string, interval time.Duration) string {
 		parts = append(parts, "timing=production")
 	} else {
 		parts = append(parts, "timing=fast:"+interval.String())
+	}
+	if s.ManualSilenceClock {
+		parts = append(parts, "clock=silence")
 	}
 	names := make([]string, 0, len(s.Knobs))
 	for k := range s.Knobs {

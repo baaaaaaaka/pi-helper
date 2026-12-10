@@ -59,14 +59,15 @@ func blockPiBootstrap(s *scenario, name string) (string, string) {
 	flag := filepath.Join(s.Env.Root, "hold-pi-launch")
 	ready := filepath.Join(s.Env.Root, "pi-launch-held")
 	module := filepath.Join(s.Env.Root, "launch-barrier.mjs")
-	entry := s.Opts.UserEnv["PIH_PI_ENTRY"]
+	// Gate the launcher so every real Pi import keeps the pinned SDK cache key.
+	entry := s.Opts.UserEnv["PIH_HOST_ENTRY"]
 	program := fmt.Sprintf("import {existsSync, writeFileSync} from 'node:fs';\n"+
 		"if (process.cwd().endsWith(%q) && existsSync(%q)) {\n"+
-		"  writeFileSync(%q, 'held');\n  const socket = new (await import('node:net')).Server();\n  socket.listen(0, '127.0.0.1');\n  await new Promise(() => {});\n}\nexport * from %q;\n",
+		"  writeFileSync(%q, 'held');\n  const socket = new (await import('node:net')).Server();\n  socket.listen(0, '127.0.0.1');\n  await new Promise(() => {});\n}\nawait import(%q);\n",
 		"/"+name, flag, ready, entry)
 	testOK(s.T, os.WriteFile(module, []byte(program), 0o600))
 	testOK(s.T, os.WriteFile(flag, nil, 0o600))
-	s.Opts.UserEnv["PIH_PI_ENTRY"] = module
+	s.Opts.UserEnv["PIH_HOST_ENTRY"] = module
 	return flag, ready
 }
 

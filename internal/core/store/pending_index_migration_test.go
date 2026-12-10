@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -26,13 +27,14 @@ func TestPendingIndexMigrationRollbackRetryAndCounts(t *testing.T) {
 	_, err = db.Exec(`PRAGMA user_version=12`)
 	mustT(t, err)
 	// Fail after DROP and CREATE, while still inside the version transaction.
-	old := migrations[12]
-	migrations[12] = append(append([]string{}, old...), `SELECT no_such_function()`)
-	t.Cleanup(func() { migrations[12] = old })
-	broken, err := Open(path)
-	if err == nil {
-		broken.Close()
-		t.Fatal("injected migration failure was ignored")
+	schema := slices.Clone(migrations)
+	schema[12] = append(slices.Clone(schema[12]), `SELECT no_such_function()`)
+	broken, err := OpenWith(path, Options{migrations: schema})
+	if broken != nil {
+		mustT(t, broken.Close())
+	}
+	if err == nil || !strings.Contains(err.Error(), "migration 13: SQL logic error: no such function: no_such_function") {
+		t.Fatalf("expected injected migration failure, got %v", err)
 	}
 	var version int
 	var definition string
@@ -41,7 +43,6 @@ func TestPendingIndexMigrationRollbackRetryAndCounts(t *testing.T) {
 	if version != 12 || strings.Contains(definition, "seq,state") {
 		t.Fatalf("migration did not roll back: version=%d index=%s", version, definition)
 	}
-	migrations[12] = old
 	upgraded, err := Open(path)
 	mustT(t, err)
 	defer upgraded.Close()
