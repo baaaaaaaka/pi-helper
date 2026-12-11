@@ -210,7 +210,7 @@ func runDaemon(ctx context.Context, spec Spec, output io.Writer) error {
 	defer runtime.UnlockOSThread()
 	cmd := exec.Command(spec.Executable, daemonArgs()...)
 	cmd.Dir = spec.WorkingDir
-	cmd.Env = append(os.Environ(), environmentEntries(spec.Environment)...)
+	cmd.Env = append(append(os.Environ(), environmentEntries(spec.Environment)...), "PIH_SERVICE_MANAGED=1")
 	cmd.Stdout, cmd.Stderr = output, output
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGKILL}
 	cmd.WaitDelay = localShutdownTimeout

@@ -22,6 +22,7 @@ const (
 	scenarioPrefix = "internal/e2e/scenarios/"
 	manifestPath   = "../baseline/MANIFEST"
 	approvalsPath  = "../baseline/APPROVED-DIFFS.md"
+	baselineCommit = "91d1f01125cd5c866c6cf96c075c16825c2dc90e"
 	maxDocument    = 1 << 20
 	gitLimit       = 10 * time.Second
 )
@@ -123,7 +124,7 @@ func goldenPath(family, id string) string {
 func sourceGolden(repo, path string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), gitLimit)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "-C", repo, "show", "origin/main:"+path)
+	cmd := exec.CommandContext(ctx, "git", "-C", repo, "show", baselineCommit+":"+path)
 	out := limitbuffer.New(diff.MaxGoldenBytes, fmt.Sprintf("frozen golden exceeds %d bytes", diff.MaxGoldenBytes))
 	cmd.Stdout, cmd.Stderr = out, os.Stderr
 	if err := cmd.Run(); err != nil {

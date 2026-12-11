@@ -28,7 +28,7 @@ func (o *rootOptions) daemonServiceSpec(goos string) (service.Spec, error) {
 	if err != nil {
 		return service.Spec{}, err
 	}
-	env := map[string]string{"PIH_HOST_ENTRY": host, "PIH_CONFIG": config}
+	env := map[string]string{"PIH_HOST_ENTRY": host, "PIH_CONFIG": config, serviceManagedEnv: "1"}
 	for _, key := range [...]string{"PI_CODING_AGENT_DIR", "PIH_STATE_DIR", "PIH_TEAMS_AUTH_CONFIG", "PIH_TEAMS_AUTH_PROFILE",
 		"PIH_TEAMS_PROFILE", "PIH_TEAMS_MACHINE_LABEL", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"} {
 		if value := os.Getenv(key); value != "" {

@@ -44,6 +44,17 @@ func (o *rootOptions) path() (string, error) {
 	return config.DefaultPath()
 }
 
+func newHTTPTransport() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	// Detect silently blackholed HTTP/2 connections within ~25 s instead of
+	// waiting minutes for the kernel TCP retransmission timeout.
+	t.HTTP2 = &http.HTTP2Config{
+		SendPingTimeout: 15 * time.Second,
+		PingTimeout:     10 * time.Second,
+	}
+	return t
+}
+
 func (o *rootOptions) runtime() (*cliRuntime, error) {
 	path, err := o.path()
 	if err != nil {
@@ -53,7 +64,7 @@ func (o *rootOptions) runtime() (*cliRuntime, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &cliRuntime{configPath: path, agentDir: dir, transport: http.DefaultTransport.(*http.Transport).Clone()}, nil
+	return &cliRuntime{configPath: path, agentDir: dir, transport: newHTTPTransport()}, nil
 }
 
 func agentDir() (string, error) {

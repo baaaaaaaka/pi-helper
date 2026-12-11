@@ -12,11 +12,7 @@ import (
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	args := os.Args[1:]
-	handled, code := cli.StartInstalled(ctx, args)
-	if !handled {
-		code = cli.Execute(ctx, args, os.Stdin, os.Stdout, os.Stderr)
-	}
+	code := cli.RunMain(ctx, os.Args[1:])
 	stop()
 	os.Exit(code)
 }

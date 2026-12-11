@@ -148,6 +148,7 @@ func (o *rootOptions) daemonConfig(cmd *cobra.Command) (app.Config, error) {
 		return app.PiRuntime{Node: launch.node, Entry: launch.entry, Close: closePi}, err
 	}
 	cfg.StartNetwork = func(ctx context.Context) (app.Network, error) {
+		r.progress = cfg.Log
 		network, err := o.daemonNetwork(ctx, r, cfg.HostEntry)
 		if err == nil {
 			network.Close = r.startProviderSubscriptions(ctx, cfg.Now, cfg.Log, network.Close)
@@ -240,8 +241,23 @@ func (o *rootOptions) daemonNetwork(ctx context.Context, r *cliRuntime, hostEntr
 	if err := r.setProxy(addr); err != nil {
 		return app.Network{}, errors.Join(err, closeNetwork())
 	}
-	client := &http.Client{Transport: r.transport}
-	return app.Network{HTTP: client, Assets: assets.New(filepath.Join(filepath.Dir(r.configPath), "assets"), client),
+	assetsClient := &http.Client{Transport: r.transport}
+	graphClient := assetsClient
+	if profile.ID != "" {
+		graphTransport, err := newGraphProxyTransport(addr)
+		if err != nil {
+			return app.Network{}, errors.Join(err, closeNetwork())
+		}
+		// close is nil on the initial lease: closeNetwork stops the shared initial route,
+		// while recovery closes any replacement stack it starts.
+		recovery := newGraphRecovery(ctx, graphLease{transport: graphTransport, proxyURL: addr},
+			func(startCtx context.Context) (graphLease, error) { return startGraphProxyLease(startCtx, profile) },
+			probeGraphRoute, time.Now, graphFailureWindow, r.progress)
+		prevClose := closeNetwork
+		closeNetwork = func() error { return errors.Join(recovery.close(), prevClose()) }
+		graphClient = &http.Client{Transport: recovery}
+	}
+	return app.Network{HTTP: graphClient, Assets: assets.New(filepath.Join(filepath.Dir(r.configPath), "assets"), assetsClient),
 		Env: append(proxyEnv(addr), "PIH_CONFIG="+r.configPath), Close: closeNetwork,
 		HostEnv: r.daemonHostEnvironment(hostEntry, profile, addr)}, nil
 }
