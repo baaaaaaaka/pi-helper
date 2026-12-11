@@ -252,3 +252,4 @@
 - 验证：check.sh 通过；internal/cli 与 internal/service race 测试通过；新测试 Linux race 50/50 + Windows 原生 5/5；交叉编译 windows/darwin/linux 通过；离线容器 E2E TestHelperRestartDrain + TestFrozenApprovalLines 通过。下一步：推送、等 CI 全绿、打 v0.0.1-rc.10、升级本机 helper 并实测 helper restart now 自动重启与回归。
 - 10:10 **v0.0.1-rc.10 已发布**（提交 53afbad；CI 48693912797 全绿；Release 48695475669 全绿，升级矩阵从 rc.1/3/5/6/7/8/9 升级全部通过；cxp 四段式发布说明已写入；静态索引指向 rc.10）。
 - 10:13 本机 helper 已升级到 v0.0.1-rc.10（pid 2529893，日志 /tmp/pih-research/live-daemon10.log）。**B3 线上实测通过**：向 Pi Control 发送 `helper restart now`，2529893 在 18 s 内通过 syscall.Exec 原地重启（PID 不变），发出「✅ Helper restart completed」，状态保持 live。待用户验证 Ctrl+Shift+C 后，把 53afbad 提升为正式版 v0.0.1。
+- 10:31 **正式版 `v0.0.1` 已发布**（经用户批准，从 `v0.0.1-rc.10` 提交 `53afbad` 原样提升；Release 48698232110 全绿，升级矩阵 rc.1–rc.10 全部通过；已写入 cxp 四段发布说明；`releases/latest` 与静态更新索引均指向 `v0.0.1`；README 一行安装命令实测装到 `pih version v0.0.1`）。本机 helper 同步升到 `v0.0.1`。

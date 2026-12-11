@@ -1,5 +1,12 @@
 # pih 状态（每小时更新，最新在上）
 
+## 2026-12-11 10:33
+- **正式版 `v0.0.1` 已发布**（Latest，非预发布），从已验证的 `v0.0.1-rc.10`（提交 `53afbad`）原样提升：
+  - Release run 48698232110 全绿，升级矩阵从 `rc.1`/`rc.3`/`rc.5`/`rc.6`/`rc.7`/`rc.8`/`rc.9`/`rc.10` 升级到 `v0.0.1` 全部通过。
+  - GitHub `releases/latest`、API `/releases/latest`、静态更新索引 `update-index.json` 均指向 `v0.0.1`。
+  - README 一行安装命令（不带 `--version`）实测通过，直接装到 `pih version v0.0.1`。
+  - 发布说明已按 cxp 四段格式补写。
+
 ## 2026-12-11 10:15
 - **v0.0.1-rc.10 已发布**（提交 `53afbad`，CI run 48693912797、Release run 48695475669 均全绿，升级矩阵覆盖 rc.1/3/5/6/7/8/9），本机 helper 已升级到 rc.10（pid 2529893）。
 - **B4（s011 3 条消息丢失）根因查清并修复**：6 条连续 POST 在 ~9.5 分钟窗口内均精确在 60 s 超时，原因是 HTTP/2 无心跳探测（死连接留在池里直到内核 TCP RTO 断开）且 daemon 缺少类似 cxp 的持续 Graph 代理恢复。已启用 HTTP/2 心跳探测（15s/10s）并新增 `daemon_graph.go` 自动代理栈恢复。
