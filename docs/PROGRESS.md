@@ -250,3 +250,5 @@
 - B3 修复：服务托管的 daemon 环境写入 PIH_SERVICE_MANAGED=1；未受服务托管且非测试接缝（PIH_TEST_ONLY_SEAM）时，主入口 RunMain 在收到退出码 75 后自行重启（Unix 用 syscall.Exec 原地替换进程以加载磁盘上的新二进制、保留 PID 和日志；Windows 用有界子进程循环）。
 - 顺带修 e2e/scenarios/baseline_test.go：直接按冻结提交 SHA（91d1f011…）读取 cxp golden，不受本地 codex-helper 仓库 origin/main 前进影响。
 - 验证：check.sh 通过；internal/cli 与 internal/service race 测试通过；新测试 Linux race 50/50 + Windows 原生 5/5；交叉编译 windows/darwin/linux 通过；离线容器 E2E TestHelperRestartDrain + TestFrozenApprovalLines 通过。下一步：推送、等 CI 全绿、打 v0.0.1-rc.10、升级本机 helper 并实测 helper restart now 自动重启与回归。
+- 10:10 **v0.0.1-rc.10 已发布**（提交 53afbad；CI 48693912797 全绿；Release 48695475669 全绿，升级矩阵从 rc.1/3/5/6/7/8/9 升级全部通过；cxp 四段式发布说明已写入；静态索引指向 rc.10）。
+- 10:13 本机 helper 已升级到 v0.0.1-rc.10（pid 2529893，日志 /tmp/pih-research/live-daemon10.log）。**B3 线上实测通过**：向 Pi Control 发送 `helper restart now`，2529893 在 18 s 内通过 syscall.Exec 原地重启（PID 不变），发出「✅ Helper restart completed」，状态保持 live。待用户验证 Ctrl+Shift+C 后，把 53afbad 提升为正式版 v0.0.1。
